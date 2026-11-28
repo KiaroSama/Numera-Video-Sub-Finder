@@ -6,7 +6,7 @@
   "plugins": [
     {
       "name": "numera-video-sub-finder",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "source": {
         "source": "url",
         "url": "https://github.com/KiaroSama/Numera-Video-Sub-Finder.git"

@@ -116,8 +116,23 @@ pub(crate) fn parse_release_crt_imports(dependencies: &str) -> Result<Vec<String
     Ok(out)
 }
 
-/// Verifies a Windows redistributable DLL is a bounded regular PE image whose
-/// COFF machine matches `x64` (`0x8664`) or `arm64` (`0xAA64`).
+#[cfg(any(windows, test))]
+pub(crate) fn assert_static_crt(dependencies: &str) -> Result<()> {
+    if !parse_release_crt_imports(dependencies)?.is_empty()
+        || dependencies
+            .lines()
+            .filter_map(is_import_token)
+            .any(|name| {
+                let name = name.to_ascii_lowercase();
+                name == "ucrtbase.dll" || name.starts_with("api-ms-win-crt-")
+            })
+    {
+        return Err("Uninstaller must not import a dynamic Visual C++ runtime.".into());
+    }
+    Ok(())
+}
+
+/// Verifies a bounded Windows PE image targeting x64 (`0x8664`) or arm64 (`0xAA64`).
 pub(crate) fn assert_release_crt_machine(path: &Path, architecture: &str) -> Result<()> {
     let expected: u16 = match architecture.to_ascii_lowercase().as_str() {
         "arm64" => 0xAA64,
@@ -272,6 +287,19 @@ mod tests {
                 .contains("Unknown release CRT")
         );
         assert!(parse_release_crt_imports("no imports here").is_err());
+    }
+
+    #[test]
+    fn static_crt_allows_system_dlls_but_rejects_dynamic_crt() {
+        let system = "Image has the following dependencies:\n\n    KERNEL32.dll\n";
+        assert!(assert_static_crt(system).is_ok());
+        for runtime in [
+            "VCRUNTIME140.dll",
+            "ucrtbase.dll",
+            "api-ms-win-crt-heap-l1-1-0.dll",
+        ] {
+            assert!(assert_static_crt(&format!("{system}    {runtime}\n")).is_err());
+        }
     }
 
     #[test]

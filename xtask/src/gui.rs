@@ -394,14 +394,7 @@ pub fn smoke(gui: &Path, fixtures: &Path, data: &Path, output: &Path) -> Result<
         )?;
         let corrected = "سلام Numera ۱۶\n日本語";
         driver.fill("#cue-text", corrected)?;
-        let probe = || {
-            driver.request(
-            reqwest::Method::POST,
-            "/execute/async",
-            json!({"script":"const done=arguments[arguments.length-1];window.__TAURI__.core.invoke('e2e_close_probe').then(done,e=>done({error:String(e)}));","args":[]}),
-        )
-        };
-        let draft = probe()?;
+        let draft = close_probe(&driver)?;
         if draft["draft"] != true
             || draft["busy"] != false
             || driver.script("return document.querySelector('#cue-text').value;")? != corrected
@@ -411,13 +404,9 @@ pub fn smoke(gui: &Path, fixtures: &Path, data: &Path, output: &Path) -> Result<
             )
             .into());
         }
-        driver.wait(
-            "return !document.body.inert && !window.__NVSF_CLOSE_LOCK__;",
-            2,
-        )?;
         driver.click("#cue-apply")?;
         driver.wait("return document.querySelector('.cue-row.selected .cue-text')?.textContent === 'سلام Numera ۱۶\\n日本語';", 5)?;
-        let dirty = probe()?;
+        let dirty = close_probe(&driver)?;
         if dirty["dirty"] != true
             || dirty["draft"] != false
             || dirty["busy"] != false
@@ -431,10 +420,6 @@ pub fn smoke(gui: &Path, fixtures: &Path, data: &Path, output: &Path) -> Result<
             )
             .into());
         }
-        driver.wait(
-            "return !document.body.inert && !window.__NVSF_CLOSE_LOCK__;",
-            2,
-        )?;
         std::fs::write(
             output.join("close-review-state.json"),
             serde_json::to_vec_pretty(
@@ -445,6 +430,15 @@ pub fn smoke(gui: &Path, fixtures: &Path, data: &Path, output: &Path) -> Result<
         driver.wait("return document.querySelector('[data-testid=e2e-save-edits]')?.disabled===false && document.querySelector('.preview-shell')?.getAttribute('aria-busy')==='false';", 15)?;
         driver.click("[data-testid=e2e-save-edits]")?;
         driver.wait("return document.querySelector('.toast-item.notice [role=status]')?.textContent.includes('Saved ui-en.srt');", 15)?;
+        let saved_close = close_probe(&driver)?;
+        if saved_close["dirty"] != false
+            || saved_close["draft"] != false
+            || saved_close["busy"] != false
+        {
+            return Err(
+                format!("Saved Review workspace still blocked close: {saved_close}").into(),
+            );
+        }
         let exported = std::fs::read_to_string(fixtures.join("ui-en.srt"))?;
         let cues = nvsf_core::parse_srt(&exported)?;
         if !cues
@@ -540,7 +534,7 @@ pub fn smoke(gui: &Path, fixtures: &Path, data: &Path, output: &Path) -> Result<
     std::fs::write(
         output.join("gui-report.json"),
         serde_json::to_vec_pretty(
-            &json!({"schema":1,"source_sha":std::env::var("GITHUB_SHA")?,"target":std::env::var("NVSF_TARGET_ID")?,"passed":true,"tests":28,"failed":0,"skipped":0,"profile":"instrumented","proof":["native startup","fixed source admission and source frame","two persisted themes with measured contrast and circular logo","six workspace destinations","narrow, intermediate and wide-sidebar layout with contained single-line header","programmatic control focus","zoom/pan/reset, marquee zoom and normalized source ROI coordinates","default studio shell zero overflow and resizable inspector","interactive ROI live drag preview, 8 resize handles and 4 separating guides","extract undo/redo, source-PTS frame stepping, monotonic transport and independent timeline playhead","pre-extraction save/save-as and durable-option dirty/revert, shortcuts dialog, focus mode and bell dismissal","content-verified original and selected-frame crop comparison","model catalog IDs and controls","full language catalog, auto-loaded installed packs and nonpriority extraction choices","automatic update disable persisted through Settings","native diagnostics and unapproved repair guard","actual worker extraction","native close acknowledgement preserves draft/applied revision and blocks shortcuts","Unicode edit and exported bytes","undo without an open project preserves clean review state","native drop event bridge accepts one host grant and refuses replay","pending native recognition blocks draft/apply/undo mutations","later cue edits invalidate an earlier OCR proposal","language search preserves the committed native queue configuration","failed theme transitions retire their canvas and GPU resources","queued source replacement displays the admitted video pixels","delayed native source-A response cannot publish over source B","explicit busy and selected ARIA states follow native preview, ROI and cue changes"],"not_proved":["native Tab traversal","physical IME composition","external OS drag gesture","active-extraction review input interaction","production listener absence","real-language quality","positive signed repair/update lifecycle","platform installers"]}),
+            &json!({"schema":1,"source_sha":std::env::var("GITHUB_SHA")?,"target":std::env::var("NVSF_TARGET_ID")?,"passed":true,"tests":28,"failed":0,"skipped":0,"profile":"instrumented","proof":["native startup","fixed source admission and source frame","two persisted themes with measured contrast and circular logo","six workspace destinations","narrow, intermediate and wide-sidebar layout with contained single-line header","programmatic focus outline contained by header","physical-key positions, canvas tools and normalized zoom/pan coordinates","default studio shell zero overflow and resizable inspector","interactive ROI live drag preview, 8 resize handles and 4 separating guides","extract undo/redo, exact frame stepping, native or decoded playback, mute/speed and scrub hover","pre-extraction save/save-as and durable-option dirty/revert, shortcuts dialog, focus mode and bell dismissal","content-verified original and selected-frame crop comparison","model catalog IDs and controls","full language catalog, auto-loaded installed packs and nonpriority extraction choices","automatic update disable persisted through Settings","native diagnostics and unapproved repair guard","actual worker extraction","native close protects raw video and draft, then recognizes the saved Review state","Unicode edit and exported bytes","undo without an open project preserves clean review state","native drop event bridge accepts one host grant and refuses replay","pending native recognition blocks draft/apply/undo mutations","later cue edits invalidate an earlier OCR proposal","language search preserves the committed native queue configuration","failed theme transitions retire their canvas and GPU resources","queued source replacement displays the admitted video pixels","delayed native source-A response cannot publish over source B","explicit busy and selected ARIA states follow native preview, ROI and cue changes"],"not_proved":["native Tab traversal","physical IME composition","external OS drag gesture","active-extraction review input interaction","production listener absence","real-language quality","positive signed repair/update lifecycle","platform installers"]}),
         )?,
     )?;
     Ok(())
@@ -627,10 +621,32 @@ fn review_operation_guards(driver: &Driver, output: &Path) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn close_probe(driver: &Driver) -> Result<Value> {
+    let state = driver.request(reqwest::Method::POST, "/execute/async", json!({
+        "script":"const done=arguments[arguments.length-1];window.__TAURI__.core.invoke('e2e_close_probe').then(done,e=>done({error:String(e)}));","args":[]
+    }))?;
+    driver.wait(
+        "return !document.body.inert && !window.__NVSF_CLOSE_LOCK__;",
+        2,
+    )?;
+    Ok(state)
+}
+
 /// Close the owned window through the driver so the instrumented process exits normally.
 /// A forced kill would lose the process-exit profile flush that coverage collection needs.
 fn close_and_wait(driver: &Driver, process: &mut OwnedProcess) -> Result<()> {
+    let before = close_probe(driver)?;
+    let dirty = before["dirty"]
+        .as_bool()
+        .ok_or("Missing final close state")?;
     driver.script("window.__TAURI__.core.invoke('e2e_request_close');return true;")?;
+    if dirty || before["draft"] == true {
+        driver.wait(
+            "return document.querySelector('#close-modal')?.open===true;",
+            5,
+        )?;
+        driver.click("#close-discard")?;
+    }
     let deadline = Instant::now() + Duration::from_secs(10);
     while process.status()?.is_none() {
         if Instant::now() >= deadline {

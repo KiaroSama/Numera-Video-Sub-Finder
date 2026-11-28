@@ -23,11 +23,13 @@ Check your operating system's About/System information screen before downloading
 4. Linux: use your distribution's normal package installer for deb/rpm, or mark the verified AppImage executable and run it. Extract portable tar.gz completely before launching. System-library compatibility must match the build baseline.
 5. Keep OS security enabled. Do not disable SmartScreen or signature checks to make an unverified package run.
 
+The MSI registers `.nvsf` projects with the app icon and open action. Windows keeps any file association you previously chose. To remove the MSI installation, close the app, then use Windows **Installed apps** or the `uninstall.exe` in the installation directory. `uninstall.exe --quiet` shows basic Windows Installer progress. The launcher only removes MSI installations; delete the extracted folder to remove a portable copy after backing up any sibling `data` you want to keep.
+
 Minimum-OS and clean-install behavior remain unqualified until their dedicated tests pass. A successful development-runner launch is not proof of those scenarios.
 
 ### Windows development signature check
 
-The signing path covers the portable GUI and `nvsf.exe`, the MSI-packaged GUI, and the final `.msi` installer. Vendor DLLs are not re-signed. Binary and updater signing credentials live only in the protected `numera-signing` GitHub Actions deployment environment.
+The signing path covers the Windows GUI, `nvsf.exe` and `uninstall.exe` in both packages, plus the final `.msi` installer. Vendor DLLs are not re-signed. Binary and updater signing credentials live only in the protected `numera-signing` GitHub Actions deployment environment.
 
 The development signer is self-signed `CN=Numera Video Sub Finder`, RSA 3072 with code-signing EKU `1.3.6.1.5.5.7.3.3`, expiring 2027-11-03. Its public certificate DER SHA-256 pin is:
 
@@ -125,13 +127,13 @@ CLI extraction, benchmark, resume and batch return 2 when completed output conta
 
 SRT, VTT and ASS keep distinct tracks separate. For multiple tracks, the chosen output contains the lowest-numbered primary track, with `.track-<id>.<format>` files for every track; it does not silently combine bilingual tracks. JSON retains the complete project. ASS represents time in centiseconds, enclosing millisecond intervals with at most 9 ms expansion at each edge so a short cue is never silently erased.
 
-Press `Z` and drag a box to zoom into part of the frame. Use the zoom menu, native scrollbars or the labeled pan buttons to inspect it. **Reset view** (`Ctrl+0`) restores 100% fit without changing source pixels or normalized regions. In Review, expand Compare original and selected-frame crops and load the content-verified original extraction crop. The candidate shows the unmasked track region at the current source time. If the original crop is missing, the app reports it instead of labeling a new decode as original.
+Press `Z` and drag right to zoom in or left to zoom out. Press `H` to drag and pan, `V` to return to region editing, or `Ctrl+0` to restore 100% fit. These shortcuts follow physical key positions across keyboard layouts. Hover over the timeline for a timestamp and, when available, a thumbnail. Audio starts muted (`M` toggles it); use the speed menu to set a custom rate from 0.1× to 10×. In Review, expand Compare original and selected-frame crops and load the content-verified original extraction crop. The candidate shows the unmasked track region at the current source time. If the original crop is missing, the app reports it instead of labeling a new decode as original.
 
 Use **Save** or **Save As** after loading a video to store its setup as a `.nvsf` project, even before it has cues. Reopen it to restore the source and settings. The app still reads `.nvsf.json` and `.json` projects. Review source frames and uncertain cues before exporting. Extraction checkpoints require the same source, configuration and selected resources. Unrelated language packs do not change that fingerprint. The app refuses checkpoints from incompatible older fingerprint schemes.
 
 ## Agent plugins
 
-Install `nvsf` v0.7.0 first and make it available on the agent host's `PATH`. These plugins share the same CLI skill; none needs an MCP server. Use a published tag or a checked-out source tree that contains the manifests.
+Install `nvsf` v0.8.0 first and make it available on the agent host's `PATH`. These plugins share the same CLI skill; none needs an MCP server. Use a published tag or a checked-out source tree that contains the manifests.
 
 | Host | Installation |
 | --- | --- |

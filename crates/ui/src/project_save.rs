@@ -178,7 +178,8 @@ mod browser {
                 ));
                 return;
             }
-            let pending = PendingSave::new(self, &project, source_token.is_some());
+            let has_source_token = source_token.is_some();
+            let pending = PendingSave::new(self, &project, has_source_token);
             self.busy.set(true);
             self.error.set(None);
             spawn_local(async move {
@@ -208,11 +209,14 @@ mod browser {
                     return;
                 }
                 let accepted = save && pending.apply(self, &result);
+                if accepted && (has_source_token || self.source.with_untracked(Option::is_none)) {
+                    self.studio.setup_saved.set(true);
+                }
                 match result {
                     Ok(Some(name)) => {
                         let review_dirty =
                             self.dirty.get_untracked() || self.draft_dirty.get_untracked();
-                        let dirty = review_dirty || untrack(|| self.extract_dirty());
+                        let dirty = self.has_unsaved_close_state_untracked();
                         self.push_notice(if save && !accepted {
                             format!("Saved {name} from the earlier workspace snapshot. The current workspace was kept; review it before saving again.")
                         } else if save && dirty {

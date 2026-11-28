@@ -1,4 +1,4 @@
-use crate::{close_modal::StudioDialog, maintenance::Status, state::Ui};
+use crate::{close_modal::StudioDialog, maintenance::Status, state::Ui, studio_state::CanvasTool};
 use leptos::{ev, prelude::*};
 use serde_json::json;
 use wasm_bindgen::JsCast;
@@ -18,7 +18,10 @@ enum MenuAction {
     Zoom(i8),
     Theme,
     FocusMode,
+    SelectTool,
+    HandTool,
     ZoomTool,
+    ToggleAudio,
     Route(&'static str),
     RunDoctor,
     Updates,
@@ -54,12 +57,15 @@ const MENUS: [&[(&str, &str, MenuAction)]; 5] = [
         ("Settings", "Ctrl+6", Route("Settings")),
         ("Focus mode", "`", FocusMode),
         ("Zoom tool", "Z", ZoomTool),
+        ("Audio on/off", "M", ToggleAudio),
     ],
     &[
         ("Run diagnostics", "", RunDoctor),
         ("Check for updates", "", Updates),
         ("Open Queue", "", Route("Queue")),
         ("Manage Models", "", Route("Models")),
+        ("Select tool", "V", SelectTool),
+        ("Hand tool", "H", HandTool),
     ],
     &[
         ("Keyboard shortcuts", "F1", Shortcuts),
@@ -103,9 +109,16 @@ impl MenuAction {
                             })
                         })
                 }
-                Zoom(_) | ZoomTool => {
+                Zoom(_) => {
                     ui.source.with(Option::is_none)
                         || !matches!(ui.route.get().as_str(), "Extract" | "Review")
+                }
+                SelectTool | HandTool | ZoomTool => {
+                    !matches!(ui.route.get().as_str(), "Extract" | "Review")
+                }
+                ToggleAudio => {
+                    !matches!(ui.route.get().as_str(), "Extract" | "Review")
+                        || !ui.preview_controls_available()
                 }
                 _ => false,
             }
@@ -132,7 +145,10 @@ impl MenuAction {
             Zoom(delta) => ui.change_zoom(delta),
             Theme => ui.toggle_theme(),
             FocusMode => ui.toggle_focus_mode(),
+            SelectTool => ui.set_tool(CanvasTool::Select),
+            HandTool => ui.toggle_hand_tool(),
             ZoomTool => ui.toggle_zoom_tool(),
+            ToggleAudio => ui.toggle_audio(),
             Route(route) => ui.route.set(route.into()),
             RunDoctor => {
                 ui.route.set("Settings".into());

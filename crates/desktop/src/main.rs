@@ -9,6 +9,7 @@ mod e2e;
 mod files;
 mod jobs;
 mod language_manager;
+mod media_stream;
 mod model_manager;
 mod preview_transport;
 mod queue;
@@ -221,6 +222,49 @@ fn set_window_fullscreen(window: tauri::WebviewWindow, fullscreen: bool) -> stat
 
 const EMBEDDED_LOGO_SVG: &[u8] = include_bytes!("../../../assets/logo.svg");
 
+#[tauri::command]
+async fn take_startup_project(
+    host: tauri::State<'_, Host>,
+) -> state::Result<Option<nvsf_core::Project>> {
+    let host = host.inner().clone();
+    state::blocking(move || {
+        let path = state::lock(&host.0.startup_project)?.take();
+        path.map(|path| files::open_project_file(&host, &path))
+            .transpose()
+    })
+    .await
+}
+
+fn startup_project(
+    args: impl IntoIterator<Item = std::ffi::OsString>,
+) -> Option<std::path::PathBuf> {
+    args.into_iter().map(std::path::PathBuf::from).find(|path| {
+        path.extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("nvsf"))
+            && path.is_file()
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn startup_project_selects_first_existing_nvsf_argument() {
+    let root = tempfile::tempdir().unwrap();
+    let missing = root.path().join("missing.nvsf");
+    let directory = root.path().join("directory.nvsf");
+    let unrelated = root.path().join("video.mp4");
+    let first = root.path().join("پروژه with spaces.NVSF");
+    let second = root.path().join("second.nvsf");
+    std::fs::create_dir(&directory).unwrap();
+    for path in [&unrelated, &first, &second] {
+        std::fs::write(path, b"project").unwrap();
+    }
+    let args = [&missing, &directory, &unrelated, &first, &second];
+    assert_eq!(
+        startup_project(args.map(|path| path.as_os_str().to_owned())),
+        Some(first)
+    );
+}
+
 fn main() {
     std::hint::black_box(EMBEDDED_LOGO_SVG);
     let started = std::time::Instant::now();
@@ -247,7 +291,21 @@ fn main() {
     );
     let setup_log = log.clone();
     let page_log = log.clone();
+    let startup_project = startup_project(std::env::args_os().skip(1));
     let builder = tauri::Builder::default()
+        .register_asynchronous_uri_scheme_protocol("nvsf-media", |ctx, request, responder| {
+            let host = ctx
+                .app_handle()
+                .try_state::<Host>()
+                .map(|state| state.inner().clone());
+            tauri::async_runtime::spawn_blocking(move || {
+                let response = host.as_ref().map_or_else(
+                    || media_stream::unavailable(tauri::http::StatusCode::SERVICE_UNAVAILABLE),
+                    |host| media_stream::handle(host, request),
+                );
+                responder.respond(response);
+            });
+        })
         .on_page_load(move |_webview, payload| {
             let phase = match payload.event() {
                 tauri::webview::PageLoadEvent::Started => "phase=page-load-started",
@@ -265,8 +323,10 @@ fn main() {
             }
             // Portable packages retain sibling/managed runtime resolution;
             // doctor still validates the selected runtime files.
-            if !app.manage(Host::new(paths, setup_log.clone())) {
-                return Err("Native Host state was already managed".into());
+            let host = Host::new(paths, setup_log.clone());
+            *state::lock(&host.0.startup_project)? = startup_project;
+            if !app.manage(host.0.project_files.clone()) || !app.manage(host) {
+                return Err("Native workspace state was already managed".into());
             }
             #[cfg(feature = "e2e")]
             eprintln!(
@@ -287,7 +347,6 @@ fn main() {
             Ok(())
         })
         .manage(close::CloseSession::default())
-        .manage(files::ProjectFiles::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build());
     #[cfg(feature = "e2e")]
@@ -313,6 +372,7 @@ fn main() {
             files::choose_output,
             files::preview_frame,
             preview_transport::preview_transport,
+            preview_transport::preview_thumbnail,
             files::preview_initial_frame,
             jobs::start_job,
             queue::queue_list,
@@ -329,6 +389,7 @@ fn main() {
             files::save_project_as,
             files::export_project,
             files::pick_project,
+            take_startup_project,
             files::list_history,
             files::open_history,
             jobs::model_catalog,

@@ -11,6 +11,8 @@ mod close_modal;
 mod hotkeys;
 #[cfg(target_arch = "wasm32")]
 mod player;
+#[cfg(target_arch = "wasm32")]
+mod player_media;
 #[cfg(any(target_arch = "wasm32", test))]
 mod project_save;
 #[cfg(target_arch = "wasm32")]

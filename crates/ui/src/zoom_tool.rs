@@ -15,44 +15,14 @@ pub(crate) fn next_zoom(current: u32, steps: i8) -> u32 {
     if steps == 0 { MIN } else { zoom }
 }
 
-pub(crate) fn marquee_zoom_target(
-    [x, y, w, h]: [f64; 4],
-    viewport_w: f64,
-    viewport_h: f64,
-    frame_base_w: f64,
-    frame_base_h: f64,
-) -> (u32, f64, f64) {
-    if ![x, y, w, h].into_iter().all(f64::is_finite)
-        || ![viewport_w, viewport_h, frame_base_w, frame_base_h]
-            .into_iter()
-            .all(|n| n.is_finite() && n > 0.0)
-    {
-        return (MIN, 0.0, 0.0);
+pub(crate) fn scrubby_zoom(start_zoom: u32, delta_x_px: f64) -> u32 {
+    let delta = if delta_x_px.is_nan() { 0.0 } else { delta_x_px };
+    if start_zoom == 0 {
+        return MIN;
     }
-    let x = x.clamp(0.0, 1.0);
-    let y = y.clamp(0.0, 1.0);
-    let w = w.clamp(0.0, 1.0 - x);
-    let h = h.clamp(0.0, 1.0 - y);
-    let scale = (viewport_w / (w * frame_base_w)).min(viewport_h / (h * frame_base_h));
-    let zoom = (100.0 * scale)
-        .floor()
-        .clamp(f64::from(MIN), f64::from(MAX)) as u32;
-    let scale = f64::from(zoom) / 100.0;
-    (
-        zoom,
-        anchored_scroll(
-            x + w / 2.0,
-            viewport_w / 2.0,
-            frame_base_w * scale,
-            viewport_w,
-        ),
-        anchored_scroll(
-            y + h / 2.0,
-            viewport_h / 2.0,
-            frame_base_h * scale,
-            viewport_h,
-        ),
-    )
+    (f64::from(start_zoom) * (delta * 0.006).exp())
+        .round()
+        .clamp(f64::from(MIN), f64::from(MAX)) as u32
 }
 
 fn anchored_scroll(point: f64, at: f64, frame: f64, viewport: f64) -> f64 {
@@ -62,7 +32,7 @@ fn anchored_scroll(point: f64, at: f64, frame: f64, viewport: f64) -> f64 {
 #[cfg(target_arch = "wasm32")]
 mod dom {
     use super::*;
-    use crate::{helpers, state::Ui};
+    use crate::{helpers, state::Ui, studio_state::CanvasTool};
     use leptos::{ev, prelude::*};
     use web_sys::{MouseEvent, WheelEvent};
 
@@ -102,27 +72,36 @@ mod dom {
             helpers::frame_point(f64::from(e.client_x()), f64::from(e.client_y()), self.frame)
         }
 
-        fn click(self, e: &MouseEvent, zoom: u32) -> Option<(u32, f64, f64)> {
-            let (x, y) = self.point(e)?;
-            let [left, top, w, h] = self.view;
-            let scale = f64::from(zoom) / 100.0;
-            Some((
-                zoom,
-                anchored_scroll(x, f64::from(e.client_x()) - left, self.base.0 * scale, w),
-                anchored_scroll(y, f64::from(e.client_y()) - top, self.base.1 * scale, h),
-            ))
+        fn anchor(self, e: &MouseEvent) -> Option<Anchor> {
+            let point = self.point(e)?;
+            let offset = (
+                f64::from(e.client_x()) - self.view[0],
+                f64::from(e.client_y()) - self.view[1],
+            );
+            Some(Anchor {
+                layout: self,
+                point,
+                offset,
+            })
         }
+    }
 
-        fn marquee(self, start: (f64, f64), end: (f64, f64)) -> ([f64; 4], (u32, f64, f64)) {
-            let rect = [
-                start.0.min(end.0),
-                start.1.min(end.1),
-                (start.0 - end.0).abs(),
-                (start.1 - end.1).abs(),
-            ];
+    #[derive(Clone, Copy)]
+    struct Anchor {
+        layout: Layout,
+        point: (f64, f64),
+        offset: (f64, f64),
+    }
+
+    impl Anchor {
+        fn target(self, zoom: u32) -> (u32, f64, f64) {
+            let scale = f64::from(zoom) / 100.0;
+            let (base_w, base_h) = self.layout.base;
+            let [_, _, vw, vh] = self.layout.view;
             (
-                rect,
-                marquee_zoom_target(rect, self.view[2], self.view[3], self.base.0, self.base.1),
+                zoom,
+                anchored_scroll(self.point.0, self.offset.0, base_w * scale, vw),
+                anchored_scroll(self.point.1, self.offset.1, base_h * scale, vh),
             )
         }
     }
@@ -157,58 +136,68 @@ mod dom {
             .clamp(f64::from(MIN), f64::from(MAX)) as u32;
         if new != zoom
             && let Some(target) =
-                Layout::read(viewport, &frame, zoom).and_then(|layout| layout.click(&e, new))
+                Layout::read(viewport, &frame, zoom).and_then(|layout| layout.anchor(&e))
         {
-            apply(ui, viewport, target);
+            apply(ui, viewport, target.target(new));
         }
     }
 
-    pub(crate) fn enable_marquee(
+    pub(crate) fn enable_zoom_tool(
         ui: Ui,
         viewport: Div,
         frame: Div,
-    ) -> (
-        impl Fn(MouseEvent) + Copy,
-        impl Fn() -> Option<([f64; 4], u32)> + Copy,
-    ) {
-        let drag = RwSignal::new(None::<(Layout, (f64, f64), (f64, f64))>);
+    ) -> impl Fn(MouseEvent) + Copy {
+        let drag = RwSignal::new(None::<(Anchor, i32, u32, bool)>);
+        let active = move || {
+            ui.studio.tool.get_untracked() == CanvasTool::Zoom && !ui.closing.get_untracked()
+        };
+        let cancel = move || {
+            if drag.try_update(Option::take).flatten().is_some() {
+                ui.studio.zoom_hud.set(None);
+            }
+        };
         let movement = window_event_listener(ev::mousemove, move |e| {
-            if let Some((layout, start, _)) = drag.get_untracked()
-                && let Some(end) = layout.point(&e)
-            {
-                drag.set(Some((layout, start, end)));
+            let Some((anchor, start_x, start_zoom, dragged)) = drag.get_untracked() else {
+                return;
+            };
+            if !active() || e.buttons() & 1 == 0 {
+                cancel();
+                return;
+            }
+            let dx = f64::from(e.client_x()) - f64::from(start_x);
+            if dragged || dx.abs() >= 4.0 {
+                drag.set(Some((anchor, start_x, start_zoom, true)));
+                let zoom = scrubby_zoom(start_zoom, dx);
+                ui.studio.zoom_hud.set(Some(zoom));
+                apply(ui, viewport, anchor.target(zoom));
             }
         });
         let release = window_event_listener(ev::mouseup, move |e| {
-            if e.button() != 0 {
-                return;
-            }
-            if let Some((layout, start, _)) = drag.get_untracked() {
-                drag.set(None);
-                if !ui.studio.zoom_tool.get_untracked() || ui.closing.get_untracked() {
-                    return;
-                }
-                let Some(end) = layout.point(&e) else {
-                    return;
-                };
-                let (rect, target) = layout.marquee(start, end);
-                if rect[2] * layout.frame[2] >= 10.0 || rect[3] * layout.frame[3] >= 10.0 {
-                    apply(ui, viewport, target);
-                } else if let Some(target) = layout.click(
-                    &e,
-                    next_zoom(
-                        ui.studio.zoom.get_untracked(),
-                        if e.alt_key() { -1 } else { 1 },
-                    ),
-                ) {
-                    apply(ui, viewport, target);
+            if e.button() == 0
+                && let Some((anchor, start_x, start_zoom, dragged)) =
+                    drag.try_update(Option::take).flatten()
+            {
+                ui.studio.zoom_hud.set(None);
+                if active() {
+                    let dx = f64::from(e.client_x()) - f64::from(start_x);
+                    let zoom = if dragged || dx.abs() >= 4.0 {
+                        scrubby_zoom(start_zoom, dx)
+                    } else {
+                        next_zoom(start_zoom, if e.alt_key() { -1 } else { 1 })
+                    };
+                    apply(ui, viewport, anchor.target(zoom));
                 }
             }
         });
-        let blur = window_event_listener(ev::blur, move |_| drag.set(None));
+        let blur = window_event_listener(ev::blur, move |_| cancel());
         Effect::new(move |_| {
-            if !ui.studio.zoom_tool.get() {
-                drag.set(None);
+            ui.studio.source_generation.get();
+            ui.route.get();
+            if ui.studio.tool.get() != CanvasTool::Zoom
+                || ui.closing.get()
+                || drag.get_untracked().is_some()
+            {
+                cancel();
             }
         });
         on_cleanup(move || {
@@ -216,24 +205,19 @@ mod dom {
             release.remove();
             blur.remove();
         });
-        (
-            move |e: MouseEvent| {
-                if let Some(layout) = frame
+        move |e: MouseEvent| {
+            let zoom = ui.studio.zoom.get_untracked();
+            if active()
+                && e.button() == 0
+                && let Some(anchor) = frame
                     .get_untracked()
-                    .and_then(|el| Layout::read(viewport, &el, ui.studio.zoom.get_untracked()))
-                    && let Some(point) = layout.point(&e)
-                {
-                    e.prevent_default();
-                    ui.studio.roi_drag.set(None);
-                    drag.set(Some((layout, point, point)));
-                }
-            },
-            move || {
-                let (layout, start, end) = drag.get()?;
-                let (rect, (zoom, _, _)) = layout.marquee(start, end);
-                (start != end).then_some((rect, zoom))
-            },
-        )
+                    .and_then(|el| Layout::read(viewport, &el, zoom))
+                    .and_then(|layout| layout.anchor(&e))
+            {
+                e.prevent_default();
+                drag.set(Some((anchor, e.client_x(), zoom, false)));
+            }
+        }
     }
 }
 
@@ -245,27 +229,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn marquee_fits_and_centers_a_region_using_the_fitted_frame() {
-        assert_eq!(
-            marquee_zoom_target([0.25, 0.25, 0.5, 0.5], 800.0, 600.0, 800.0, 450.0),
-            (200, 400.0, 150.0)
-        );
-    }
-
-    #[test]
-    fn marquee_caps_tiny_selections_and_handles_unmeasurable_frames() {
-        assert_eq!(
-            marquee_zoom_target([0.0, 0.0, 0.01, 0.01], 800.0, 600.0, 800.0, 450.0),
-            (800, 0.0, 0.0)
-        );
-        assert_eq!(
-            marquee_zoom_target([0.0, 0.0, 1.0, 1.0], 800.0, 600.0, 0.0, 450.0),
-            (100, 0.0, 0.0)
-        );
-        assert_eq!(
-            marquee_zoom_target([0.0, 0.0, 1.0, 1.0], 800.0, 600.0, 1600.0, 900.0),
-            (100, 400.0, 150.0)
-        );
+    fn scrubby_zoom_follows_horizontal_drag_and_stays_within_bounds() {
+        assert!(scrubby_zoom(200, 30.0) > 200);
+        assert!(scrubby_zoom(200, -30.0) < 200);
+        assert_eq!(scrubby_zoom(200, 0.0), 200);
+        assert_eq!(scrubby_zoom(200, f64::NAN), 200);
+        assert_eq!(scrubby_zoom(0, 0.0), 100);
+        assert_eq!(scrubby_zoom(200, -10_000.0), 100);
+        assert_eq!(scrubby_zoom(200, 10_000.0), 800);
     }
 
     #[test]

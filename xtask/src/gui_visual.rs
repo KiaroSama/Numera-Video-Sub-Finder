@@ -136,7 +136,7 @@ pub fn preview_navigation(driver: &Driver, output: &Path) -> Result<()> {
         .into());
     }
     driver.click("button[aria-label='Remove exclusion 1']")?;
-    driver.click("button[title='Reset zoom (Ctrl+0)']")?;
+    driver.click("#tool-reset-view")?;
     driver.wait("const v=document.querySelector('.preview-viewport'),f=document.querySelector('.frame');if(!v||!f)return false;const r=f.getBoundingClientRect(),fit=Math.min(v.clientWidth,v.clientHeight*r.width/r.height);return Math.abs(r.width-fit)<2&&v.scrollLeft===0&&v.scrollTop===0&&document.querySelectorAll('.roi.excluded').length===0;", 5)?;
     std::fs::write(
         output.join("preview-navigation.json"),
@@ -209,7 +209,14 @@ pub fn layout(driver: &Driver, output: &Path) -> Result<()> {
         }
         // The pinned driver emits synthetic Tab events without native focus traversal.
         // Programmatic focus verifies the visible focus contract, not keyboard navigation.
-        let observe = "const e=document.querySelector('#header-theme');e.focus();const s=getComputedStyle(e);return {documentFocused:document.hasFocus(),matchesFocus:e.matches(':focus'),active:document.activeElement===e,outline:s.outlineStyle,width:s.outlineWidth,method:'programmatic; native Tab traversal unverified'};";
+        let observe = r#"
+            const e=document.querySelector('#header-theme'); e.focus();
+            const s=getComputedStyle(e), r=e.getBoundingClientRect(), top=e.closest('.topbar').getBoundingClientRect();
+            const outset=Math.max(0,parseFloat(s.outlineWidth)+parseFloat(s.outlineOffset));
+            return {documentFocused:document.hasFocus(),matchesFocus:e.matches(':focus'),active:document.activeElement===e,
+                outline:s.outlineStyle,width:s.outlineWidth,inside:r.left-outset>=top.left-1&&r.top-outset>=top.top-1&&r.right+outset<=top.right+1&&r.bottom+outset<=top.bottom+1,
+                method:'programmatic; native Tab traversal unverified'};
+        "#;
         let before = driver.script(observe)?;
         std::fs::write(
             output.join("control-focus-before.json"),
@@ -238,6 +245,7 @@ pub fn layout(driver: &Driver, output: &Path) -> Result<()> {
             || focused["active"] != true
             || focused["outline"] == "none"
             || focused["width"] == "0px"
+            || focused["inside"] != true
         {
             return Err(
                 format!("Control focus is not visible: native={native} webview={focused}").into(),

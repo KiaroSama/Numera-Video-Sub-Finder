@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="NvsfFileAssociation" Guid="7E5B4C21-9A3D-4F82-B10E-6C2A8D4E9F15" Win64="yes">
+        <!-- Tauri's advertised ProgId owns the extension default and the open verb. -->
+        <RegistryKey Root="HKLM" Key="Software\Classes\.nvsf">
+          <RegistryValue Name="Content Type" Type="string" Value="application/vnd.numera.nvsf+json" />
+          <RegistryKey Key="OpenWithProgids">
+            <RegistryValue Name="Numera Video Sub Finder.nvsf" Type="string" Value="" />
+          </RegistryKey>
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="Software\Classes\Numera Video Sub Finder.nvsf">
+          <RegistryValue Name="FriendlyTypeName" Type="string" Value="Numera Video Sub Finder Project" />
+          <RegistryKey Key="DefaultIcon">
+            <RegistryValue Type="string" Value="&quot;[!Path]&quot;,0" KeyPath="yes" />
+          </RegistryKey>
+        </RegistryKey>
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+</Wix>

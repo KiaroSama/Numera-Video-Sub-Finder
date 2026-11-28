@@ -1,4 +1,7 @@
-use crate::{helpers, roi_geometry, state::Ui, undo::RegionId, zoom_tool};
+use crate::{
+    helpers, player_media::SourceVideo, roi_geometry, state::Ui, studio_state::CanvasTool,
+    undo::RegionId, zoom_tool,
+};
 use leptos::{ev, prelude::*};
 use nvsf_core::Rect;
 use web_sys::MouseEvent;
@@ -53,7 +56,10 @@ fn begin_edit(
     id: RegionId,
     edges: (i8, i8),
 ) {
-    if e.button() != 0 || ui.closing.get_untracked() || ui.studio.zoom_tool.get_untracked() {
+    if e.button() != 0
+        || ui.closing.get_untracked()
+        || ui.studio.tool.get_untracked() != CanvasTool::Select
+    {
         return;
     }
     e.stop_propagation();
@@ -102,9 +108,14 @@ fn guide_style(rect: Rect, edges: (i8, i8)) -> String {
 }
 
 #[component]
-pub(crate) fn RoiCanvas(ui: Ui, editor: bool, viewport: zoom_tool::Div) -> impl IntoView {
+pub(crate) fn RoiCanvas(
+    ui: Ui,
+    editor: bool,
+    viewport: zoom_tool::Div,
+    panning: Signal<bool>,
+) -> impl IntoView {
     let bounds = NodeRef::<leptos::html::Div>::new();
-    let (marquee_start, marquee) = zoom_tool::enable_marquee(ui, viewport, bounds);
+    let zoom_start = zoom_tool::enable_zoom_tool(ui, viewport, bounds);
     let alt = RwSignal::new(false);
     let key_down = window_event_listener(ev::keydown, move |e| alt.set(e.alt_key()));
     let key_up = window_event_listener(ev::keyup, move |e| alt.set(e.alt_key()));
@@ -131,6 +142,7 @@ pub(crate) fn RoiCanvas(ui: Ui, editor: bool, viewport: zoom_tool::Div) -> impl 
             if let Some(mut drag) = ui.studio.roi_drag.get_untracked() {
                 ui.studio.roi_drag.set(None);
                 if let Some(point) = frame_point(bounds, &e)
+                    && ui.studio.tool.get_untracked() == CanvasTool::Select
                     && ui.route.get_untracked() == "Extract"
                     && !ui.closing.get_untracked()
                 {
@@ -184,7 +196,7 @@ pub(crate) fn RoiCanvas(ui: Ui, editor: bool, viewport: zoom_tool::Div) -> impl 
                     {if editor {
                         let name = if excluded {format!("Select exclusion {}",index+1)} else {format!("Select region {}",index+1)};
                         view! {<button type="button" class="roi-pick" aria-label=name aria-pressed=move ||if ui.studio.roi.get()==Some(id){"true"}else{"false"}
-                            on:click=move |_|ui.studio.roi.set(Some(id))>{label}</button>}.into_any()
+                            on:click=move |_|if ui.studio.tool.get_untracked() == CanvasTool::Select {ui.studio.roi.set(Some(id));}>{label}</button>}.into_any()
                     } else {view! {<span class="roi-label">{label}</span>}.into_any()}}
                     {editor.then(||HANDLES.into_iter().map(|(name,edges)|view! {
                         <div class="roi-handle" data-handle=name aria-hidden="true"
@@ -196,8 +208,10 @@ pub(crate) fn RoiCanvas(ui: Ui, editor: bool, viewport: zoom_tool::Div) -> impl 
     };
     view! {
         <div class="frame" class:editable=editor node_ref=bounds
-            class:zoom-tool-active=move ||ui.studio.zoom_tool.get()
-            class:zoom-out=move ||ui.studio.zoom_tool.get() && alt.get()
+            class:hand-tool-active=move ||ui.studio.tool.get() == CanvasTool::Hand
+            class:zoom-tool-active=move ||ui.studio.tool.get() == CanvasTool::Zoom
+            class:panning=move ||panning.get()
+            class:zoom-out=move ||ui.studio.tool.get() == CanvasTool::Zoom && alt.get()
             style=move ||ui.source.with(|s|s.as_ref().map(|s|{
                 let zoom = ui.studio.zoom.get();
                 format!("--frame-ratio:{};--zoom-width:{zoom}%;--zoom-scale:{}",
@@ -206,27 +220,25 @@ pub(crate) fn RoiCanvas(ui: Ui, editor: bool, viewport: zoom_tool::Div) -> impl 
             on:mousedown=move |e| {
                 if e.button() != 0 || ui.closing.get_untracked() { return; }
                 if e.detail() < 2 { moved.set(false); }
-                if ui.studio.zoom_tool.get_untracked() {
-                    marquee_start(e);
-                } else if editor && e.detail() < 2 && let Some(point)=frame_point(bounds,&e) {
+                if ui.studio.tool.get_untracked() == CanvasTool::Zoom {
+                    zoom_start(e);
+                } else if editor && ui.studio.tool.get_untracked() == CanvasTool::Select && e.detail() < 2 && let Some(point)=frame_point(bounds,&e) {
                     ui.studio.roi.set(None);
                     ui.studio.roi_drag.set(Some(Drag {gesture:Gesture::Draw(ui.studio.exclusion_mode.get_untracked()), start:point,current:point}));
                 }
             }
             on:dblclick=move |_| {
-                if !ui.studio.zoom_tool.get_untracked() && !moved.get_untracked()
+                if ui.studio.tool.get_untracked() == CanvasTool::Select && !moved.get_untracked()
                     && ui.studio.roi_drag.get_untracked().is_none() && !ui.closing.get_untracked() {
                     ui.toggle_focus_mode();
                 }
             }>
             <img class="source-frame" src=move ||ui.preview_url.get() alt="Original decoded source frame" draggable="false"/>
+            <SourceVideo ui editor/>
             {move ||regions(false)}{move ||regions(true)}
-            {move ||marquee().map(|([x,y,w,h],zoom)|view!{
-                <div class="zoom-marquee" aria-hidden="true"
-                    style=format!("left:{}%;top:{}%;width:{}%;height:{}%",x*100.0,y*100.0,w*100.0,h*100.0)>
-                    <span class="roi-label mono">{format!("{zoom}%")}</span>
-                </div>
-            })}
+            {editor.then(||view! {{move ||ui.studio.zoom_hud.get().map(|zoom|view! {
+                <span class="zoom-hud mono" aria-hidden="true">{format!("{zoom}%")}</span>
+            })}})}
             {editor.then(||view! {
                 {move || {
                     let id = ui.studio.roi.get().filter(|id| !id.excluded && ui.studio.guides.get())?;

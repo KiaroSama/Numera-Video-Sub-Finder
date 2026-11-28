@@ -10,11 +10,26 @@ use nvsf_core::{ExtractConfig, Project, Rect};
 use serde_json::json;
 use wasm_bindgen_futures::spawn_local;
 
-const PLAYBACK_RATES: [f64; 4] = [0.5, 1.0, 1.5, 2.0];
+pub(crate) const PLAYBACK_RATES: [f64; 11] =
+    [0.1, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 4.0, 8.0, 10.0];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CanvasTool {
+    Select,
+    Hand,
+    Zoom,
+}
+
+pub(crate) fn format_playback_rate(rate: f64) -> String {
+    let decimal = format!("{rate:.2}");
+    format!("{}×", decimal.trim_end_matches('0').trim_end_matches('.'))
+}
 
 #[derive(Clone, Copy)]
 pub(crate) struct Studio {
     pub(crate) zoom: RwSignal<u32>,
+    pub(crate) tool: RwSignal<CanvasTool>,
+    pub(crate) zoom_hud: RwSignal<Option<u32>>,
     pub(crate) zoom_tool: RwSignal<bool>,
     pub(crate) focus_mode: RwSignal<bool>,
     pub(crate) guides: RwSignal<bool>,
@@ -22,6 +37,13 @@ pub(crate) struct Studio {
     pub(crate) loading_video: RwSignal<bool>,
     pub(crate) extract_baseline: RwSignal<Option<SetupSnapshot>>,
     pub(crate) playback_rate: RwSignal<f64>,
+    pub(crate) audio_enabled: RwSignal<bool>,
+    pub(crate) setup_saved: RwSignal<bool>,
+    pub(crate) native_video_ready: RwSignal<bool>,
+    pub(crate) native_playing: RwSignal<bool>,
+    pub(crate) scrubbing: RwSignal<bool>,
+    pub(crate) extract_video: crate::player_media::VideoRef,
+    pub(crate) review_video: crate::player_media::VideoRef,
     pub(crate) playing: RwSignal<bool>,
     pub(crate) initial: RwSignal<bool>,
     pub(crate) roi: RwSignal<Option<RegionId>>,
@@ -32,13 +54,15 @@ pub(crate) struct Studio {
     pub(crate) transport: RwSignal<crate::transport::Transport>,
     pub(crate) frame_duration: RwSignal<Option<u64>>,
     history: RwSignal<History<ExtractEdit>>,
-    source_generation: RwSignal<u64>,
+    pub(crate) source_generation: RwSignal<u64>,
 }
 
 impl Studio {
     pub(crate) fn new() -> Self {
         Self {
             zoom: RwSignal::new(100),
+            tool: RwSignal::new(CanvasTool::Select),
+            zoom_hud: RwSignal::new(None),
             zoom_tool: RwSignal::new(false),
             focus_mode: RwSignal::new(false),
             guides: RwSignal::new(true),
@@ -46,6 +70,13 @@ impl Studio {
             loading_video: RwSignal::new(false),
             extract_baseline: RwSignal::new(None),
             playback_rate: RwSignal::new(1.0),
+            audio_enabled: RwSignal::new(false),
+            setup_saved: RwSignal::new(false),
+            native_video_ready: RwSignal::new(false),
+            native_playing: RwSignal::new(false),
+            scrubbing: RwSignal::new(false),
+            extract_video: NodeRef::new(),
+            review_video: NodeRef::new(),
             playing: RwSignal::new(false),
             initial: RwSignal::new(false),
             roi: RwSignal::new(None),
@@ -73,6 +104,10 @@ impl Studio {
         self.source_generation.update(|generation| *generation += 1);
         self.initial.set(false);
         self.playing.set(false);
+        self.native_video_ready.set(false);
+        self.native_playing.set(false);
+        self.scrubbing.set(false);
+        self.zoom_hud.set(None);
         self.zoom.set(100);
         self.roi_drag.set(None);
     }
@@ -101,9 +136,35 @@ impl Ui {
         });
     }
 
-    pub(crate) fn toggle_zoom_tool(self) {
+    pub(crate) fn set_tool(self, tool: CanvasTool) {
         self.studio.roi_drag.set(None);
-        self.studio.zoom_tool.update(|active| *active = !*active);
+        self.studio.zoom_hud.set(None);
+        batch(|| {
+            self.studio.tool.set(tool);
+            self.studio.zoom_tool.set(tool == CanvasTool::Zoom);
+        });
+    }
+
+    pub(crate) fn toggle_zoom_tool(self) {
+        self.toggle_tool(CanvasTool::Zoom);
+    }
+
+    pub(crate) fn toggle_hand_tool(self) {
+        self.toggle_tool(CanvasTool::Hand);
+    }
+
+    fn toggle_tool(self, tool: CanvasTool) {
+        self.set_tool(if self.studio.tool.get_untracked() == tool {
+            CanvasTool::Select
+        } else {
+            tool
+        });
+    }
+
+    pub(crate) fn toggle_audio(self) {
+        self.studio
+            .audio_enabled
+            .update(|enabled| *enabled = !*enabled);
     }
 
     pub(crate) fn toggle_guides(self) {
@@ -118,19 +179,30 @@ impl Ui {
     }
 
     pub(crate) fn set_playback_rate(self, rate: f64) {
-        if PLAYBACK_RATES.contains(&rate) {
-            self.studio.playback_rate.set(rate);
+        if rate.is_finite() {
+            self.studio
+                .playback_rate
+                .set((rate.clamp(0.10, 10.00) * 100.0).round() / 100.0);
         }
     }
 
     pub(crate) fn adjust_playback_rate(self, delta: i8) {
         let current = self.studio.playback_rate.get_untracked();
-        if let Some(index) = PLAYBACK_RATES.iter().position(|rate| *rate == current) {
-            let next = index
-                .saturating_add_signed(isize::from(delta))
-                .min(PLAYBACK_RATES.len() - 1);
-            self.set_playback_rate(PLAYBACK_RATES[next]);
-        }
+        let rate = match delta.cmp(&0) {
+            std::cmp::Ordering::Greater => PLAYBACK_RATES
+                .into_iter()
+                .filter(|&rate| rate > current)
+                .nth(delta.unsigned_abs() as usize - 1)
+                .unwrap_or(10.0),
+            std::cmp::Ordering::Less => PLAYBACK_RATES
+                .into_iter()
+                .rev()
+                .filter(|&rate| rate < current)
+                .nth(delta.unsigned_abs() as usize - 1)
+                .unwrap_or(0.1),
+            std::cmp::Ordering::Equal => return,
+        };
+        self.set_playback_rate(rate);
     }
 
     pub(crate) fn open_project(self) {

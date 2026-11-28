@@ -59,6 +59,8 @@ pub struct Inner {
     pub history: Mutex<HashMap<String, PathBuf>>,
     pub pending_drop: Mutex<Option<crate::drop::PendingDrop>>,
     pub project: Mutex<Option<Project>>,
+    pub(crate) project_files: crate::files::ProjectFiles,
+    pub(crate) startup_project: Mutex<Option<PathBuf>>,
     pub queue: Mutex<crate::queue::Store>,
     pub job: Mutex<Option<Job>>,
     pub next: AtomicU64,
@@ -69,6 +71,7 @@ pub struct Inner {
     pub source_busy: std::sync::atomic::AtomicBool,
     pub source_cancel: std::sync::atomic::AtomicBool,
     pub preview_daemon: Mutex<Option<nvsf_app::preview_daemon::PreviewDaemon>>,
+    pub(crate) thumb_daemon: Mutex<Option<nvsf_app::preview_daemon::PreviewDaemon>>,
     pub extract_only_dirty: std::sync::atomic::AtomicBool,
     pub unsaved: std::sync::atomic::AtomicBool,
     pub closing: std::sync::atomic::AtomicBool,
@@ -91,6 +94,8 @@ impl Host {
             history: Mutex::new(HashMap::new()),
             pending_drop: Mutex::new(None),
             project: Mutex::new(None),
+            project_files: crate::files::ProjectFiles::default(),
+            startup_project: Mutex::new(None),
             queue: Mutex::new(queue),
             job: Mutex::new(None),
             next: AtomicU64::new(1),
@@ -108,6 +113,7 @@ impl Host {
             source_busy: std::sync::atomic::AtomicBool::new(false),
             source_cancel: std::sync::atomic::AtomicBool::new(false),
             preview_daemon: Mutex::new(None),
+            thumb_daemon: Mutex::new(None),
             extract_only_dirty: std::sync::atomic::AtomicBool::new(false),
             unsaved: std::sync::atomic::AtomicBool::new(false),
             closing: std::sync::atomic::AtomicBool::new(false),
@@ -123,6 +129,10 @@ impl Host {
             self.0.next.fetch_add(1, Ordering::Relaxed)
         )
     }
+    pub(crate) fn source_path_for_token(&self, token: &str) -> Option<PathBuf> {
+        self.0.sources.lock().ok()?.get(token).cloned()
+    }
+
     pub fn source(&self, token: &str) -> Result<PathBuf> {
         let path = lock(&self.0.sources)?
             .get(token)
@@ -235,6 +245,9 @@ impl Host {
         }
         if let Ok(mut preview) = self.0.preview_daemon.lock() {
             preview.take();
+        }
+        if let Ok(mut thumb) = self.0.thumb_daemon.lock() {
+            thumb.take();
         }
         if self.0.model_busy.load(Ordering::Acquire) {
             self.0.model_cancel.store(true, Ordering::Release);

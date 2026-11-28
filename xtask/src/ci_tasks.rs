@@ -186,6 +186,8 @@ pub fn ci_tests(target_id: &str) -> Result<()> {
                 "--locked",
                 "-p",
                 "nvsf-cli",
+                "-p",
+                "nvsf-uninstaller",
                 "--",
                 "--test-threads=2",
             ],

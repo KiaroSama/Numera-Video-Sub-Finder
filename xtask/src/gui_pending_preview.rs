@@ -106,7 +106,7 @@ pub fn verify(driver: &Driver, output: &Path) -> Result<()> {
                 format!("Pending source A did not show its real red pixels: {before}").into(),
             );
         }
-        driver.script("const audit=window.__nvsfPendingPreviewAudit,input=document.querySelector('#preview-timeline');audit.armed=true;input.value='100';input.dispatchEvent(new Event('input',{bubbles:true}));return true;")?;
+        driver.script("const audit=window.__nvsfPendingPreviewAudit,input=document.querySelector('#preview-timeline');audit.armed=true;input.value='100';input.dispatchEvent(new Event('change',{bubbles:true}));return true;")?;
         driver.wait("return window.__nvsfPendingPreviewAudit.heldReady===true && document.querySelector('.preview-shell')?.getAttribute('aria-busy')==='true';", 15)?;
         driver.click("[data-testid=e2e-load-queue-fixture]")?;
         driver.wait("return document.querySelector('.source-line strong')?.textContent==='en.mp4' && document.querySelector('[data-testid=e2e-load-queue-fixture]')?.disabled===false && !document.querySelector('.source-frame') && document.querySelector('.preview-shell')?.getAttribute('aria-busy')==='true';", 10)?;

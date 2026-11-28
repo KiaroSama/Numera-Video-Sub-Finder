@@ -7,6 +7,13 @@ pub fn verify_setup_dirty(driver: &Driver, output: &Path) -> Result<()> {
     let clean = "const save=document.querySelector('#header-save');return save?.disabled===false&&save.getAttribute('aria-label')==='Save'&&!save.querySelector('.unsaved-dot');";
     let dirty = "const save=document.querySelector('#header-save');return save?.disabled===false&&save.getAttribute('aria-label')==='Save unsaved changes'&&!!save.querySelector('.unsaved-dot');";
     driver.wait(clean, 5)?;
+    let raw_close = super::gui::close_probe(driver)?;
+    if raw_close["dirty"] != true || raw_close["draft"] != false || raw_close["busy"] != false {
+        return Err(
+            format!("Raw video without a saved project was not protected: {raw_close}").into(),
+        );
+    }
+    driver.wait(clean, 5)?;
     let baseline = modal_workspace(driver)?;
     if baseline["route"] != "Extract" || baseline["saveDisabled"] != false {
         return Err(
@@ -56,6 +63,7 @@ pub fn verify_setup_dirty(driver: &Driver, output: &Path) -> Result<()> {
         serde_json::to_vec_pretty(&json!({
             "delivery": "programmatic DOM click on the real checkbox",
             "baseline": baseline,
+            "raw_video_close_probe": raw_close,
             "controls": observations,
             "native_dialog_or_physical_input_qualified": false,
         }))?,
@@ -63,12 +71,7 @@ pub fn verify_setup_dirty(driver: &Driver, output: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Verifies studio ergonomics on the Extract workspace:
-/// - zero outer vertical scrollbar at default studio viewport and zero inner preview scrollbar at 100% Fit
-/// - live ROI drag preview (`.roi-draft`), 8 resize handles, 4 VideoSubFinder separating guides
-/// - Extract Undo/Redo toolbar controls revert and restore ROI changes
-/// - playback transport bar (`#preview-play`, `#preview-stop`, `#preview-timeline`, `#set-start`, `#set-end`)
-/// - pre-extraction Save / Save As, notifications, Focus Mode, marquee zoom and Shortcuts
+/// Verifies Extract layout, editable regions, playback, canvas tools and shortcuts.
 pub fn verify(driver: &Driver, output: &Path) -> Result<()> {
     // 1. Default studio geometry and Save controls before any extraction or edits.
     let geom = driver.script(
@@ -76,6 +79,7 @@ pub fn verify(driver: &Driver, output: &Path) -> Result<()> {
          return {outerScrollH:doc.scrollHeight,innerH:window.innerHeight,outerScrollW:doc.scrollWidth,innerW:window.innerWidth,\
          vpScrollH:vp?vp.scrollHeight:-1,vpClientH:vp?vp.clientHeight:-1,vpScrollW:vp?vp.scrollWidth:-1,vpClientW:vp?vp.clientWidth:-1,\
          hasSplitter:!!document.querySelector('#inspector-splitter'),\
+         brand:document.querySelector('.brand')?.textContent, \
          hasSave:!!document.querySelector('#header-save'),hasSaveAs:!!document.querySelector('#header-save-as'),\
          saveEnabled:document.querySelector('#header-save')?.disabled===false,\
          saveAsEnabled:document.querySelector('#header-save-as')?.disabled===false,\
@@ -91,6 +95,10 @@ pub fn verify(driver: &Driver, output: &Path) -> Result<()> {
             <= geom["vpClientW"].as_f64().unwrap_or(0.0) + 2.0;
     if !outer_ok
         || !vp_ok
+        || geom["brand"].as_str().is_none_or(|brand| {
+            !brand.contains("Numera Video Sub Finder")
+                || brand.contains(concat!("(v", env!("CARGO_PKG_VERSION"), ")"))
+        })
         || geom["hasSplitter"] != true
         || geom["saveEnabled"] != true
         || geom["saveAsEnabled"] != true
@@ -226,42 +234,51 @@ fn verify_studio_v2(driver: &Driver) -> Result<serde_json::Value> {
     let focus_escape = menu_key(driver, "Escape", false)?;
     driver.wait(normal, 5)?;
 
-    driver.script("document.querySelector('#zoom-tool-toggle').focus();return true;")?;
-    let zoom_key = menu_key(driver, "z", false)?;
-    driver.wait("return !!document.querySelector('.frame.zoom-tool-active')&&document.querySelector('#zoom-tool-toggle')?.getAttribute('aria-pressed')==='true';", 5)?;
-    let drag = driver.script(r#"
-        const frame=document.querySelector('.frame'), r=frame.getBoundingClientRect();
-        const point=(x,y)=>({bubbles:true,cancelable:true,button:0,buttons:1,clientX:r.left+r.width*x,clientY:r.top+r.height*y});
-        const before=frame.getBoundingClientRect().width, count=document.querySelectorAll('.roi').length;
-        frame.dispatchEvent(new MouseEvent('mousedown',point(.2,.2)));
-        frame.dispatchEvent(new MouseEvent('mousemove',point(.55,.55)));
-        return {before,count,end:point(.55,.55)};
-    "#)?;
-    driver.wait("return !!document.querySelector('.zoom-marquee');", 5)?;
-    driver.script(&format!(
-        "const frame=document.querySelector('.frame');frame.dispatchEvent(new MouseEvent('mouseup',{{...{},buttons:0}}));return true;",
-        drag["end"]
-    ))?;
+    driver.wait(r#"
+        const tools=document.querySelector('.stage-body > .preview-shell + #canvas-tools[aria-orientation=vertical]');
+        const frame=document.querySelector('.preview-viewport');
+        return !!tools && !!frame && tools.getBoundingClientRect().left>=frame.getBoundingClientRect().right-1
+            && ['tool-select','tool-hand','zoom-tool-toggle','tool-reset-view'].every(id=>tools.querySelector('#'+id));
+    "#, 5)?;
+    let zoom_key = physical_key(driver, "ظ", "KeyZ")?;
+    driver.wait("return document.querySelector('#zoom-tool-toggle')?.getAttribute('aria-pressed')==='true';", 5)?;
     let zoom_state = "const v=document.querySelector('.preview-viewport'),f=document.querySelector('.frame');return {percent:parseFloat(f.style.getPropertyValue('--zoom-width')),width:f.getBoundingClientRect().width,scroll:[v.scrollLeft,v.scrollTop],count:document.querySelectorAll('.roi').length};";
-    driver.wait("const f=document.querySelector('.frame');return parseFloat(f?.style.getPropertyValue('--zoom-width'))>100&&!document.querySelector('.zoom-marquee');", 5)?;
+    let baseline = driver.script(zoom_state)?;
+    canvas_drag(driver, 220, true)?;
+    driver.wait("return !!document.querySelector('.zoom-hud') && parseFloat(document.querySelector('.frame').style.getPropertyValue('--zoom-width'))>100;", 5)?;
     let zoomed = driver.script(zoom_state)?;
-    let enlarged = zoomed["width"]
-        .as_f64()
-        .zip(drag["before"].as_f64())
-        .is_some_and(|(after, before)| after > before && before > 0.0);
-    if zoomed["count"] != drag["count"] || !enlarged {
+    canvas_drag(driver, 220, false)?;
+    canvas_drag(driver, -65, true)?;
+    driver.wait(&format!("return !!document.querySelector('.zoom-hud') && parseFloat(document.querySelector('.frame').style.getPropertyValue('--zoom-width'))<{};", zoomed["percent"]), 5)?;
+    let zoomed_out = driver.script(zoom_state)?;
+    canvas_drag(driver, -65, false)?;
+    driver.wait("return !document.querySelector('.zoom-hud');", 5)?;
+    let hand_key = physical_key(driver, "ا", "KeyH")?;
+    driver.wait(
+        "return document.querySelector('#tool-hand')?.getAttribute('aria-pressed')==='true';",
+        5,
+    )?;
+    canvas_drag(driver, -100, true)?;
+    let panned = driver.script(zoom_state)?;
+    canvas_drag(driver, -100, false)?;
+    if panned["scroll"] == zoomed_out["scroll"]
+        || panned["percent"] != zoomed_out["percent"]
+        || panned["count"] != baseline["count"]
+    {
         return Err(format!(
-            "Marquee zoom did not enlarge the frame without altering ROIs: {drag} {zoomed}"
+            "Hand drag changed zoom or regions or did not pan: {zoomed_out} {panned}"
         )
         .into());
     }
-    driver.click("button[title='Reset zoom (Ctrl+0)']")?;
+    driver.click("#tool-reset-view")?;
     driver.wait("const v=document.querySelector('.preview-viewport'),f=document.querySelector('.frame');return parseFloat(f?.style.getPropertyValue('--zoom-width'))===100&&v?.scrollLeft===0&&v?.scrollTop===0;", 5)?;
     let reset = driver.script(zoom_state)?;
-    if driver.script("return !!document.querySelector('.frame.zoom-tool-active');")? == true {
-        driver.click("#zoom-tool-toggle")?;
-    }
-    driver.wait("return !document.querySelector('.frame.zoom-tool-active')&&document.querySelector('#zoom-tool-toggle')?.getAttribute('aria-pressed')==='false';", 5)?;
+    driver.click("#tool-select")?;
+    driver.wait(
+        "return document.querySelector('#tool-select')?.getAttribute('aria-pressed')==='true';",
+        5,
+    )?;
+    verify_transport_controls(driver)?;
 
     let timeline_state = "const t=document.querySelector('#preview-timeline');return Object.fromEntries(['--playhead','--range-in','--range-out'].map(k=>[k,t.style.getPropertyValue(k).trim()]));";
     let start = driver.script(timeline_state)?;
@@ -292,8 +309,64 @@ fn verify_studio_v2(driver: &Driver) -> Result<serde_json::Value> {
         "method":"WebDriver clicks with synthetic keydown and mouse drag events; physical input unverified",
         "bell_escape":bell_escape,"bell_focus_restored":true,
         "focus_entry_and_exit":[focus_enter,focus_exit,focus_escape],
-        "zoom_key":zoom_key,"marquee_visible":true,"zoomed":zoomed,"reset":reset,"timeline":[start,later]
+        "zoom_key":zoom_key,"hand_key":hand_key,"zoom_hud_visible":true,"zoomed":zoomed,"zoomed_out":zoomed_out,
+        "panned":panned,"reset":reset,"timeline":[start,later],"audio_speed_and_scrub_hover_verified":true
     }))
+}
+
+fn physical_key(driver: &Driver, key: &str, code: &str) -> Result<serde_json::Value> {
+    driver.script(&format!(r#"
+        const viewport=document.querySelector('.preview-viewport');viewport.focus();
+        const event=new KeyboardEvent('keydown',{{key:{},code:{},bubbles:true,cancelable:true}});
+        viewport.dispatchEvent(event);return {{key:event.key,code:event.code,prevented:event.defaultPrevented}};
+    "#, serde_json::to_string(key)?, serde_json::to_string(code)?))
+}
+
+fn canvas_drag(driver: &Driver, dx: i32, begin: bool) -> Result<()> {
+    driver.script(&format!(r#"
+        const frame=document.querySelector('.frame'),v=document.querySelector('.preview-viewport'),r=v.getBoundingClientRect();
+        const point={{bubbles:true,cancelable:true,button:0,buttons:1,clientX:r.left+r.width*.5,clientY:r.top+r.height*.5}};
+        if({begin}) {{
+            frame.dispatchEvent(new MouseEvent('mousedown',point));
+            window.dispatchEvent(new MouseEvent('mousemove',{{...point,clientX:point.clientX+{dx}}}));
+        }} else window.dispatchEvent(new MouseEvent('mouseup',{{...point,buttons:0,clientX:point.clientX+{dx}}}));
+        return true;
+    "#))?;
+    Ok(())
+}
+
+fn verify_transport_controls(driver: &Driver) -> Result<()> {
+    let audio = |on| {
+        driver.wait(&format!("return document.querySelector('#preview-audio')?.getAttribute('aria-pressed')==='{on}';"), 5)
+    };
+    audio(false)?;
+    driver.click("#preview-audio")?;
+    audio(true)?;
+    physical_key(driver, "m", "KeyM")?;
+    audio(false)?;
+    driver.wait("const b=document.querySelector('#playback-rate')?.getBoundingClientRect();return b?.width>0&&b.width<140;", 5)?;
+    for (input, expected) in [
+        ("2.75", "2.75×"),
+        ("0.01", "0.1×"),
+        ("20", "10×"),
+        ("1", "1×"),
+    ] {
+        driver.click("#playback-rate")?;
+        driver.wait(
+            "return !!document.querySelector('#speed-popover')?.getClientRects().length;",
+            5,
+        )?;
+        driver.script(&format!("const i=document.querySelector('#playback-rate-input');i.value='{input}';i.dispatchEvent(new Event('input',{{bubbles:true}}));return true;"))?;
+        driver.click("#playback-rate-apply")?;
+        driver.wait(&format!("return !document.querySelector('#speed-popover') && document.querySelector('#playback-rate')?.textContent.trim()==='{expected}';"), 5)?;
+    }
+    driver.script(r#"
+        const t=document.querySelector('.transport-scrub #preview-timeline'),r=t.getBoundingClientRect();
+        t.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,clientX:r.left+r.width/2,clientY:r.top+r.height/2}));return true;
+    "#)?;
+    driver.wait("const p=document.querySelector('#scrub-preview');return !!p?.getClientRects().length && /[0-9]+:[0-9]{2}/.test(p.querySelector('.scrub-preview-time')?.textContent);", 5)?;
+    driver.script("document.querySelector('#preview-timeline').dispatchEvent(new PointerEvent('pointerleave'));return true;")?;
+    Ok(())
 }
 
 pub(super) fn verify_language_packs(driver: &Driver, output: &Path) -> Result<()> {
@@ -336,7 +409,7 @@ fn frame(driver: &Driver, expected: u64) -> Result<()> {
 
 fn seek(driver: &Driver, at: u64) -> Result<()> {
     driver.script(&format!(
-        "const t=document.querySelector('#preview-timeline');t.value='{at}';t.dispatchEvent(new Event('input',{{bubbles:true}}));return true;"
+        "const t=document.querySelector('#preview-timeline');t.value='{at}';t.dispatchEvent(new Event('input',{{bubbles:true}}));t.value='{at}';t.dispatchEvent(new Event('change',{{bubbles:true}}));return true;"
     ))?;
     frame(driver, at)
 }
@@ -374,6 +447,7 @@ fn transport(driver: &Driver) -> Result<serde_json::Value> {
         json!({"script":r#"
             const done=arguments[arguments.length-1],started=performance.now(),loadedFrames=[];
             const oldUrl=document.querySelector('.source-frame')?.currentSrc;
+            const oldVideoTime=document.querySelector('.source-video')?.currentTime??0;
             const onLoad=event=>{
                 const image=event.target;
                 if(!image?.matches?.('.source-frame')||!image.complete||!image.naturalWidth)return;
@@ -387,12 +461,16 @@ fn transport(driver: &Driver) -> Result<serde_json::Value> {
             document.querySelector('#preview-play').click();
             setTimeout(()=>{
                 document.removeEventListener('load',onLoad,true);
+                const v=document.querySelector('.frame .source-video.visible');
+                const native=!!v&&!v.paused&&!v.seeking&&v.readyState>=2&&v.videoWidth===640&&v.videoHeight===360&&
+                    v.currentTime>0.1&&v.currentTime<5.9&&Math.abs(v.currentTime-oldVideoTime)>.1;
                 done({
                     elapsed:performance.now()-started,
                     position:Number(document.querySelector('#preview-timeline').value),
                     displayed:Number(document.querySelector('.preview-shell').dataset.displayedTimeMs),
                     playing:document.querySelector('#preview-play').getAttribute('aria-pressed')==='true',
-                    old_url:oldUrl,loaded_frames:loadedFrames
+                    old_url:oldUrl,loaded_frames:loadedFrames,native,
+                    native_ready:document.querySelector('.preview-shell').dataset.nativeVideo
                 });
             },1500);
         "#,"args":[]}),
@@ -408,20 +486,23 @@ fn transport(driver: &Driver) -> Result<serde_json::Value> {
     }
     let loaded_frames = playback["loaded_frames"]
         .as_array()
-        .ok_or("Missing decoded playback image loads")?;
-    if !loaded_frames.iter().any(|frame| {
-        frame["playing"] == true
-            && frame["url"].as_str().is_some_and(|url| !url.is_empty())
-            && frame["url"] != playback["old_url"]
-            && frame["pts"]
-                .as_u64()
-                .is_some_and(|pts| pts > 0 && pts < 5900)
-            && frame["width"] == 640
-            && frame["height"] == 360
-    }) {
-        return Err(
-            format!("No advancing decoded image loaded during playback: {playback}").into(),
-        );
+        .ok_or("Missing playback frames")?;
+    if !(playback["native_ready"] == "true" && playback["native"] == true)
+        && !loaded_frames.iter().any(|frame| {
+            frame["playing"] == true
+                && frame["url"].as_str().is_some_and(|url| !url.is_empty())
+                && frame["url"] != playback["old_url"]
+                && frame["pts"]
+                    .as_u64()
+                    .is_some_and(|pts| pts > 0 && pts < 5900)
+                && frame["width"] == 640
+                && frame["height"] == 360
+        })
+    {
+        return Err(format!(
+            "Neither native video nor decoded images advanced during playback: {playback}"
+        )
+        .into());
     }
     driver.click("#preview-play")?;
     driver.wait(
@@ -442,7 +523,7 @@ fn transport(driver: &Driver) -> Result<serde_json::Value> {
         return Err(format!("Manual seek did not replace playback: {manual_seek}").into());
     }
     driver.script(
-        "const timeline=document.querySelector('#preview-timeline');timeline.value='5999';timeline.dispatchEvent(new Event('input',{bubbles:true}));return true;",
+        "const timeline=document.querySelector('#preview-timeline');timeline.value='5999';timeline.dispatchEvent(new Event('input',{bubbles:true}));timeline.value='5999';timeline.dispatchEvent(new Event('change',{bubbles:true}));return true;",
     )?;
     frame(driver, 5900)?;
     let manual_end_restart = driver.request(

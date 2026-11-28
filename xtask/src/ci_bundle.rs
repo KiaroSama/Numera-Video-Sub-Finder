@@ -188,6 +188,10 @@ impl Bundle {
         #[cfg(windows)]
         let tauri = {
             let mut tauri = tauri;
+            tauri["bundle"]["externalBin"] = json!([
+                path_text(&sidecar)?.replace('\\', "/"),
+                path_text(&self.stage.path().join("uninstall"))?.replace('\\', "/")
+            ]);
             tauri["bundle"]["windows"] = self.signing_config()?;
             tauri
         };
@@ -581,6 +585,9 @@ impl Bundle {
         } else {
             Member::read(&self.cli, self.stage.path())?.verify(&cli)?;
         }
+        #[cfg(windows)]
+        Member::read(&self.uninstaller(), self.stage.path())?
+            .verify(&helpers::owned(&self.root, &bin.join("uninstall.exe"))?)?;
         let marker = helpers::marker(format)?;
         let (expected, actual) = helpers::patched_gui(&self.main, &gui, marker)?;
         if patched {

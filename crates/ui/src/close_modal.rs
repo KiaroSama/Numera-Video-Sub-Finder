@@ -54,7 +54,7 @@ pub(crate) fn CloseModal(ui: Ui) -> impl IntoView {
             ));
             return;
         }
-        if action == "save" && ui.dirty.get_untracked() && untrack(|| ui.extract_dirty()) {
+        if action == "save" && ui.needs_separate_close_saves() {
             error.set(Some(
                 "Cancel and save the review and video setup separately before closing.".into(),
             ));

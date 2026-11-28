@@ -40,8 +40,45 @@ fn playback_rate_scales_elapsed_time_without_replaying_previous_ticks() {
     assert_eq!(transport.tick(1202, 10_000, 0.5), Some((4101, false)));
     assert_eq!(transport.tick(1402, 10_000, 2.0), Some((4501, false)));
     assert_eq!(transport.tick(1200, 10_000, 0.5), Some((4501, false)));
-    assert_eq!(transport.tick(1502, 10_000, 4.0), Some((4701, false)));
-    assert_eq!(transport.tick(1602, 10_000, 0.0), Some((4751, false)));
+    assert_eq!(transport.tick(1502, 10_000, 4.0), Some((4901, false)));
+    assert_eq!(transport.tick(1602, 10_000, 0.0), Some((4911, false)));
+    assert_eq!(transport.tick(1702, 10_000, 20.0), Some((5911, false)));
+    assert_eq!(transport.tick(1802, 10_000, f64::NAN), Some((6011, false)));
+}
+
+#[test]
+fn live_scrub_publishes_motion_and_coalesces_to_the_latest_position() {
+    let mut transport = Transport::default();
+    transport.scrub(700);
+    let first = transport.take_request("source").unwrap();
+    assert_eq!((first.at_ms, first.step, first.fast()), (700, 0, true));
+    transport.scrub(100);
+    transport.scrub(200);
+    assert!(transport.take_request("source").is_none());
+    assert!(finish(&mut transport, &first, 680));
+    assert_eq!(transport.position(), 200);
+    let latest = transport.take_request("source").unwrap();
+    assert_eq!((latest.at_ms, latest.step, latest.fast()), (200, 0, true));
+
+    transport.seek(200);
+    assert!(!finish(&mut transport, &latest, 180));
+    let still = transport.take_request("source").unwrap();
+    assert_eq!((still.at_ms, still.step, still.fast()), (200, 0, false));
+    assert!(finish(&mut transport, &still, 190));
+}
+
+#[test]
+fn native_position_rejects_daemon_frames_and_anchors_a_frame_step() {
+    let mut transport = Transport::default();
+    transport.seek(100);
+    let old = transport.take_request("source").unwrap();
+    transport.follow_native(250);
+    assert!(!finish(&mut transport, &old, 100));
+    assert_eq!(transport.displayed(), Some(250));
+    assert_eq!(transport.position(), 250);
+    transport.step(-1);
+    let step = transport.take_request("source").unwrap();
+    assert_eq!((step.at_ms, step.step, step.fast()), (250, -1, false));
 }
 
 #[test]

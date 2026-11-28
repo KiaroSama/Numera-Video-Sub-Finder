@@ -28,6 +28,35 @@ const OVERLAYS: &[&str] = &[
     "ci/ports/tesseract/LICENSE.vcpkg.txt",
 ];
 
+#[cfg(windows)]
+pub(super) fn build_uninstaller(
+    run: &mut Session,
+    target: &Target,
+    staging: &Path,
+) -> Result<PathBuf> {
+    let mut command = Command::new("cargo");
+    command
+        .args([
+            "build",
+            "--locked",
+            "--release",
+            "-p",
+            "nvsf-uninstaller",
+            "--bin",
+            "uninstall",
+            "--target",
+            &target.triple,
+        ])
+        .env(
+            "CARGO_ENCODED_RUSTFLAGS",
+            "-C\u{1f}target-feature=+crt-static",
+        )
+        .env_remove("NVSF_WINDOWS_CODESIGN_PFX")
+        .env_remove("NVSF_WINDOWS_CODESIGN_PASSWORD");
+    run.command("build-uninstaller", command, (300, 120), false, None)?;
+    Ok(staging.join(&target.triple).join("release/uninstall.exe"))
+}
+
 struct Native {
     root: PathBuf,
     target: Target,

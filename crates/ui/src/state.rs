@@ -191,6 +191,38 @@ impl Ui {
         self.draft_dirty.set(true);
         true
     }
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn has_unsaved_close_state(self) -> bool {
+        self.dirty.get()
+            || self.draft_dirty.get()
+            || self.extract_dirty()
+            || (self.source.with(Option::is_some) && !self.studio.setup_saved.get())
+    }
+    pub(crate) fn has_unsaved_close_state_untracked(self) -> bool {
+        #[cfg(target_arch = "wasm32")]
+        {
+            untrack(|| self.has_unsaved_close_state())
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.dirty.get_untracked() || self.draft_dirty.get_untracked()
+        }
+    }
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn needs_separate_close_saves(self) -> bool {
+        self.dirty.get_untracked()
+            && (untrack(|| self.extract_dirty())
+                || (!self.studio.setup_saved.get_untracked()
+                    && self.source.with_untracked(|source| {
+                        source.as_ref().is_some_and(|source| {
+                            self.project.with_untracked(|project| {
+                                project
+                                    .as_ref()
+                                    .is_some_and(|p| p.source_hash != source.fingerprint)
+                            })
+                        })
+                    })))
+    }
     pub(crate) fn close_snapshot(self, requested: bool) -> Value {
         let busy = self.busy.get_untracked();
         // Native close rejects busy acknowledgements; keep an in-flight save publishable.
@@ -204,11 +236,8 @@ impl Ui {
                 self.studio.close_open.set(false);
             }
         }
-        let dirty = self.dirty.get_untracked();
-        #[cfg(target_arch = "wasm32")]
-        let dirty = dirty || untrack(|| self.extract_dirty());
         json!({
-            "dirty": dirty,
+            "dirty": self.has_unsaved_close_state_untracked(),
             "draft": self.draft_dirty.get_untracked(),
             "revision": self.revision.get_untracked(),
             "busy": busy,
@@ -300,6 +329,7 @@ impl Ui {
         self.route.set(route.into());
         #[cfg(target_arch = "wasm32")]
         {
+            self.studio.setup_saved.set(true);
             self.capture_extract_baseline();
             if !linked {
                 self.bind_project_source();
@@ -355,7 +385,8 @@ impl Ui {
         ));
     }
     #[cfg(target_arch = "wasm32")]
-    fn admit_source(self, source: Source) {
+    fn admit_source(self, source: Source, from_saved_project: bool) {
+        self.studio.setup_saved.set(from_saved_project);
         self.studio.reset_extract();
         self.capture_extract_baseline();
         self.studio.loading_video.set(true);
@@ -373,6 +404,7 @@ impl Ui {
                     .with_untracked(|p| p.as_ref().map(|p| p.source_hash.clone()))
             })
             .flatten();
+        let from_saved_project = expected_hash.is_some();
         self.request_video::<Option<Source>>(
             "pick_source",
             json!({"expectedHash": expected_hash}),
@@ -383,7 +415,10 @@ impl Ui {
                 if !link_to_review {
                     self.route.set("Extract".into());
                 }
-                self.admit_source(source);
+                self.admit_source(
+                    source,
+                    from_saved_project && self.studio.setup_saved.get_untracked(),
+                );
                 true
             },
         );
@@ -438,7 +473,7 @@ impl Ui {
                     }
                     let name = source.name.clone();
                     self.route.set("Extract".into());
-                    self.admit_source(source);
+                    self.admit_source(source, false);
                     let suffix = if outcome.truncated {
                         " Some dropped items exceeded the intake limit; drop smaller batches."
                     } else {
@@ -556,6 +591,8 @@ impl Ui {
     }
     pub fn start_saved(self, id: String) {
         self.request::<Started>("queue_start", json!({"id":id}), move |started| {
+            #[cfg(target_arch = "wasm32")]
+            self.studio.setup_saved.set(false);
             let id = self.accept_started_source(started);
             self.watch_job(id);
         });

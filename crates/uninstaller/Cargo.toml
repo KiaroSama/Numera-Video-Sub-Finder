@@ -1,0 +1,16 @@
+[package]
+name = "nvsf-uninstaller"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "uninstall"
+path = "src/main.rs"
+
+[target.'cfg(windows)'.build-dependencies]
+tauri-winres = "=0.3.7"
+
+[lints]
+workspace = true

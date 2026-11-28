@@ -99,6 +99,10 @@ struct MsiInventory {
     language: String,
     product_icon: String,
     shortcut_icon: String,
+    nvsf_extension: bool,
+    nvsf_progid: bool,
+    nvsf_open_verb: bool,
+    nvsf_registry: bool,
     files: Vec<MsiFile>,
 }
 
@@ -158,9 +162,30 @@ $shortcut = foreach ($row in (Rows 'Shortcut')) {
     $fields = @(Fields $row)
     if ($fields[0] -ceq 'ApplicationStartMenuShortcut') { $fields[8] }
 }
+$progid = 'Numera Video Sub Finder.nvsf'
+$extension = @(foreach ($row in (Rows 'Extension')) {
+    $f = @(Fields $row)
+    if ($f[0] -ceq 'nvsf' -and $f[1] -ceq 'Path' -and $f[2] -ceq $progid) { $true }
+})
+$program = @(foreach ($row in (Rows 'ProgId')) {
+    $f = @(Fields $row)
+    if ($f[0] -ceq $progid) { $true }
+})
+$verb = @(foreach ($row in (Rows 'Verb')) {
+    $f = @(Fields $row)
+    if ($f[0] -ceq 'nvsf' -and $f[1] -ceq 'open' -and $f[4] -ceq '"%1"') { $true }
+})
+$registry = @(foreach ($row in (Rows 'Registry')) {
+    $f = @(Fields $row)
+    if ($f[1] -ne '2' -or $f[5] -cne 'NvsfFileAssociation') { continue }
+    if ($f[2] -ceq "Software\Classes\$progid\DefaultIcon" -and !$f[3] -and $f[4] -ceq '"[!Path]",0') { 'icon' }
+    if ($f[2] -ceq 'Software\Classes\.nvsf' -and $f[3] -ceq 'Content Type' -and $f[4] -ceq 'application/vnd.numera.nvsf+json') { 'mime' }
+    if ($f[2] -ceq 'Software\Classes\.nvsf\OpenWithProgids' -and $f[3] -ceq $progid -and !$f[4]) { 'open-with' }
+})
 [Console]::WriteLine((@{
     template=$template; language=$properties.ProductLanguage; product_icon=$properties.ARPPRODUCTICON;
-    shortcut_icon=$shortcut; files=$files
+    shortcut_icon=$shortcut; files=$files; nvsf_extension=($extension.Count -eq 1); nvsf_progid=($program.Count -eq 1);
+    nvsf_open_verb=($verb.Count -eq 1); nvsf_registry=((($registry | Sort-Object) -join ',') -ceq 'icon,mime,open-with')
 } | ConvertTo-Json -Compress -Depth 4))
 "#;
 
@@ -238,7 +263,31 @@ mod tests {
 }
 
 impl Bundle {
+    pub(super) fn uninstaller(&self) -> PathBuf {
+        self.stage
+            .path()
+            .join(format!("uninstall-{}.exe", self.target.triple))
+    }
+
     pub(super) fn prepare_windows(&mut self) -> Result<()> {
+        let cargo = self.stage.path().join("cargo");
+        let exe = crate::ci_native::build_uninstaller(&mut self.run, &self.target, &cargo)?;
+        let uninstaller = self.uninstaller();
+        ci_crt::assert_release_crt_machine(&exe, &self.target.arch)?;
+        let imports = self.command(
+            "uninstaller-crt",
+            "dumpbin.exe",
+            ["/NOLOGO", "/DEPENDENTS", path_text(&exe)?],
+            (30, 10),
+            true,
+            None,
+        )?;
+        ci_crt::assert_static_crt(&imports)?;
+        helpers::copy(&exe, &uninstaller)?;
+        self.icon(&uninstaller, "uninstaller-sidecar")?;
+        self.signatures.push(
+            json!({"role":"uninstaller-sidecar","evidence":ci_authenticode::sign(&uninstaller)?}),
+        );
         let vs =
             PathBuf::from(env::var_os("VCPKG_VISUAL_STUDIO_PATH").ok_or(
                 "Native provisioning must export the discovered Visual Studio installation.",
@@ -457,6 +506,11 @@ impl Bundle {
             )
             .into());
         }
+        if !(rows.nvsf_extension && rows.nvsf_progid && rows.nvsf_open_verb && rows.nvsf_registry) {
+            return Err(
+                "MSI is missing the .nvsf open association, MIME type, or DefaultIcon.".into(),
+            );
+        }
         let cabinet = inspect.join("File");
         let bin = inspect.join("installed");
         fs::create_dir(&bin)?;
@@ -466,6 +520,8 @@ impl Bundle {
         let cli = bin.join("nvsf.exe");
         self.icon(&gui, "msi-gui")?;
         self.icon(&cli, "msi-cli")?;
+        let uninstaller = bin.join("uninstall.exe");
+        self.icon(&uninstaller, "msi-uninstaller")?;
         if rows.product_icon != "ProductIcon" || rows.shortcut_icon != "ProductIcon" {
             return Err("MSI product and Start menu shortcut must use the approved icon.".into());
         }
@@ -506,6 +562,7 @@ impl Bundle {
         self.signatures.extend([
             json!({"role":"msi-gui","evidence":ci_authenticode::verify(&gui,SIGNER_SHA256)?}),
             json!({"role":"msi-cli","evidence":ci_authenticode::verify(&cli,SIGNER_SHA256)?}),
+            json!({"role":"msi-uninstaller","evidence":ci_authenticode::verify(&uninstaller,SIGNER_SHA256)?}),
             json!({"role":"msi-installer","evidence":signature}),
         ]);
         Ok(())
@@ -547,6 +604,7 @@ impl Bundle {
         }
         self.signatures.push(json!({"role":"portable-gui","evidence":ci_authenticode::sign(&zip_root.join(self.gui_name()))?}));
         fs::copy(&self.cli, zip_root.join(self.cli_name()))?;
+        helpers::copy(&self.uninstaller(), &zip_root.join("uninstall.exe"))?;
         for member in helpers::inventory(&self.payload, &self.payload)? {
             let dest = zip_root.join(&member.file);
             if !dest.exists() {

@@ -8,7 +8,7 @@
 [![License GPL-3.0-or-later](https://img.shields.io/github/license/KiaroSama/Numera-Video-Sub-Finder?style=flat-square&color=2563eb)](LICENSE)
 [![Latest Git tag](https://img.shields.io/github/v/tag/KiaroSama/Numera-Video-Sub-Finder?style=flat-square&color=059669&label=tag)](https://github.com/KiaroSama/Numera-Video-Sub-Finder/tags)
 [![Latest GitHub release](https://img.shields.io/github/v/release/KiaroSama/Numera-Video-Sub-Finder?style=flat-square&color=0284c7&label=release)](#releases-and-tags)
-[![Rust 1.100.0 toolchain](https://img.shields.io/badge/rust-1.100.0-8b5cf6?style=flat-square)](rust-toolchain.toml)
+[![Rust 1.100.1 toolchain](https://img.shields.io/badge/rust-1.100.1-8b5cf6?style=flat-square)](rust-toolchain.toml)
 [![Runs on Windows and Linux, x64 and ARM64](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%28x64%2C%20ARM64%29-0891b2?style=flat-square)](ci/targets.json)
 [![Project guides](https://img.shields.io/badge/docs-project%20guides-1d4ed8?style=flat-square)](docs/architecture.md)
 [![GitHub repository size](https://img.shields.io/github/repo-size/KiaroSama/Numera-Video-Sub-Finder?style=flat-square&color=ca8a04)](docs/installation.md)
@@ -38,14 +38,12 @@ The four native 64-bit targets are Windows x64, Windows ARM64, Linux x64 and Lin
 
 The 0.x series increments the minor version. The badges above update from [GitHub Tags](https://github.com/KiaroSama/Numera-Video-Sub-Finder/tags) and [GitHub Releases](https://github.com/KiaroSama/Numera-Video-Sub-Finder/releases) as tags and releases are published.
 
-### What's new in v0.7.0
+### What's new in v0.8.0
 
-- A persistent FFmpeg preview process keeps the source open during playback, so the app no longer starts a process for each frame.
-- Graphite Studio v2 rounds panels and controls, keeps the timeline playhead separate from the extraction range, and respects reduced-motion settings for its transitions.
-- Resize the viewport from all four sides. Press the backtick key for Focus Mode, or `Z` to use Photoshop-style marquee zoom. Drag a box around part of the frame, then use `Ctrl+0` to reset the view.
-- Save a `.nvsf` project as soon as a video is loaded. The app asks what to do with unsaved changes when you close it.
-- The bell on the right keeps notifications out of the workspace layout. **Additional language packs** lists installed packs when the page opens.
-- The [agent plugins](docs/installation.md#agent-plugins) cover Claude Code, Codex, Cursor, Antigravity and Agent Plugins 1.0 hosts. They use the local CLI without an MCP server.
+- The preview plays supported media through the system webview and falls back to decoded frames when needed. Hover over the timeline for a timestamp and thumbnail. Audio starts muted; press `M` to toggle it. The speed menu accepts custom values from 0.1× to 10×.
+- The right-hand toolbar has Select (`V`), Hand (`H`), Zoom (`Z`) and Reset View (`Ctrl+0`). In Zoom, drag right to enlarge the frame or left to shrink it. In Hand, drag to pan a zoomed frame. Shortcuts use physical key positions so switching keyboard layout does not move them.
+- Closing with a raw video and no saved project now prompts you even before you change a setting. The Windows MSI registers `.nvsf` projects with the app icon and includes `uninstall.exe`.
+- The [agent plugins](docs/installation.md#agent-plugins) cover Claude Code, Codex, Cursor, Antigravity and Agent Plugins 1.0 hosts. They use the local v0.8.0 CLI without an MCP server.
 
 GitHub Actions signs Windows binaries and updater artifacts only in the protected `numera-signing` deployment environment. The release workflow publishes artifacts from the exact verified commit.
 

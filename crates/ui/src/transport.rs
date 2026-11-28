@@ -3,7 +3,7 @@ pub(crate) struct PreviewRequest {
     id: u64,
     epoch: u64,
     intent: u64,
-    clock: bool,
+    mode: SeekMode,
     pub(crate) source: String,
     pub(crate) at_ms: u64,
     pub(crate) step: i8,
@@ -11,7 +11,7 @@ pub(crate) struct PreviewRequest {
 
 impl PreviewRequest {
     pub(crate) fn fast(&self) -> bool {
-        self.clock
+        self.mode != SeekMode::Still
     }
 
     fn is_step(&self) -> bool {
@@ -33,9 +33,16 @@ struct Clock {
     awaiting_step: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SeekMode {
+    Still,
+    Scrub,
+    Clock,
+}
+
 struct Seek {
     at_ms: u64,
-    clock: bool,
+    mode: SeekMode,
 }
 
 impl Clock {
@@ -43,7 +50,7 @@ impl Clock {
         let rate = if rate.is_nan() {
             1.0
         } else {
-            rate.clamp(0.5, 2.0)
+            rate.clamp(0.1, 10.0)
         };
         self.elapsed += now.saturating_sub(self.last_tick) as f64 * rate;
         self.last_tick = self.last_tick.max(now);
@@ -95,12 +102,48 @@ impl Transport {
         self.stop_clock();
         self.intent = self.intent.wrapping_add(1);
         self.ended = false;
-        self.queue_seek(at_ms, false);
+        self.queue_seek(at_ms, SeekMode::Still);
     }
 
-    fn queue_seek(&mut self, at_ms: u64, clock: bool) {
+    pub(crate) fn scrub(&mut self, at_ms: u64) {
+        self.stop_clock();
+        if self
+            .pending_seek
+            .as_ref()
+            .is_none_or(|seek| seek.mode != SeekMode::Scrub)
+            && self.active.as_ref().is_none_or(|request| {
+                request.mode != SeekMode::Scrub
+                    || request.intent != self.intent
+                    || request.epoch != self.epoch
+            })
+        {
+            self.intent = self.intent.wrapping_add(1);
+        }
+        self.ended = false;
+        self.queue_seek(at_ms, SeekMode::Scrub);
+    }
+
+    pub(crate) fn follow_native(&mut self, at_ms: u64) {
+        self.stop_clock();
+        self.intent = self.intent.wrapping_add(1);
+        self.pending_seek = None;
+        self.pending_step = None;
         self.position = at_ms;
-        self.pending_seek = Some(Seek { at_ms, clock });
+        self.displayed = Some(at_ms);
+        self.ended = false;
+    }
+
+    pub(crate) fn waiting_for_step(&self) -> bool {
+        self.clock.as_ref().is_some_and(|clock| clock.awaiting_step)
+    }
+
+    pub(crate) fn has_clock(&self) -> bool {
+        self.clock.is_some()
+    }
+
+    fn queue_seek(&mut self, at_ms: u64, mode: SeekMode) {
+        self.position = at_ms;
+        self.pending_seek = Some(Seek { at_ms, mode });
         self.pending_step = None;
     }
 
@@ -108,11 +151,14 @@ impl Transport {
         if matches!(direction, -1 | 1) {
             self.stop_clock();
             self.ended = false;
-            if self.pending_seek.as_ref().is_some_and(|seek| seek.clock) {
+            if self
+                .pending_seek
+                .as_ref()
+                .is_some_and(|seek| seek.mode != SeekMode::Still)
+            {
                 self.pending_seek = None;
             }
-            if self.displayed.is_some() && self.active.as_ref().is_some_and(|request| request.clock)
-            {
+            if self.displayed.is_some() && self.active.as_ref().is_some_and(PreviewRequest::fast) {
                 self.intent = self.intent.wrapping_add(1);
             }
             self.pending_step = Some(direction);
@@ -174,9 +220,12 @@ impl Transport {
             self.position = position;
             // The forward decoder may return a frame ahead of the requested time.
             if self.displayed.is_none_or(|pts| position > pts)
-                && self.pending_seek.as_ref().is_none_or(|seek| seek.clock)
+                && self
+                    .pending_seek
+                    .as_ref()
+                    .is_none_or(|seek| seek.mode == SeekMode::Clock)
             {
-                self.queue_seek(position, true);
+                self.queue_seek(position, SeekMode::Clock);
             }
         }
         Some((position, ended))
@@ -186,13 +235,17 @@ impl Transport {
         if self.active.is_some() {
             return None;
         }
-        let (at_ms, step, clock) = if let Some(seek) = self.pending_seek.take() {
-            (seek.at_ms, if seek.clock { 2 } else { 0 }, seek.clock)
+        let (at_ms, step, mode) = if let Some(seek) = self.pending_seek.take() {
+            (
+                seek.at_ms,
+                if seek.mode == SeekMode::Clock { 2 } else { 0 },
+                seek.mode,
+            )
         } else {
             (
                 self.displayed.unwrap_or(self.position),
                 self.pending_step.take()?,
-                false,
+                SeekMode::Still,
             )
         };
         self.serial = self.serial.wrapping_add(1);
@@ -200,7 +253,7 @@ impl Transport {
             id: self.serial,
             epoch: self.epoch,
             intent: self.intent,
-            clock,
+            mode,
             source: source.into(),
             at_ms,
             step,
@@ -227,11 +280,10 @@ impl Transport {
         let publish = current && time_ms.is_some();
         if publish {
             self.displayed = time_ms;
-            if request.clock
-                && self
-                    .pending_seek
-                    .as_ref()
-                    .is_some_and(|seek| seek.clock && time_ms.is_some_and(|pts| seek.at_ms <= pts))
+            if request.mode == SeekMode::Clock
+                && self.pending_seek.as_ref().is_some_and(|seek| {
+                    seek.mode == SeekMode::Clock && time_ms.is_some_and(|pts| seek.at_ms <= pts)
+                })
             {
                 self.pending_seek = None;
             }

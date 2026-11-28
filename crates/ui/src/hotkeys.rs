@@ -15,7 +15,10 @@ enum Action {
     Zoom(i8),
     Extract,
     FocusMode,
+    SelectTool,
+    HandTool,
     ZoomTool,
+    ToggleAudio,
     Stop,
     Speed(i8),
     SeekStart,
@@ -30,7 +33,61 @@ enum Action {
     Escape,
 }
 
+fn resolve_physical_key<'a>(code: &'a str, key: &'a str) -> &'a str {
+    match code {
+        "" => key,
+        "KeyA" => "a",
+        "KeyB" => "b",
+        "KeyC" => "c",
+        "KeyD" => "d",
+        "KeyE" => "e",
+        "KeyF" => "f",
+        "KeyG" => "g",
+        "KeyH" => "h",
+        "KeyI" => "i",
+        "KeyJ" => "j",
+        "KeyK" => "k",
+        "KeyL" => "l",
+        "KeyM" => "m",
+        "KeyN" => "n",
+        "KeyO" => "o",
+        "KeyP" => "p",
+        "KeyQ" => "q",
+        "KeyR" => "r",
+        "KeyS" => "s",
+        "KeyT" => "t",
+        "KeyU" => "u",
+        "KeyV" => "v",
+        "KeyW" => "w",
+        "KeyX" => "x",
+        "KeyY" => "y",
+        "KeyZ" => "z",
+        "Digit0" | "Numpad0" => "0",
+        "Digit1" => "1",
+        "Digit2" => "2",
+        "Digit3" => "3",
+        "Digit4" => "4",
+        "Digit5" => "5",
+        "Digit6" => "6",
+        "Backquote" => "`",
+        "BracketLeft" => "[",
+        "BracketRight" => "]",
+        "Equal" | "NumpadAdd" => "=",
+        "Minus" | "NumpadSubtract" => "-",
+        "Space" => " ",
+        "ArrowLeft" | "ArrowRight" | "Home" | "End" | "Delete" | "Backspace" | "Enter"
+        | "Escape" | "F1" => code,
+        _ => "",
+    }
+}
+
+fn blocks_composition(composing: bool, ime_key_code: bool, editing: bool, code: &str) -> bool {
+    // Some layouts send 229 for non-composing keys. Trust known physical positions outside editors.
+    composing || (ime_key_code && (editing || resolve_physical_key(code, "").is_empty()))
+}
+
 fn shortcut_with_alt(
+    code: &str,
     key: &str,
     control: bool,
     shift: bool,
@@ -38,13 +95,25 @@ fn shortcut_with_alt(
     editing: bool,
 ) -> Option<Action> {
     if alt {
-        return (!control && !shift && matches!(key, "n" | "N")).then_some(Action::Notifications);
+        return (!control && !shift && matches!(resolve_physical_key(code, key), "n" | "N"))
+            .then_some(Action::Notifications);
     }
-    shortcut(key, control, shift, editing)
+    shortcut(code, key, control, shift, alt, editing)
 }
 
-fn shortcut(key: &str, control: bool, shift: bool, editing: bool) -> Option<Action> {
+fn shortcut(
+    code: &str,
+    key: &str,
+    control: bool,
+    shift: bool,
+    alt: bool,
+    editing: bool,
+) -> Option<Action> {
     use Action::*;
+    if alt {
+        return None;
+    }
+    let key = resolve_physical_key(code, key);
     match (key, control, shift) {
         ("Escape", _, _) => Some(Escape),
         ("F1", false, _) => Some(Help),
@@ -59,7 +128,10 @@ fn shortcut(key: &str, control: bool, shift: bool, editing: bool) -> Option<Acti
         }
         _ if editing => None,
         ("`" | "Backquote", false, false) => Some(FocusMode),
+        ("v" | "V", false, false) => Some(SelectTool),
+        ("h" | "H", false, false) => Some(HandTool),
         ("z" | "Z", false, false) => Some(ZoomTool),
+        ("m" | "M", false, false) => Some(ToggleAudio),
         ("s" | "S", false, false) => Some(Stop),
         ("j" | "J", false, false) => Some(Step(-10_000)),
         ("k" | "K", false, false) => Some(Play),
@@ -106,16 +178,17 @@ fn modal_key(action: Action, open: bool, shortcuts_target: bool) -> ModalKey {
 
 #[cfg(target_arch = "wasm32")]
 mod browser {
-    use super::{Action, ModalKey, modal_key, shortcut_with_alt};
-    use crate::{close_modal::StudioDialog, state::Ui};
+    use super::{Action, ModalKey, blocks_composition, modal_key, shortcut_with_alt};
+    use crate::{close_modal::StudioDialog, state::Ui, studio_state::CanvasTool};
     use leptos::{ev, prelude::*};
     use wasm_bindgen::JsCast;
 
     pub(crate) fn register(ui: Ui) {
         let handle = window_event_listener(ev::keydown, move |event| {
-            if event.default_prevented() || event.is_composing() || event.key_code() == 229 {
+            if event.default_prevented() {
                 return;
             }
+            let code = event.code();
             let key = event.key();
             let target = event
                 .target()
@@ -128,7 +201,15 @@ mod browser {
                     || e.dyn_ref::<web_sys::HtmlElement>()
                         .is_some_and(web_sys::HtmlElement::is_content_editable)
             });
-            let activate = key == " "
+            if blocks_composition(
+                event.is_composing(),
+                event.key_code() == 229,
+                editing,
+                &code,
+            ) {
+                return;
+            }
+            let activate = (code == "Space" || key == " ")
                 && target.as_ref().is_some_and(|e| {
                     e.closest("button, summary, a, [role=button]")
                         .ok()
@@ -138,6 +219,11 @@ mod browser {
             let control = event.ctrl_key() || event.meta_key();
             let shift = event.shift_key();
             let alt = event.alt_key();
+            let Some(action) =
+                shortcut_with_alt(&code, &key, control, shift, alt, editing || activate)
+            else {
+                return;
+            };
             let dialog = document().query_selector("dialog[open]").ok().flatten();
             let closing = ui.studio.close_open.get_untracked()
                 || ui.closing.get_untracked()
@@ -146,33 +232,23 @@ mod browser {
                 });
             if closing || dialog.is_some() {
                 // Preserve native typing/activation; block workspace shortcuts in modal dialogs.
-                if let Some(action) =
-                    shortcut_with_alt(&key, control, shift, alt, editing || activate)
-                {
-                    let shortcuts_target = !closing
-                        && target.as_ref().is_some_and(|target| {
-                            target
-                                .closest("#shortcuts-modal[open]")
-                                .ok()
-                                .flatten()
-                                .is_some()
-                        });
-                    match modal_key(action, true, shortcuts_target) {
-                        ModalKey::Run => {}
-                        ModalKey::Native => return,
-                        ModalKey::Block => {
-                            event.prevent_default();
-                            return;
-                        }
+                let shortcuts_target = !closing
+                    && target.as_ref().is_some_and(|target| {
+                        target
+                            .closest("#shortcuts-modal[open]")
+                            .ok()
+                            .flatten()
+                            .is_some()
+                    });
+                match modal_key(action, true, shortcuts_target) {
+                    ModalKey::Run => {}
+                    ModalKey::Native => return,
+                    ModalKey::Block => {
+                        event.prevent_default();
+                        return;
                     }
-                } else {
-                    return;
                 }
             }
-            let Some(action) = shortcut_with_alt(&key, control, shift, alt, editing || activate)
-            else {
-                return;
-            };
             if ui.studio.shortcuts.get_untracked()
                 && !matches!(action, Action::Help | Action::Escape)
             {
@@ -207,7 +283,12 @@ mod browser {
                 Action::Zoom(delta) if preview => ui.change_zoom(delta),
                 Action::Extract if extract && ui.can_extract() => ui.start_extraction(),
                 Action::FocusMode => ui.toggle_focus_mode(),
+                Action::SelectTool if preview => ui.set_tool(CanvasTool::Select),
+                Action::HandTool if preview => ui.toggle_hand_tool(),
                 Action::ZoomTool if preview => ui.toggle_zoom_tool(),
+                Action::ToggleAudio if preview && ui.preview_controls_available() => {
+                    ui.toggle_audio()
+                }
                 Action::Guides if extract => ui.toggle_guides(),
                 Action::ExclusionMode if extract => ui.toggle_exclusion_mode(),
                 Action::ToggleTheme => ui.toggle_theme(),
@@ -270,7 +351,8 @@ mod browser {
                     ("Previous / next frame", "← / →"),
                     ("Jump back / forward one second", "Shift+← / Shift+→"),
                     ("Jump back / forward ten seconds", "J / L"),
-                    ("Decrease / increase speed", "[ / ]"),
+                    ("Playback speed", "[ / ] or click 0.1× to 10×"),
+                    ("Toggle audio", "M"),
                     ("Seek to start / end", "Home / End"),
                 ],
             ),
@@ -278,7 +360,9 @@ mod browser {
                 "Video and extraction",
                 &[
                     ("Focus mode", "`"),
-                    ("Zoom tool", "Z"),
+                    ("Select tool", "V"),
+                    ("Hand tool (pan)", "H"),
+                    ("Zoom tool (scrubby)", "Z"),
                     ("Zoom in / out / Fit", "Ctrl+= / Ctrl+- / Ctrl+0"),
                     ("Guides", "G"),
                     ("Exclusion mode", "E"),
@@ -292,6 +376,7 @@ mod browser {
             <StudioDialog id="shortcuts-modal" label="shortcuts-title" role="dialog"
                 visible=ui.studio.shortcuts on_cancel=move ||ui.studio.shortcuts.set(false)>
                 <h2 id="shortcuts-title">"Keyboard shortcuts"</h2>
+                <p class="hint">"Shortcuts use the same key positions on any keyboard layout. The labels below show US-layout keys."</p>
                 {shortcuts.into_iter().map(|(group, entries)| view! {
                     <h3>{group}</h3>
                     <dl class="shortcut-list">{entries.iter().copied().map(|(label, keys)| view! {
@@ -312,11 +397,65 @@ mod tests {
     use super::*;
 
     #[test]
+    fn uses_physical_positions_across_keyboard_layouts() {
+        for (code, key, control, shift, alt, action) in [
+            ("KeyS", "س", true, false, false, Action::Save),
+            ("KeyS", "ы", true, true, false, Action::SaveAs),
+            ("KeyZ", "ظ", false, false, false, Action::ZoomTool),
+            ("KeyZ", "я", true, false, false, Action::Undo),
+            ("KeyH", "ا", false, false, false, Action::HandTool),
+            ("KeyM", "ئ", false, false, false, Action::ToggleAudio),
+            ("KeyV", "м", false, false, false, Action::SelectTool),
+            ("Backquote", "پ", false, false, false, Action::FocusMode),
+            ("KeyT", "ف", true, true, false, Action::ToggleTheme),
+            ("KeyN", "т", false, false, true, Action::Notifications),
+            ("Digit2", "۲", true, false, false, Action::Route(1)),
+            ("BracketLeft", "ج", false, false, false, Action::Speed(-1)),
+            ("BracketRight", "ъ", false, false, false, Action::Speed(1)),
+            ("NumpadAdd", "+", true, false, false, Action::Zoom(1)),
+            ("NumpadSubtract", "-", true, false, false, Action::Zoom(-1)),
+            ("Numpad0", "۰", true, false, false, Action::Zoom(0)),
+        ] {
+            assert_eq!(
+                shortcut_with_alt(code, key, control, shift, alt, false),
+                Some(action),
+                "physical {code}, logical {key}"
+            );
+        }
+        assert_eq!(shortcut("KeyB", "z", false, false, false, false), None);
+        assert_eq!(shortcut("Numpad1", "1", true, false, false, false), None);
+        assert_eq!(shortcut("KeyH", "а", false, false, false, true), None);
+    }
+
+    #[test]
+    fn preserves_ime_composition_and_allows_nonediting_physical_keys() {
+        assert!(blocks_composition(true, false, false, "KeyZ"));
+        assert!(blocks_composition(true, false, true, "KeyS"));
+        assert!(blocks_composition(false, true, true, "KeyS"));
+        assert!(blocks_composition(false, true, false, ""));
+        assert!(blocks_composition(false, true, false, "Unidentified"));
+        assert!(!blocks_composition(false, true, false, "KeyS"));
+        assert!(!blocks_composition(false, true, false, "Backquote"));
+    }
+
+    #[test]
     fn maps_file_shortcuts_even_in_text_fields() {
-        assert_eq!(shortcut("O", true, true, true), Some(Action::OpenProject));
-        assert_eq!(shortcut("o", true, false, true), Some(Action::OpenVideo));
-        assert_eq!(shortcut("S", true, true, true), Some(Action::SaveAs));
-        assert_eq!(shortcut("s", true, false, true), Some(Action::Save));
+        assert_eq!(
+            shortcut("", "O", true, true, false, true),
+            Some(Action::OpenProject)
+        );
+        assert_eq!(
+            shortcut("", "o", true, false, false, true),
+            Some(Action::OpenVideo)
+        );
+        assert_eq!(
+            shortcut("", "S", true, true, false, true),
+            Some(Action::SaveAs)
+        );
+        assert_eq!(
+            shortcut("", "s", true, false, false, true),
+            Some(Action::Save)
+        );
     }
 
     #[test]
@@ -330,12 +469,18 @@ mod tests {
             "Delete",
             "Backspace",
         ] {
-            assert_eq!(shortcut(key, false, false, true), None);
+            assert_eq!(shortcut("", key, false, false, false, true), None);
         }
-        assert_eq!(shortcut("z", true, false, true), None);
-        assert_eq!(shortcut("Enter", true, false, true), None);
-        assert_eq!(shortcut("F1", false, false, true), Some(Action::Help));
-        assert_eq!(shortcut("Escape", false, false, true), Some(Action::Escape));
+        assert_eq!(shortcut("", "z", true, false, false, true), None);
+        assert_eq!(shortcut("", "Enter", true, false, false, true), None);
+        assert_eq!(
+            shortcut("", "F1", false, false, false, true),
+            Some(Action::Help)
+        );
+        assert_eq!(
+            shortcut("", "Escape", false, false, false, true),
+            Some(Action::Escape)
+        );
     }
 
     #[test]
@@ -343,7 +488,10 @@ mod tests {
         for (key, action) in [
             ("`", Action::FocusMode),
             ("Backquote", Action::FocusMode),
+            ("v", Action::SelectTool),
+            ("h", Action::HandTool),
             ("z", Action::ZoomTool),
+            ("m", Action::ToggleAudio),
             ("s", Action::Stop),
             ("j", Action::Step(-10_000)),
             ("k", Action::Play),
@@ -355,29 +503,35 @@ mod tests {
             ("g", Action::Guides),
             ("e", Action::ExclusionMode),
         ] {
-            assert_eq!(shortcut(key, false, false, false), Some(action));
-            assert_eq!(shortcut(key, false, false, true), None);
-            assert_eq!(shortcut_with_alt(key, false, false, true, false), None);
+            assert_eq!(shortcut("", key, false, false, false, false), Some(action));
+            assert_eq!(shortcut("", key, false, false, false, true), None);
+            assert_eq!(shortcut_with_alt("", key, false, false, true, false), None);
         }
     }
 
     #[test]
     fn maps_workspace_shortcuts() {
-        assert_eq!(shortcut("T", true, true, true), Some(Action::ToggleTheme));
-        assert_eq!(shortcut("q", true, false, true), Some(Action::AddQueue));
+        assert_eq!(
+            shortcut("", "T", true, true, false, true),
+            Some(Action::ToggleTheme)
+        );
+        assert_eq!(
+            shortcut("", "q", true, false, false, true),
+            Some(Action::AddQueue)
+        );
         for (index, key) in ["1", "2", "3", "4", "5", "6"].into_iter().enumerate() {
             assert_eq!(
-                shortcut(key, true, false, false),
+                shortcut("", key, true, false, false, false),
                 Some(Action::Route(index))
             );
-            assert_eq!(shortcut(key, false, false, false), None);
+            assert_eq!(shortcut("", key, false, false, false, false), None);
         }
         assert_eq!(
-            shortcut_with_alt("n", false, false, true, false),
+            shortcut_with_alt("", "n", false, false, true, false),
             Some(Action::Notifications)
         );
-        assert_eq!(shortcut_with_alt("n", true, false, true, false), None);
-        assert_eq!(shortcut("n", false, false, false), None);
+        assert_eq!(shortcut_with_alt("", "n", true, false, true, false), None);
+        assert_eq!(shortcut("", "n", false, false, false, false), None);
     }
 
     #[test]
@@ -402,25 +556,49 @@ mod tests {
 
     #[test]
     fn maps_transport_history_zoom_and_extraction() {
-        assert_eq!(shortcut(" ", false, false, false), Some(Action::Play));
         assert_eq!(
-            shortcut("ArrowLeft", false, false, false),
+            shortcut("", " ", false, false, false, false),
+            Some(Action::Play)
+        );
+        assert_eq!(
+            shortcut("", "ArrowLeft", false, false, false, false),
             Some(Action::Frame(-1))
         );
         assert_eq!(
-            shortcut("ArrowRight", false, false, false),
+            shortcut("", "ArrowRight", false, false, false, false),
             Some(Action::Frame(1))
         );
         assert_eq!(
-            shortcut("ArrowRight", false, true, false),
+            shortcut("", "ArrowRight", false, true, false, false),
             Some(Action::Step(1000))
         );
-        assert_eq!(shortcut("z", true, false, false), Some(Action::Undo));
-        assert_eq!(shortcut("Z", true, true, false), Some(Action::Redo));
-        assert_eq!(shortcut("y", true, false, false), Some(Action::Redo));
-        assert_eq!(shortcut("+", true, true, false), Some(Action::Zoom(1)));
-        assert_eq!(shortcut("-", true, false, false), Some(Action::Zoom(-1)));
-        assert_eq!(shortcut("0", true, false, false), Some(Action::Zoom(0)));
-        assert_eq!(shortcut("Enter", true, false, false), Some(Action::Extract));
+        assert_eq!(
+            shortcut("", "z", true, false, false, false),
+            Some(Action::Undo)
+        );
+        assert_eq!(
+            shortcut("", "Z", true, true, false, false),
+            Some(Action::Redo)
+        );
+        assert_eq!(
+            shortcut("", "y", true, false, false, false),
+            Some(Action::Redo)
+        );
+        assert_eq!(
+            shortcut("", "+", true, true, false, false),
+            Some(Action::Zoom(1))
+        );
+        assert_eq!(
+            shortcut("", "-", true, false, false, false),
+            Some(Action::Zoom(-1))
+        );
+        assert_eq!(
+            shortcut("", "0", true, false, false, false),
+            Some(Action::Zoom(0))
+        );
+        assert_eq!(
+            shortcut("", "Enter", true, false, false, false),
+            Some(Action::Extract)
+        );
     }
 }

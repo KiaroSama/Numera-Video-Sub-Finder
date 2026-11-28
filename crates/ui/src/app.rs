@@ -124,10 +124,22 @@ fn listen_native(ui: Ui, drop_ready: RwSignal<bool>, initial_theme: String) {
         if drop_ready.is_disposed() {
             return;
         }
-        drop_ready.set(ready);
-        if let Err(error) = ipc::call::<()>("ui_ready", json!({"theme":initial_theme})).await {
-            ui.error.set(Some(error));
+        ui.busy.set(true);
+        let startup_project =
+            match ipc::call::<()>("ui_ready", json!({"theme":initial_theme})).await {
+                Ok(()) => ipc::take_startup_project().await,
+                Err(error) => Err(error),
+            };
+        if drop_ready.is_disposed() {
+            return;
         }
+        ui.busy.set(false);
+        match startup_project {
+            Ok(Some(project)) => ui.load(project),
+            Ok(None) => {}
+            Err(error) => ui.error.set(Some(error)),
+        }
+        drop_ready.set(ready);
         match ipc::call::<ipc::Doctor>("doctor", json!({})).await {
             Ok(report) => {
                 if report
@@ -208,7 +220,7 @@ fn App(initial_theme: String) -> impl IntoView {
     ];
     Effect::new(move |_| {
         let review_dirty = ui.dirty.get() || ui.draft_dirty.get();
-        let dirty = ui.extract_dirty() || review_dirty;
+        let dirty = ui.has_unsaved_close_state();
         wasm_bindgen_futures::spawn_local(async move {
             if let Err(e) = ipc::call::<()>(
                 "set_unsaved",
@@ -308,7 +320,7 @@ fn App(initial_theme: String) -> impl IntoView {
             <aside class="sidebar" id="workspace-sidebar">
                 <a class="brand" href="#extract" on:click=move |_|ui.route.set("Extract".into()) aria-label="Numera Video Sub Finder home">
                     <img src="logo.svg" width="32" height="32" alt=""/>
-                    <span><strong>"Numera"</strong><small>"Video Sub Finder"</small><small class="version mono">{concat!("(v", env!("CARGO_PKG_VERSION"), ")")}</small></span>
+                    <span><strong>"Numera"</strong><small>"Video Sub Finder"</small></span>
                 </a>
                 <nav aria-label="Workspace navigation">{helpers::ROUTES.into_iter().zip(icons).map(|(route,path)|view!{
                     <button class="nav-item" title=route class:active=move ||ui.route.get()==route aria-current=move ||if ui.route.get()==route{Some("page")}else{None}

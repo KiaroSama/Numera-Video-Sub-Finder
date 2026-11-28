@@ -1,4 +1,4 @@
-use crate::state::{Host, Result, lock};
+use crate::state::{Host, Result, blocking, lock};
 use nvsf_app::{
     native_request::{self, Operation, Response},
     preview_daemon::{Packet, PreviewDaemon},
@@ -16,6 +16,50 @@ pub async fn preview_transport(
     crate::files::with_source_preview(host.inner(), token, move |host, path| {
         let packet = frame(host, path, time_ms, step, fast.unwrap_or(false))?;
         Ok(tauri::ipc::Response::new(packet.into_ipc()))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn preview_thumbnail(
+    host: tauri::State<'_, Host>,
+    token: String,
+    at_ms: u64,
+) -> Result<tauri::ipc::Response> {
+    if at_ms > 359_999_999_999 {
+        return Err("Invalid preview timestamp".into());
+    }
+    let host = host.inner().clone();
+    blocking(move || {
+        let mut pool = host
+            .0
+            .thumb_daemon
+            .try_lock()
+            .map_err(|_| "Thumbnail worker is busy")?;
+        let closing = &host.0.closing;
+        if closing.load(Ordering::Acquire) || host.0.model_busy.load(Ordering::Acquire) {
+            return Err(
+                "Thumbnail preview is unavailable during resource operations or shutdown".into(),
+            );
+        }
+        let path = host.source(&token)?;
+        if pool.as_ref().is_none_or(|daemon| !daemon.matches(&path)) {
+            pool.take();
+            *pool = Some(
+                PreviewDaemon::spawn(&host.0.paths, &path).map_err(|error| error.to_string())?,
+            );
+        }
+        let result = pool
+            .as_mut()
+            .ok_or("Thumbnail worker unavailable")?
+            .thumbnail(at_ms, closing);
+        match result {
+            Ok(packet) => Ok(tauri::ipc::Response::new(packet.into_ipc())),
+            Err(error) => {
+                pool.take();
+                Err(error.to_string())
+            }
+        }
     })
     .await
 }

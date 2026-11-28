@@ -560,13 +560,30 @@ pub async fn pick_project(
             return Ok(None);
         };
         let path = file.into_path().map_err(|e| e.to_string())?;
-        let project = nvsf_app::storage::load_project(&path).map_err(|e| e.to_string())?;
-        let _operation = lock(&host.0.operation)?;
-        host.ensure_idle()?;
-        bind_project(&host, &app.state::<ProjectFiles>(), path, &project)?;
-        Ok(Some(project_staging::for_webview(project)))
+        open_project_path(&host, &app.state::<ProjectFiles>(), path, None).map(Some)
     })
     .await
+}
+
+pub(crate) fn open_project_file(host: &Host, path: &Path) -> Result<Project> {
+    open_project_path(host, &host.0.project_files, path.to_path_buf(), None)
+}
+
+fn open_project_path(
+    host: &Host,
+    files: &ProjectFiles,
+    path: PathBuf,
+    fingerprint: Option<&str>,
+) -> Result<Project> {
+    let project = if let Some(expected) = fingerprint {
+        open_recent(&path, expected)?
+    } else {
+        nvsf_app::storage::load_project(&path).map_err(|e| e.to_string())?
+    };
+    let _operation = lock(&host.0.operation)?;
+    host.ensure_idle()?;
+    bind_project(host, files, path, &project)?;
+    Ok(project_staging::for_webview(project))
 }
 
 fn bind_project(host: &Host, files: &ProjectFiles, path: PathBuf, project: &Project) -> Result<()> {
@@ -678,18 +695,7 @@ pub async fn open_history(
             .ok_or_else(|| "Refresh history before opening this project".to_string())?;
         (path, paths.recent_grants.get(&token).cloned())
     };
-    blocking(move || {
-        let project = if let Some(expected) = fingerprint {
-            open_recent(&path, &expected)?
-        } else {
-            nvsf_app::storage::load_project(&path).map_err(|e| e.to_string())?
-        };
-        let _operation = lock(&host.0.operation)?;
-        host.ensure_idle()?;
-        bind_project(&host, &files, path, &project)?;
-        Ok(project_staging::for_webview(project))
-    })
-    .await
+    blocking(move || open_project_path(&host, &files, path, fingerprint.as_deref())).await
 }
 
 fn open_recent(path: &Path, expected: &str) -> Result<Project> {

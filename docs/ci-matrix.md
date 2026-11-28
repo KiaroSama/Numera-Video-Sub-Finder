@@ -14,7 +14,7 @@ The pending model-contract slice is covered by the existing app library and auto
 
 Before checkout, each native row checks for `refs/heads/main` and the required inputs from the protected `numera-signing` environment. All rows require the updater key, and Windows also requires the Authenticode PFX and password. Preflight logs name missing inputs without showing their values. Actual signing and signature verification remain mandatory.
 
-The v0.7.0 Studio evidence checks that Save and Save As are available before extraction for `.nvsf` projects. The [five agent plugin formats](installation.md#agent-plugins) share the local CLI and do not add an MCP job or service.
+The v0.8.0 Studio checks retain Save and Save As before extraction and add the right-hand canvas tools, layout-independent shortcuts, native or decoded playback, and raw-video close protection. Windows bundle checks verify the signed uninstaller and `.nvsf` MSI association tables. Every version bump keeps the [five agent plugin formats](installation.md#agent-plugins), bundled skill, and command prerequisites in sync with the CLI; source policy rejects version drift. No MCP job or service is needed.
 
 Every report/artifact is bound to GITHUB_SHA. Missing, failed, skipped, wrong-source and zero-test evidence fail the relevant gate. Development CI is not release qualification: real independently annotated en/fa/ja quality, reviewed critical mutations, physical acceleration, signing and installer/update/uninstall evidence remain explicit gates. Final verification (`verify.yml`) is the single manual CI root, calling the native, portable, supply-chain and CodeQL workflows as same-commit reusable children. No push/PR event initiates those lanes.
 

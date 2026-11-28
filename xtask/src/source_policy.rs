@@ -28,13 +28,32 @@ const FORBIDDEN_FILES: &[&str] = &[
 ];
 
 const TEXT_EXTS: &[&str] = &[
-    "rs", "toml", "lock", "json", "yml", "yaml", "ps1", "md", "html", "css", "cmake",
+    "rs", "toml", "lock", "json", "yml", "yaml", "ps1", "md", "html", "css", "cmake", "wxs",
 ];
 
 const TEXT_NAMES: &[&str] = &["LICENSE", ".gitignore", ".graphifyignore", ".gitattributes"];
 
 const CODEX_MARKETPLACE: &str = ".agents/plugins/marketplace.json";
 const ALLOWED_TRACKED_EXCEPTIONS: &[&str] = &[CODEX_MARKETPLACE];
+const PLUGIN_NAME: &str = "numera-video-sub-finder";
+const PLUGIN_MANIFESTS: &[&str] = &[
+    ".claude-plugin/plugin.json",
+    ".claude-plugin/marketplace.json",
+    ".codex-plugin/plugin.json",
+    CODEX_MARKETPLACE,
+    ".cursor-plugin/plugin.json",
+    ".cursor-plugin/marketplace.json",
+    ".antigravity-plugin/plugin.json",
+    "plugin.json",
+];
+const RELEASE_DOCS: &[&str] = &[
+    "skills/numera-video-sub-finder/SKILL.md",
+    "skills/numera-video-sub-finder/references/cli-reference.md",
+    "commands/nvsf-doctor.md",
+    "commands/nvsf-extract.md",
+    "commands/nvsf-project.md",
+    "commands/nvsf-queue.md",
+];
 
 fn is_excluded_path(file: &str) -> bool {
     if ALLOWED_TRACKED_EXCEPTIONS.contains(&file) {
@@ -158,6 +177,28 @@ fn validate_codex_marketplace_policies(text: &str) -> Result<(), Box<dyn Error>>
     Ok(())
 }
 
+fn versioned_plugin(path: &str, text: &str, version: &str) -> Result<(), Box<dyn Error>> {
+    let json: serde_json::Value = serde_json::from_str(text)?;
+    let entry = if path.ends_with("/marketplace.json") {
+        let mut matching = json["plugins"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|entry| entry["name"] == PLUGIN_NAME);
+        let entry = matching.next().ok_or("Marketplace entry is missing")?;
+        if matching.next().is_some() {
+            return Err(format!("Duplicate plugin entry: {path}").into());
+        }
+        entry
+    } else {
+        &json
+    };
+    if entry["name"] != PLUGIN_NAME || entry["version"] != version {
+        return Err(format!("Plugin version in {path} must match workspace {version}").into());
+    }
+    Ok(())
+}
+
 pub fn verify() -> Result<(), Box<dyn Error>> {
     let out = Command::new("git").arg("ls-files").output()?;
     if !out.status.success() {
@@ -173,6 +214,15 @@ pub fn verify() -> Result<(), Box<dyn Error>> {
         return Err("The published Codex marketplace is missing from tracked source".into());
     }
 
+    let version = env!("CARGO_PKG_VERSION");
+    for path in PLUGIN_MANIFESTS.iter().chain(RELEASE_DOCS) {
+        if !file_set.contains(path) {
+            return Err(format!(
+                "Release plugin or skill file missing from tracked source: {path}"
+            )
+            .into());
+        }
+    }
     let vendored = ["patches/glib-0.18.5"];
     for root in vendored {
         let patched = format!("{root}/PATCHED.md");
@@ -202,6 +252,20 @@ pub fn verify() -> Result<(), Box<dyn Error>> {
             if file == CODEX_MARKETPLACE {
                 validate_codex_marketplace_policies(text)?;
             }
+            if PLUGIN_MANIFESTS.contains(&file) {
+                versioned_plugin(file, text, version)?;
+            }
+            if (RELEASE_DOCS.contains(&file)
+                || (file.starts_with("commands/nvsf-") && file.ends_with(".md")))
+                && !text
+                    .lines()
+                    .any(|line| line.contains(&format!("nvsf CLI v{version} ")))
+            {
+                return Err(format!(
+                    "The nvsf CLI version in {file} must match workspace {version}"
+                )
+                .into());
+            }
         }
     }
 
@@ -212,6 +276,7 @@ pub fn verify() -> Result<(), Box<dyn Error>> {
         ("crates/cli", ".github/workflows/ci.yml", "native"),
         ("crates/ui", ".github/workflows/ci.yml", "native"),
         ("crates/desktop", ".github/workflows/ci.yml", "native"),
+        ("crates/uninstaller", ".github/workflows/ci.yml", "native"),
         ("xtask", ".github/workflows/ci.yml", "native"),
         ("fuzz", ".github/workflows/quality.yml", "fuzz"),
         ("ci/loom", ".github/workflows/quality.yml", "loom"),
@@ -306,6 +371,19 @@ fn validate_workflow_policy(path: &str, text: &str) -> Result<(), Box<dyn Error>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rejects_drift_in_plugin_and_marketplace_versions() {
+        let entry = serde_json::json!({"name": PLUGIN_NAME, "version": "1.2.3"});
+        let catalog = serde_json::json!({"plugins":[entry.clone()]});
+        for (path, text) in [
+            ("plugin.json", entry.to_string()),
+            (CODEX_MARKETPLACE, catalog.to_string()),
+        ] {
+            assert!(versioned_plugin(path, &text, "1.2.3").is_ok());
+            assert!(versioned_plugin(path, &text, "1.2.4").is_err());
+        }
+    }
 
     #[test]
     fn codex_catalog_accepts_documented_policies_and_omitted_defaults() {

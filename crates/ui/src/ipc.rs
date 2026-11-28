@@ -74,9 +74,39 @@ pub async fn preview(
     if fast {
         args["fast"] = true.into();
     }
-    let args = arguments(&args)?;
+    preview_command("preview_transport", args).await
+}
+
+pub(crate) async fn preview_thumbnail(source: &str, at_ms: u64) -> Result<SourceFrame, String> {
+    preview_command(
+        "preview_thumbnail",
+        serde_json::json!({"token": source, "atMs": at_ms}),
+    )
+    .await
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn media_stream_url(token: &str) -> Option<String> {
+    let window = web_sys::window()?;
+    let tauri = js_sys::Reflect::get(&window, &"__TAURI__".into()).ok()?;
+    let core = js_sys::Reflect::get(&tauri, &"core".into()).ok()?;
+    let convert = js_sys::Reflect::get(&core, &"convertFileSrc".into())
+        .ok()?
+        .dyn_into::<js_sys::Function>()
+        .ok()?;
+    convert
+        .call2(&core, &token.into(), &"nvsf-media".into())
+        .ok()?
+        .as_string()
+}
+
+pub(crate) async fn take_startup_project() -> Result<Option<nvsf_core::Project>, String> {
+    call("take_startup_project", serde_json::json!({})).await
+}
+
+async fn preview_command(command: &str, args: serde_json::Value) -> Result<SourceFrame, String> {
     let bytes = js_sys::Uint8Array::new(
-        &invoke("preview_transport", args)
+        &invoke(command, arguments(&args)?)
             .await
             .map_err(error_text)?,
     );
