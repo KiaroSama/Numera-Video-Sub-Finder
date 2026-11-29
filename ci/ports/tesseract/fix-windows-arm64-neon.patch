@@ -1,0 +1,280 @@
+# SPDX-License-Identifier: Apache-2.0
+# ARM64 platform guards adapted from upstream PR 4635 at 9954fa01bed93c6edb059764340ca0da18941cd5.
+# Local completion covers 5.5.5 vector functions and native MSVC intrinsics.
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -248,7 +248,7 @@
+     endif(OPENMP_SIMD)
+   endif(MSVC)
+ 
+-elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64.*|AARCH64.*")
++elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|ARM64|aarch64.*|AARCH64.*")
+ 
+   set(HAVE_AVX FALSE)
+   set(HAVE_AVX2 FALSE)
+diff --git a/src/arch/dotproduct.h b/src/arch/dotproduct.h
+--- a/src/arch/dotproduct.h
++++ b/src/arch/dotproduct.h
+@@ -40,7 +40,7 @@
+ // Use NEON intrinsics.
+ TFloat DotProductNEON(const TFloat *u, const TFloat *v, int n);
+ 
+-#if defined(FAST_FLOAT) && defined(__ARM_ARCH_ISA_A64)
++#if defined(FAST_FLOAT) && (defined(__ARM_ARCH_ISA_A64) || defined(_M_ARM64))
+ // Computes v[i] = w[i] . u for num_rows rows of w with n used elements each.
+ // Row i of w starts at w + i * w_stride.
+ void RowDotProductsNEON(const float *w, int w_stride, int num_rows,
+diff --git a/src/arch/dotproductneon.cpp b/src/arch/dotproductneon.cpp
+--- a/src/arch/dotproductneon.cpp
++++ b/src/arch/dotproductneon.cpp
+@@ -14,9 +14,13 @@
+ // limitations under the License.
+ ///////////////////////////////////////////////////////////////////////
+ 
+-#if defined(__ARM_NEON)
+-
+-#include <arm_neon.h>
++#if defined(__ARM_NEON) || defined(_M_ARM64)
++
++#if defined(_MSC_VER) && !defined(__clang__) && defined(_M_ARM64)
++#  include <arm64_neon.h>
++#else
++#  include <arm_neon.h>
++#endif
+ #include <cstddef> // for size_t
+ #include "dotproduct.h"
+ 
+@@ -25,7 +29,7 @@
+ // Documentation:
+ // https://developer.arm.com/architectures/instruction-sets/intrinsics/
+ 
+-#if defined(FAST_FLOAT) && defined(__ARM_ARCH_ISA_A64)
++#if defined(FAST_FLOAT) && (defined(__ARM_ARCH_ISA_A64) || defined(_M_ARM64))
+ 
+ float DotProductNEON(const float *u, const float *v, int n) {
+   float32x4_t result0123 = vdupq_n_f32(0.0f);
+@@ -216,4 +220,4 @@
+ 
+ } // namespace tesseract
+ 
+-#endif /* __ARM_NEON */
++#endif /* __ARM_NEON || _M_ARM64 */
+diff --git a/src/arch/functionsneon.cpp b/src/arch/functionsneon.cpp
+--- a/src/arch/functionsneon.cpp
++++ b/src/arch/functionsneon.cpp
+@@ -14,13 +14,17 @@
+ // limitations under the License.
+ ///////////////////////////////////////////////////////////////////////
+ 
+-#if !defined(__ARM_NEON)
++#if !defined(__ARM_NEON) && !defined(_M_ARM64)
+ #  if defined(__aarch64__) || defined(__arm__)
+ #    error Implementation only for NEON capable architectures
+ #  endif
+ #else
+ 
+-#  include <arm_neon.h>
++#  if defined(_MSC_VER) && !defined(__clang__) && defined(_M_ARM64)
++#    include <arm64_neon.h>
++#  else
++#    include <arm_neon.h>
++#  endif
+ #  include <cstdint>
+ #  include "dotproduct.h"
+ #  include "functions.h" // for Tanh, Logistic, TanhTable, LogisticTable
+@@ -34,7 +38,7 @@
+ // compiler applies the same FMA contraction to both and the results stay
+ // identical, whatever the compiler decides to do. This is only used for
+ // ARM64.
+-#  if defined(FAST_FLOAT) && defined(__ARM_ARCH_ISA_A64)
++#  if defined(FAST_FLOAT) && (defined(__ARM_ARCH_ISA_A64) || defined(_M_ARM64))
+ 
+ // Returns the interpolated values of the table (TanhTable or LogisticTable)
+ // for the 4 values of a, which must not be negative, like the scalar
+@@ -63,9 +67,16 @@
+   // scalar code, t0 + (t1 - t0) * fraction, instead of using a NEON
+   // intrinsic, so that the compiler applies the same FMA contraction to it as
+   // to the scalar code and the results stay identical.
++#    if defined(_MSC_VER) && !defined(__clang__)
++  // MSVC NEON types are unions, so use intrinsics for the same operations.
++  // The default /fp:precise keeps scalar and vector interpolation uncontracted.
++  float32x4_t result =
++      vaddq_f32(t0_vec, vmulq_f32(vsubq_f32(t1_vec, t0_vec), fraction));
++#    else
+   float32x4_t result = t0_vec + (t1_vec - t0_vec) * fraction;
++#    endif
+   // The result is 1 for values which are too large for the table.
+-  uint32x4_t too_large = reinterpret_cast<uint32x4_t>(vcgeq_f32(a, limit));
++  uint32x4_t too_large = vcgeq_f32(a, limit);
+   return vbslq_f32(too_large, vdupq_n_f32(1.0f), result);
+ }
+ 
+@@ -81,7 +92,7 @@
+         vreinterpretq_f32_u32(vandq_u32(vreinterpretq_u32_f32(x), abs_mask));
+     float32x4_t result = Lookup(TanhTable, a);
+     // Tanh(x) = -Tanh(-x) for x < 0.
+-    uint32x4_t negative = reinterpret_cast<uint32x4_t>(vcltq_f32(x, zero));
++    uint32x4_t negative = vcltq_f32(x, zero);
+     result = vbslq_f32(negative, vsubq_f32(zero, result), result);
+     vst1q_f32(out + i, result);
+   }
+@@ -103,7 +114,7 @@
+         vreinterpretq_f32_u32(vandq_u32(vreinterpretq_u32_f32(x), abs_mask));
+     float32x4_t result = Lookup(LogisticTable, a);
+     // Logistic(x) = 1 - Logistic(-x) for x < 0.
+-    uint32x4_t negative = reinterpret_cast<uint32x4_t>(vcltq_f32(x, zero));
++    uint32x4_t negative = vcltq_f32(x, zero);
+     result = vbslq_f32(negative, vsubq_f32(one, result), result);
+     vst1q_f32(out + i, result);
+   }
+@@ -131,11 +142,11 @@
+     // scalar function.)
+     int32x4_t r0pos = vcvtq_s32_f32(vaddq_f32(y0, half));
+     int32x4_t r0neg = vcvtq_s32_f32(vaddq_f32(vnegq_f32(y0), half));
+-    uint32x4_t m0 = reinterpret_cast<uint32x4_t>(vcgeq_f32(y0, zero));
++    uint32x4_t m0 = vcgeq_f32(y0, zero);
+     int32x4_t s0 = vbslq_s32(m0, r0pos, vnegq_s32(r0neg));
+     int32x4_t r1pos = vcvtq_s32_f32(vaddq_f32(y1, half));
+     int32x4_t r1neg = vcvtq_s32_f32(vaddq_f32(vnegq_f32(y1), half));
+-    uint32x4_t m1 = reinterpret_cast<uint32x4_t>(vcgeq_f32(y1, zero));
++    uint32x4_t m1 = vcgeq_f32(y1, zero);
+     int32x4_t s1 = vbslq_s32(m1, r1pos, vnegq_s32(r1neg));
+     // Values are in [-127, 127], so the narrowing conversions do not
+     // saturate.
+@@ -147,7 +158,7 @@
+   }
+ }
+ 
+-#  endif // FAST_FLOAT && __ARM_ARCH_ISA_A64
++#  endif // FAST_FLOAT && (__ARM_ARCH_ISA_A64 || _M_ARM64)
+ 
+ } // namespace tesseract.
+ 
+diff --git a/src/arch/intsimdmatrixneon.cpp b/src/arch/intsimdmatrixneon.cpp
+--- a/src/arch/intsimdmatrixneon.cpp
++++ b/src/arch/intsimdmatrixneon.cpp
+@@ -16,7 +16,7 @@
+ // limitations under the License.
+ ///////////////////////////////////////////////////////////////////////
+ 
+-#if defined(__ARM_NEON)
++#if defined(__ARM_NEON) || defined(_M_ARM64)
+ 
+ #  include "intsimdmatrix.h"
+ #  include "tesstypes.h"
+@@ -24,7 +24,11 @@
+ #  include <algorithm>
+ #  include <cstdint>
+ #  include <vector>
+-#  include "arm_neon.h"
++#  if defined(_MSC_VER) && !defined(__clang__) && defined(_M_ARM64)
++#    include <arm64_neon.h>
++#  else
++#    include <arm_neon.h>
++#  endif
+ 
+ // The dot product instruction SDOT is an optional feature of ARMv8.2.
+ // A function with a target attribute can use it even if the rest of the code
+@@ -83,7 +87,7 @@
+ static inline void WriteResults(int32x4_t result0123, int32x4_t result4567,
+                                 const int8_t *wi, const TFloat *scales,
+                                 TFloat *v, int num_out) {
+-  int8x8_t bias_scale = {127, 127, 127, 127, 127, 127, 127, 127};
++  int8x8_t bias_scale = vdup_n_s8(127);
+   int8x8_t bias = vld1_s8(wi); // vw0    = b0  b1  b2  b3  b4  b5  b6  b7
+   int16x8_t scaled_bias = vmull_s8(bias, bias_scale);
+   result0123 = vaddw_s16(result0123, vget_low_s16(scaled_bias));
+@@ -268,4 +272,4 @@
+ 
+ } // namespace tesseract.
+ 
+-#endif /* __ARM_NEON */
++#endif /* __ARM_NEON || _M_ARM64 */
+diff --git a/src/arch/simddetect.cpp b/src/arch/simddetect.cpp
+--- a/src/arch/simddetect.cpp
++++ b/src/arch/simddetect.cpp
+@@ -56,7 +56,7 @@
+ #  endif
+ #endif
+ 
+-#if defined(HAVE_NEON) && !defined(__aarch64__)
++#if defined(HAVE_NEON) && !defined(__aarch64__) && !defined(_M_ARM64)
+ #  if defined(HAVE_ANDROID_GETCPUFAMILY)
+ #    include <cpu-features.h>
+ #  elif defined(HAVE_GETAUXVAL)
+@@ -138,7 +138,7 @@
+   return true;
+ }();
+ 
+-#if defined(__aarch64__)
++#if defined(__aarch64__) || defined(_M_ARM64)
+ // ARMv8 always has NEON.
+ bool SIMDDetect::neon_available_ = true;
+ // If true, then the NEON dot product instructions have been detected.
+@@ -245,7 +245,7 @@
+     FloatToInt8Vector = FloatToInt8VectorAVX2;
+   }
+ #endif
+-#if defined(FAST_FLOAT) && defined(__ARM_ARCH_ISA_A64)
++#if defined(FAST_FLOAT) && (defined(__ARM_ARCH_ISA_A64) || defined(_M_ARM64))
+   // The integer matrices for NEON are only selected for a CPU with NEON.
+   if (m == &IntSimdMatrix::intSimdMatrixNEON ||
+       m == &IntSimdMatrix::intSimdMatrixNEONDotProd) {
+@@ -256,7 +256,7 @@
+ #endif
+   RowDotProductsFunction rows = RowDotProductsGeneric;
+   CrossDotProductsFunction cross = CrossDotProductsGeneric;
+-#if defined(FAST_FLOAT) && defined(__ARM_ARCH_ISA_A64)
++#if defined(FAST_FLOAT) && (defined(__ARM_ARCH_ISA_A64) || defined(_M_ARM64))
+   if (f == DotProductNEON) {
+     rows = RowDotProductsNEON;
+     cross = CrossDotProductsNEON;
+@@ -361,7 +361,7 @@
+ #  endif
+ #endif
+ 
+-#if defined(HAVE_NEON) && !defined(__aarch64__)
++#if defined(HAVE_NEON) && !defined(__aarch64__) && !defined(_M_ARM64)
+ #  if defined(HAVE_ANDROID_GETCPUFAMILY)
+   {
+     AndroidCpuFamily family = android_getCpuFamily();
+@@ -379,7 +379,7 @@
+ #  endif
+ #endif
+ 
+-#if defined(__aarch64__)
++#if defined(__aarch64__) || defined(_M_ARM64)
+ #  if defined(__ARM_FEATURE_DOTPROD)
+   // The code was built for a CPU with the NEON dot product instructions.
+   neon_dotprod_available_ = true;
+@@ -429,7 +429,7 @@
+     // SSE detected.
+     SetDotProduct(DotProductSSE, &IntSimdMatrix::intSimdMatrixSSE);
+ #endif
+-#if defined(HAVE_NEON) || defined(__aarch64__)
++#if defined(HAVE_NEON) || defined(__aarch64__) || defined(_M_ARM64)
+   } else if (neon_available_) {
+     // NEON detected.
+     SetDotProduct(DotProductNEON, neon_dotprod_available_
+@@ -488,7 +488,7 @@
+   } else if (dotproduct == "accelerate") {
+     SetDotProduct(DotProductAccelerate, IntSimdMatrix::intSimdMatrix);
+ #endif
+-#if defined(HAVE_NEON) || defined(__aarch64__)
++#if defined(HAVE_NEON) || defined(__aarch64__) || defined(_M_ARM64)
+   } else if (dotproduct == "neon" && neon_available_) {
+     // NEON selected by config variable.
+     SetDotProduct(DotProductNEON, neon_dotprod_available_
+diff --git a/src/tesseract.cpp b/src/tesseract.cpp
+--- a/src/tesseract.cpp
++++ b/src/tesseract.cpp
+@@ -108,7 +108,7 @@
+   printf("  %s\n", versionStrP);
+   lept_free(versionStrP);
+ 
+-#if defined(HAVE_NEON) || defined(__aarch64__)
++#if defined(HAVE_NEON) || defined(__aarch64__) || defined(_M_ARM64)
+   if (tesseract::SIMDDetect::IsNEONAvailable())
+     printf(" Found NEON\n");
+ #elif defined(HAVE_RVV)

@@ -9,6 +9,7 @@ vcpkg_from_github(
         fix_static_link_icu.patch
         fix-link-include-path.patch
         target-curl.diff
+        fix-windows-arm64-neon.patch
 )
 
 vcpkg_check_features(OUT_FEATURE_OPTIONS FEATURE_OPTIONS
@@ -20,6 +21,7 @@ vcpkg_cmake_configure(
     SOURCE_PATH "${SOURCE_PATH}"
     OPTIONS
         ${FEATURE_OPTIONS}
+        -DFAST_FLOAT=ON
         -DUSE_SYSTEM_ICU=True
         -DCMAKE_REQUIRE_FIND_PACKAGE_LibArchive=ON
         -DCMAKE_REQUIRE_FIND_PACKAGE_CURL=ON

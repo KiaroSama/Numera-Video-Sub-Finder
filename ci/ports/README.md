@@ -29,8 +29,9 @@ The recorded archive hashes bind the bytes actually reviewed.
 
 ## Patch and ABI review
 
-All three existing Tesseract recipe patches apply to the downloaded `5.5.5`
-source. Its public `include/tesseract/capi.h` is byte-identical to the downloaded
+The three baseline Tesseract recipe patches and the Windows ARM64 NEON
+compatibility patch apply in order to the downloaded `5.5.5` source.
+Its public `include/tesseract/capi.h` is byte-identical to the downloaded
 `5.5.4` header: SHA-256
 `2137802f4932f5a570e14d2b0c8b617d33ea186465fcca300b9286f29518f364`.
 The old archive independently reproduces the former recipe's SHA-512.
@@ -49,6 +50,58 @@ or execution. Hosted Windows/Linux x64/ARM64 builds, loaded-version/ABI checks,
 decoder/scaler fixtures, multilingual OCR and GUI acceptance must pass on the
 candidate source. Native inventories bind both versions, source commits and
 every recipe/patch input hash; the changed inputs invalidate the cache key.
+
+### Tesseract native Windows ARM64 compatibility
+
+[Candidate run 142](https://github.com/KiaroSama/Numera-Video-Sub-Finder/actions/runs/46255135520)
+demonstrated an eight-symbol NEON link failure with native MSVC ARM64.
+The [pinned vcpkg Windows toolchain](https://github.com/microsoft/vcpkg/blob/e456309491fd875487bf02b8a0dca76c1b1b00cc/scripts/toolchains/windows.cmake)
+sets `CMAKE_SYSTEM_PROCESSOR` to uppercase `ARM64`, which the released
+[Tesseract CMake condition](https://github.com/tesseract-ocr/tesseract/blob/4292f6890aa86ef64eba32090358f40f69dd6d28/CMakeLists.txt)
+omits. Consequently all three NEON translation units were absent from the link,
+while the dispatcher referenced their definitions. No application test ran on
+that failed Windows ARM64 target.
+
+`fix-windows-arm64-neon.patch` recognizes that processor spelling and aligns
+`_M_ARM64` declarations, definitions and dispatch. Its platform-guard changes
+are adapted from [upstream PR 4635](https://github.com/tesseract-ocr/tesseract/pull/4635)
+at `9954fa01bed93c6edb059764340ca0da18941cd5`, which remains unmerged; the upstream
+PR is provenance, not a claim that this build was already validated. The local
+completion also handles the newly added vector functions, native MSVC's
+`arm64_neon.h`, portable bias-lane initialization and direct comparison masks.
+Native MSVC uses equivalent subtraction/multiplication/addition intrinsics
+for interpolation. GCC/Clang retain the original expression and contraction
+behavior; optional SDOT feature detection and fallback remain intact. NEON is
+not disabled and the security release is not downgraded. The recipe explicitly
+retains the former default `FAST_FLOAT=ON`, matching the witness's float ABI.
+
+`neon-check.cpp` is a hosted regression against the installed DLL's exported
+dispatch globals and matrix objects, not a separately compiled copy of its
+kernels. It requires distinct scalar and NEON activation/quantization dispatch,
+then checks twelve finite input/vector-tail cases with output guards and
+in-place calls. Forty-two matrix shapes compare the actual NEON kernel with
+independent scalar sums, including signed biases, padded inputs and output
+tails. SDOT adds the same forty-two cases only when runtime detection permits
+it; `sdot_exercised` records that distinction. NaN is excluded because the
+scalar contract does not define its result. Standalone numerical coverage of
+the unexported float dot/row/cross kernels is not claimed; their linkage and
+actual OCR/model integration remain covered by the existing hosted build and
+inference gates.
+
+`xtask/src/ci_native_simd.rs` compiles and runs this small executable only on
+the native Windows ARM64 hosted target, under existing process ownership with
+120-second build and 30-second execution limits. It validates the numerical
+receipt, adds exact source/target identity, writes `tesseract-simd.json` and
+embeds the identical object as `tesseract_simd` in the native inventory. The
+patch and probe are explicit inventory inputs and cache keys include their
+bytes. A source-contract regression discovers every overlay file independently
+and rejects missing or duplicate fingerprint declarations. Successful native
+compilation on Windows x64 and Linux does not substitute for a successful
+corrected Windows ARM64 run.
+
+See Microsoft's [ARM64 intrinsics](https://learn.microsoft.com/cpp/intrinsics/arm64-intrinsics)
+and [floating-point behavior](https://learn.microsoft.com/en-us/cpp/build/reference/fp-specify-floating-point-behavior?view=msvc-170)
+for the native header and default uncontracted `/fp:precise` behavior.
 
 ## Security rationale and exposure boundaries
 

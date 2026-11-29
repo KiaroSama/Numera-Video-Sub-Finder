@@ -28,8 +28,9 @@ jobs:
           [[ "$GITHUB_REF" == refs/heads/* ]]
           log WARNING 'Unsigned review is not signed release qualification'
           jq -e '.schema == 1 and .scope == "desktop-only" and ([.targets[].id] | sort) == ["linux-arm64","linux-x64","windows-arm64","windows-x64"]' ci/targets.json
-          echo "matrix=$(jq -c '{include: .targets | map({id, runner, target, os, triplet})}' ci/targets.json)" >> "$GITHUB_OUTPUT"
-          log DEBUG 'Selected four native targets without a signing environment'
+          # Start the longest cold native build first without increasing concurrency.
+          echo "matrix=$(jq -c '{include: .targets | sort_by(.id as $id | ["windows-arm64","windows-x64","linux-x64","linux-arm64"] | index($id)) | map({id, runner, target, os, triplet})}' ci/targets.json)" >> "$GITHUB_OUTPUT"
+          log DEBUG 'Selected all four native targets, prioritizing the longest cold build'
           log INFO 'Unsigned target inventory admitted'
   native:
     needs: inventory
@@ -306,6 +307,9 @@ jobs:
           if ($env:NVSF_TARGET_ID -ceq 'linux-x64') {
             $record.scope += @('native 80/90 coverage','worker faults','missing-native maintenance','production GUI lifecycle','local-only relocated package')
           }
+          if ($env:NVSF_TARGET_ID -ceq 'windows-arm64') {
+            $record.scope += 'Tesseract native MSVC ARM64 NEON numerical parity'
+          }
           $record | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath "$destination/review.json" -Encoding utf8NoBOM
           $script:reviewBytes = [long](Get-Item -LiteralPath "$destination/review.json").Length
           $script:reviewFiles = 1
@@ -331,6 +335,9 @@ jobs:
             'multilingual.json' = '.ci-work/multilingual/multilingual-report.json'
             'extraction-lifecycle.json' = '.ci-work/fixtures/extraction-lifecycle/report.json'
             'native-inventory.json' = '.ci-work/native-notices/native-inventory.json'
+          }
+          if ($env:NVSF_TARGET_ID -ceq 'windows-arm64') {
+            $reports['tesseract-simd.json'] = '.ci-work/native-notices/tesseract-simd.json'
           }
           if ($env:NVSF_TARGET_ID -ceq 'linux-x64') {
             $reports['coverage.json'] = '.ci-work/packages/reports/coverage.json'
@@ -455,6 +462,10 @@ jobs:
               jq -e --arg sha "$GITHUB_SHA" --arg target "$target" --argjson minimum "$minimum" '.schema==1 and .source_sha==$sha and .target==$target and .passed==true and (.tests|type)=="number" and .tests>=$minimum and .failed==0 and .skipped==0' "$directory/$kind.json" >/dev/null
             done
             jq -e --arg sha "$GITHUB_SHA" --arg target "$target" '.schema==1 and .source_sha==$sha and .target==$target and .ffmpeg_version=="9.0.3" and .ffmpeg_source_commit=="76c070aa057b590b75343e848f8b98b03c496572" and .tesseract_version=="5.5.5" and .tesseract_source_commit=="4292f6890aa86ef64eba32090358f40f69dd6d28" and (.runtime_files|length)>0' "$directory/native-inventory.json" >/dev/null
+            if test "$target" = windows-arm64; then
+              jq -e --arg sha "$GITHUB_SHA" --arg target "$target" '.schema==1 and .source_sha==$sha and .target==$target and .passed==true and (.tests|type)=="number" and .tests>0 and .failed==0 and .skipped==0 and .library_version=="5.5.5" and .neon_selected==true and .scalar_vector_exact==true and .output_guards==true and .in_place==true and (.vector_cases|type)=="number" and .vector_cases>0 and (.matrix_cases|type)=="number" and .matrix_cases>0 and (.sdot_exercised|type)=="boolean"' "$directory/tesseract-simd.json" >/dev/null
+              jq -e --slurpfile simd "$directory/tesseract-simd.json" '.tesseract_simd==$simd[0]' "$directory/native-inventory.json" >/dev/null
+            fi
             jq -e --arg sha "$GITHUB_SHA" '.source_sha==$sha and .passed==true and .timeline.passed==true and (.timeline.actual_intervals|length)>0' "$directory/extraction-lifecycle.json" >/dev/null
             jq -e '.add==true and .split==true and .razor==true and .invert_preview==true and .undo_redo==true and .clean_reset==true and .native_picker_or_physical_drag_qualified==false and .snap_after_click.aria_pressed=="false" and .snap_after_click.disabled==false and all([.stage_layout.original,.stage_layout.wide,.stage_layout.narrow,.stage_layout.padded,.stage_layout.restored][]; .passed==true and .preview_contained==true and .stage_before_transport==true and .no_outer_overflow==true) and .screenshot.geometry.passed==true and .screenshot.snap.aria_pressed=="false" and .screenshot.snap.disabled==false' "$directory/gui/ocr-timeline.json" >/dev/null
             jq -e --arg sha "$GITHUB_SHA" --arg target "$target" '.source_sha==$sha and .target==$target and .passed==true and .before.timeline.count==1 and .before.timeline.inverted==1 and .before.range.start_ms==2000 and .before.range.end_ms==5000 and .after.source.duration_ms==1000 and .after.timeline.count==0 and .after.range.start_ms==0 and .after.range.end_ms==null and .after.position_ms==0 and .after.preview_inverted==false and .after.save_label=="Save" and .after.undo_disabled==true and .after.redo_disabled==true and (.before.settings|type)=="object" and (.before.settings.regions|length)>0 and .before.settings==.after.settings and .native_picker_or_physical_drag_qualified==false' "$directory/gui/source-timeline-reset.json" >/dev/null

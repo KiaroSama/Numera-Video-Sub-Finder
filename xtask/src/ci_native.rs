@@ -1,5 +1,7 @@
 #[path = "ci_native_platform.rs"]
 mod platform;
+#[path = "ci_native_simd.rs"]
+mod simd;
 #[path = "ci_native_sources.rs"]
 mod sources;
 
@@ -46,8 +48,38 @@ const OVERLAYS: &[&str] = &[
     "ci/ports/tesseract/fix_static_link_icu.patch",
     "ci/ports/tesseract/fix-link-include-path.patch",
     "ci/ports/tesseract/target-curl.diff",
+    "ci/ports/tesseract/fix-windows-arm64-neon.patch",
+    "ci/ports/tesseract/neon-check.cpp",
     "ci/ports/tesseract/LICENSE.vcpkg.txt",
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_native_overlay_source_is_bound_to_the_inventory() {
+        let root = crate::ci_guard::root();
+        let mut actual = BTreeSet::new();
+        for port in ["ffmpeg", "tesseract"] {
+            for file in entries(&root.join("ci/ports").join(port)).unwrap() {
+                assert!(file.is_file(), "Unreviewed nested overlay input: {file:?}");
+                actual.insert(format!("ci/ports/{port}/{}", basename(&file).unwrap()));
+            }
+        }
+        let declared: BTreeSet<_> = OVERLAYS
+            .iter()
+            .filter(|path| path.starts_with("ci/ports/"))
+            .map(|path| (*path).to_owned())
+            .collect();
+        assert_eq!(actual, declared, "Native source escaped input fingerprints");
+        assert_eq!(
+            OVERLAYS.iter().collect::<BTreeSet<_>>().len(),
+            OVERLAYS.len(),
+            "Duplicate native fingerprint input"
+        );
+    }
+}
 
 #[cfg(windows)]
 pub(super) fn build_uninstaller(
@@ -179,7 +211,11 @@ impl Native {
         self.stage_ports()?;
         sources::onnx(self)?;
         platform::prepare_runtime(self)?;
+        let tesseract_simd = simd::verify(self)?;
         let mut record = sources::llama(self)?;
+        if let Some(evidence) = tesseract_simd {
+            record.insert("tesseract_simd".to_owned(), evidence);
+        }
         let fields = json!({"schema":1, "target":self.target.id, "source_sha":self.source,
             "rust_target":self.target.triple, "cargo_lock_sha256":lock_sha, "vcpkg_commit":BASELINE,
             "ffmpeg_version":lock["ffmpeg"], "ffmpeg_source_commit":"76c070aa057b590b75343e848f8b98b03c496572",
