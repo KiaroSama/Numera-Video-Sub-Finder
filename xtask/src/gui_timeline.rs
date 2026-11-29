@@ -46,7 +46,78 @@ fn drag(driver: &Driver, selector: &str, fraction: f64, cancel: bool) -> Result<
 }
 
 fn snap_state(driver: &Driver) -> Result<Value> {
-    driver.script("const button=document.querySelector('#timeline-snap'),style=getComputedStyle(button);return {aria_pressed:button.getAttribute('aria-pressed'),disabled:button.disabled,background:style.backgroundColor,color:style.color};")
+    driver.script(SNAP_RENDER_OBSERVATION)
+}
+
+const SNAP_RENDER_OBSERVATION: &str = r#"
+    const button = document.querySelector('#timeline-snap'), editor = document.querySelector('#ocr-timeline-editor');
+    const preview = document.querySelector('.preview-shell');
+    const observation = {
+        sampled_at: new Date().toISOString(), sampled_at_ms: performance.now(),
+        missing: !button || !editor || !preview, settled: false
+    };
+    if (observation.missing) return observation;
+    const probe = document.createElement('span');
+    probe.setAttribute('aria-hidden', 'true');
+    probe.style.cssText = 'position:fixed!important;visibility:hidden!important;pointer-events:none!important;width:0!important;height:0!important;overflow:hidden!important;transition:none!important;animation:none!important;color:var(--text)!important;background-color:var(--surface-alt)!important;';
+    try {
+        button.parentElement.appendChild(probe);
+        const style = getComputedStyle(button), expected = getComputedStyle(probe);
+        const animations = typeof button.getAnimations === 'function' ? button.getAnimations() : [];
+        Object.assign(observation, {
+            aria_pressed: button.getAttribute('aria-pressed'), disabled: button.disabled,
+            background: style.backgroundColor, color: style.color, opacity: style.opacity,
+            expected_background: expected.backgroundColor, expected_color: expected.color,
+            preview_busy: preview.getAttribute('aria-busy'), timeline_dragging: editor.classList.contains('dragging'),
+            transition_property: style.transitionProperty, transition_duration: style.transitionDuration,
+            transition_delay: style.transitionDelay, animations_supported: typeof button.getAnimations === 'function',
+            animation_count: animations.length, animations: animations.slice(0, 8).map(animation => ({
+                transition_property: String(animation.transitionProperty ?? '').slice(0, 80),
+                play_state: animation.playState, pending: animation.pending,
+                current_time_ms: typeof animation.currentTime === 'number' ? animation.currentTime : null
+            }))
+        });
+        observation.settled = observation.aria_pressed === 'false' && observation.disabled === false &&
+            observation.preview_busy === 'false' && observation.timeline_dragging === false &&
+            observation.background === observation.expected_background &&
+            observation.color === observation.expected_color && observation.opacity === '1';
+    } finally {
+        probe.remove();
+    }
+    return observation;
+"#;
+
+fn settle_snap(driver: &Driver, output: &Path) -> Result<Value> {
+    let started = std::time::Instant::now();
+    let immediate = snap_state(driver)?;
+    // Enabled/pressed attributes precede the button's natural color and opacity transitions.
+    let settled = driver.wait(
+        &format!(
+            "const observation=(()=>{{{SNAP_RENDER_OBSERVATION}}})();return observation.settled===true;"
+        ),
+        3,
+    );
+    let final_state = snap_state(driver);
+    let observation = json!({
+        "schema":1,"source_sha":std::env::var("GITHUB_SHA")?,"target":std::env::var("NVSF_TARGET_ID")?,
+        "immediate":immediate,"final":match &final_state {
+            Ok(value)=>value.clone(),Err(error)=>json!({"error":error.to_string()})
+        },
+        "settle_wait_succeeded":settled.is_ok(),"settle_limit_seconds":3,
+        "elapsed_ms":started.elapsed().as_millis(),
+        "passed":settled.is_ok()&&final_state.as_ref().is_ok_and(|value|value["settled"]==true)
+    });
+    // Keep both samples and bounded animation diagnostics even when the wait or final read fails.
+    std::fs::write(
+        output.join("ocr-timeline-observation.json"),
+        serde_json::to_vec_pretty(&observation)?,
+    )?;
+    settled?;
+    final_state?;
+    if observation["passed"] != true {
+        return Err(format!("Timeline Snap render changed after settling: {observation}").into());
+    }
+    Ok(observation)
 }
 
 fn stage_geometry(driver: &Driver) -> Result<Value> {
@@ -196,8 +267,8 @@ fn verify_stage_layout(driver: &Driver) -> Result<(Value, Value)> {
 fn screenshot(driver: &Driver, output: &Path) -> Result<Value> {
     driver.script("document.querySelector('#ocr-timeline-editor').scrollIntoView({block:'center'});return true;")?;
     driver.wait(IDLE, 10)?;
-    driver.wait("const snap=document.querySelector('#timeline-snap');return snap?.disabled===false&&snap.getAttribute('aria-pressed')==='false';",5)?;
-    let snapshot = json!({"geometry":stage_geometry(driver)?,"snap":snap_state(driver)?});
+    let snap_settle = settle_snap(driver, output)?;
+    let snapshot = json!({"geometry":stage_geometry(driver)?,"snap":snap_settle["final"],"snap_settle":snap_settle});
     let screenshot = driver.request(reqwest::Method::GET, "/screenshot", json!({}))?;
     std::fs::write(
         output.join("ocr-timeline.png"),
@@ -477,6 +548,7 @@ pub fn verify(driver: &Driver, output: &Path) -> Result<()> {
     std::fs::write(
         output.join("ocr-timeline.json"),
         serde_json::to_vec_pretty(&json!({
+            "schema":1,"source_sha":std::env::var("GITHUB_SHA")?,"target":std::env::var("NVSF_TARGET_ID")?,
             "delivery":"programmatic DOM activation and mouse/keyboard events on real Leptos controls",
             "ruler":ruler,"split_at_ms":split_at,"trim":{"gesture":trimmed_drag,"before":before_trim,"after":trimmed},
             "move":{"gesture":moved_drag,"after":moved},"cancel":cancelled_drag,"selection_key":selection_key,
