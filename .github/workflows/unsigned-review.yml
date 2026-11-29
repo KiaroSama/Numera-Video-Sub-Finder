@@ -377,34 +377,38 @@ jobs:
             New-Item -ItemType Directory -Force -Path $destination | Out-Null
             $remaining = [long]16MB
             $count = 0
-            foreach ($directory in '.ci-work/logs','.ci-work/captures','.ci-work/visual-data/logs','.ci-work/multilingual','.ci-work/production-evidence','.ci-work/worker-faults','.ci-work/maintenance') {
-              if (-not (Test-Path -LiteralPath $directory -PathType Container)) { continue }
-              foreach ($file in Get-ChildItem -LiteralPath $directory -File -Recurse | Where-Object { $_.Extension -in '.log','.txt','.json' } | Sort-Object FullName) {
-                if ($count -ge 64 -or $remaining -le 0) { break }
-                if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
-                $take = [long][Math]::Min([long]1MB, [Math]::Min($file.Length, $remaining))
-                if ($take -le 0) { continue }
-                # Preserve provenance below .ci-work without nesting a hidden root in the artifact.
-                $relative = [IO.Path]::GetRelativePath($diagnosticRoot, $file.FullName)
-                if ([IO.Path]::IsPathRooted($relative) -or $relative -match '(^|[\\/])\.') {
-                  Write-ReviewLog WARNING 'Skipped hidden or out-of-root diagnostic path'
-                  continue
-                }
-                $output = Join-Path $destination $relative
-                [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($output)) | Out-Null
-                $source = [IO.File]::OpenRead($file.FullName)
-                try {
-                  [void]$source.Seek(-$take, [IO.SeekOrigin]::End)
-                  $bytes = [byte[]]::new([int]$take)
-                  $source.ReadExactly($bytes, 0, $bytes.Length)
-                  [IO.File]::WriteAllBytes($output, $bytes)
-                } finally { $source.Dispose() }
-                $remaining -= $take
-                $count++
-                if ($take -lt $file.Length) { Write-ReviewLog WARNING 'Retained a bounded diagnostic tail' }
+            # Select recent failure evidence across all roots before applying the shared cap.
+            $candidates = @(
+              foreach ($directory in '.ci-work/logs','.ci-work/captures','.ci-work/visual-data/logs','.ci-work/multilingual','.ci-work/production-evidence','.ci-work/worker-faults','.ci-work/maintenance') {
+                if (-not (Test-Path -LiteralPath $directory -PathType Container)) { continue }
+                Get-ChildItem -LiteralPath $directory -File -Recurse | Where-Object { $_.Extension -in '.log','.txt','.json' }
               }
+            ) | Sort-Object -Property @{Expression = 'LastWriteTimeUtc'; Descending = $true}, @{Expression = 'FullName'; Descending = $false}
+            foreach ($file in $candidates) {
+              if ($count -ge 64 -or $remaining -le 0) { break }
+              if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+              $take = [long][Math]::Min([long]1MB, [Math]::Min($file.Length, $remaining))
+              if ($take -le 0) { continue }
+              # Preserve provenance below .ci-work without nesting a hidden root in the artifact.
+              $relative = [IO.Path]::GetRelativePath($diagnosticRoot, $file.FullName)
+              if ([IO.Path]::IsPathRooted($relative) -or $relative -match '(^|[\\/])\.') {
+                Write-ReviewLog WARNING 'Skipped hidden or out-of-root diagnostic path'
+                continue
+              }
+              $output = Join-Path $destination $relative
+              [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($output)) | Out-Null
+              $source = [IO.File]::OpenRead($file.FullName)
+              try {
+                [void]$source.Seek(-$take, [IO.SeekOrigin]::End)
+                $bytes = [byte[]]::new([int]$take)
+                $source.ReadExactly($bytes, 0, $bytes.Length)
+                [IO.File]::WriteAllBytes($output, $bytes)
+              } finally { $source.Dispose() }
+              $remaining -= $take
+              $count++
+              if ($take -lt $file.Length) { Write-ReviewLog WARNING 'Retained a bounded diagnostic tail' }
             }
-            Write-ReviewLog DEBUG 'Only text/JSON log tails are included; no models or runtime binaries'
+            Write-ReviewLog DEBUG 'Newest approved text/JSON tails are retained first; no models or runtime binaries'
             Write-ReviewLog INFO "Staged $count diagnostic files within the 16 MiB limit"
           } catch {
             Write-ReviewLog ERROR 'Bounded diagnostic staging failed'
@@ -452,7 +456,11 @@ jobs:
             done
             jq -e --arg sha "$GITHUB_SHA" --arg target "$target" '.schema==1 and .source_sha==$sha and .target==$target and .ffmpeg_version=="9.0.3" and .ffmpeg_source_commit=="76c070aa057b590b75343e848f8b98b03c496572" and .tesseract_version=="5.5.5" and .tesseract_source_commit=="4292f6890aa86ef64eba32090358f40f69dd6d28" and (.runtime_files|length)>0' "$directory/native-inventory.json" >/dev/null
             jq -e --arg sha "$GITHUB_SHA" '.source_sha==$sha and .passed==true and .timeline.passed==true and (.timeline.actual_intervals|length)>0' "$directory/extraction-lifecycle.json" >/dev/null
-            jq -e '.add==true and .split==true and .razor==true and .invert_preview==true and .undo_redo==true and .clean_reset==true and .native_picker_or_physical_drag_qualified==false' "$directory/gui/ocr-timeline.json" >/dev/null
+            jq -e '.add==true and .split==true and .razor==true and .invert_preview==true and .undo_redo==true and .clean_reset==true and .native_picker_or_physical_drag_qualified==false and .snap_after_click.aria_pressed=="false" and .snap_after_click.disabled==false and all([.stage_layout.original,.stage_layout.wide,.stage_layout.narrow,.stage_layout.padded,.stage_layout.restored][]; .passed==true and .preview_contained==true and .stage_before_transport==true and .no_outer_overflow==true) and .screenshot.geometry.passed==true and .screenshot.snap.aria_pressed=="false" and .screenshot.snap.disabled==false' "$directory/gui/ocr-timeline.json" >/dev/null
+            jq -e --arg sha "$GITHUB_SHA" --arg target "$target" '.source_sha==$sha and .target==$target and .passed==true and .before.timeline.count==1 and .before.timeline.inverted==1 and .before.range.start_ms==2000 and .before.range.end_ms==5000 and .after.source.duration_ms==1000 and .after.timeline.count==0 and .after.range.start_ms==0 and .after.range.end_ms==null and .after.position_ms==0 and .after.preview_inverted==false and .after.save_label=="Save" and .after.undo_disabled==true and .after.redo_disabled==true and (.before.settings|type)=="object" and (.before.settings.regions|length)>0 and .before.settings==.after.settings and .native_picker_or_physical_drag_qualified==false' "$directory/gui/source-timeline-reset.json" >/dev/null
+            for theme in dark light; do
+              jq -e --arg theme "$theme" '.requestedTheme==$theme and .theme==$theme and .savedTheme==$theme and .settled==true and .settle_wait_succeeded==true and .background==.expectedBackground and .text==.expectedText' "$directory/gui/visual-$theme-observation.json" >/dev/null
+            done
             if test "$target" = linux-x64; then
               jq -e --arg sha "$GITHUB_SHA" '.schema==1 and .source_sha==$sha and .passed==true and .lines>0 and .measured.critical_lines>0 and (.files["crates/app/src/extraction_timeline.rs"]|length)>0 and .coverage>=0.80 and .critical_coverage>=0.90 and .full_product_qualified==false and .scope=="native-owned-source-with-reviewed-external-boundaries" and (.exclusions|length)==16' "$directory/coverage.json" >/dev/null
               jq -e '.schema==1 and .approval=="D012" and (.exclusions|length)==16' "$directory/coverage-scope.json" >/dev/null

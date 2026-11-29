@@ -23,6 +23,9 @@ pub fn FixtureControls(ui: Ui) -> impl IntoView {
         <button data-testid="e2e-load-contrast" on:click={move |_|ui.request::<Grant>("e2e_fixture",json!({"fixture":"source-a.mp4","output":"ui-source-a.srt"}),move |grant|{
             ui.output.set(Some(grant.output));ui.admit_video(grant.source, false);
         })} disabled=move ||ui.busy.get()>"Admit contrast fixture"</button>
+        <button hidden data-testid="e2e-load-raw-contrast" on:click={move |_|ui.request::<Grant>("e2e_fixture",json!({"fixture":"source-a.mp4","output":"ui-source-a.srt"}),move |grant|{
+            ui.output.set(Some(grant.output));ui.admit_source(grant.source, false);
+        })} disabled=move ||ui.busy.get()>"Admit raw contrast fixture"</button>
         <button data-testid="e2e-load-queue-fixture" on:click={move |_|ui.request::<Grant>("e2e_fixture",json!({"fixture":"en.mp4","output":"ui-queue-b.srt"}),move |grant|{
             ui.output.set(Some(grant.output));ui.admit_video(grant.source, false);
         })} disabled=move ||ui.busy.get()>"Admit queue source B"</button>

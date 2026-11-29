@@ -133,6 +133,8 @@ main:focus-visible { outline-offset: -2px; }
 .panel-heading h2 { margin: 0; }
 .extract-grid { position: relative; display: flex; }
 .source-panel { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 8px; overflow: auto; }
+/* Keep the 160px preview and both 8px resize handles inside the scrolling stage. */
+.source-panel .stage-frame { min-height: calc(176px + var(--stage-top-pad, 0px)); }
 .inspector-splitter { flex: 0 0 6px; cursor: col-resize; position: relative; }
 .inspector-splitter::after { content: ""; position: absolute; inset: 0 2px; background: var(--border); }
 .inspector-splitter:hover::after, .inspector-splitter:focus-visible::after { background: var(--focus); }
@@ -399,7 +401,7 @@ dd { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
   .extract-route, .extract-grid { height: auto; }
   .extract-grid { flex-direction: column; gap: 8px; }
   .source-panel { min-width: 0; }
-  .source-panel .stage-frame { flex: none; height: clamp(160px, 46vh, 490px); padding-top: 0; }
+  .source-panel .stage-frame { flex: none; height: clamp(160px, 46vh, 490px); min-height: 160px; padding-top: 0; }
   .source-panel .stage-resizer-top, .source-panel .stage-resizer-bottom { display: none; }
   .settings-panel { width: 100%; max-width: none; }
   .inspector-splitter, .stage-resizer-left { display: none; }
@@ -505,7 +507,7 @@ button, .nav-item, input, select, textarea, .panel, .roi {
 .focus-mode .extract-workspace { display: flex; overflow: hidden; padding: 0; }
 .focus-mode .extract-grid, .focus-mode .extract-route { height: 100%; }
 .focus-mode .source-panel { height: 100%; gap: 0; padding: 0; border: 0; }
-.focus-mode .source-panel .stage-frame { flex: 1; padding: 0; }
+.focus-mode .source-panel .stage-frame { flex: 1; min-height: 160px; padding: 0; }
 .focus-mode .source-panel .preview-shell { flex: 1; height: auto; border: 0; }
 .focus-hud {
   position: absolute; z-index: 4; inset: auto auto 12px 50%; transform: translateX(-50%);

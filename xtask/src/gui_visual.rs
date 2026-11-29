@@ -29,9 +29,43 @@ pub fn icons(output: &Path) -> Result<()> {
 }
 
 pub fn theme(driver: &Driver, output: &Path, name: &str) -> Result<()> {
-    let observation = driver.script(
-        "const root=getComputedStyle(document.documentElement);const panel=getComputedStyle(document.querySelector('.panel'));const frame=getComputedStyle(document.querySelector('.source-frame'));const logo=document.querySelector('.brand img');return {theme:document.documentElement.dataset.theme,background:panel.backgroundColor,text:panel.color,muted:root.getPropertyValue('--muted').trim(),control:root.getPropertyValue('--strong-border').trim(),input:root.getPropertyValue('--input').trim(),accent:root.getPropertyValue('--accent').trim(),accentHover:root.getPropertyValue('--accent-hover').trim(),accentPressed:root.getPropertyValue('--accent-pressed').trim(),onAccent:root.getPropertyValue('--on-accent').trim(),frameFilter:frame.filter,frameOpacity:frame.opacity,sourcePixels:(()=>{const im=document.querySelector('.source-frame');const c=document.createElement('canvas');c.width=im.naturalWidth;c.height=im.naturalHeight;const x=c.getContext('2d');x.drawImage(im,0,0);let h=2166136261;for(const v of x.getImageData(0,0,c.width,c.height).data)h=Math.imul(h^v,16777619);return [c.width,c.height,h>>>0];})(),logoLoaded:logo.complete&&logo.naturalWidth>0,logoSource:logo.getAttribute('src'),logoAlpha:(()=>{const c=document.createElement('canvas');c.width=c.height=32;const x=c.getContext('2d');x.drawImage(logo,0,0,32,32);return [x.getImageData(0,0,1,1).data[3],x.getImageData(31,31,1,1).data[3],x.getImageData(16,16,1,1).data[3]];})()};",
+    let palette_script = format!(
+        "const requestedTheme={};\n{THEME_PALETTE_OBSERVATION}",
+        serde_json::to_string(name)?
+    );
+    // Root custom properties change before the panel's 140ms CSS transitions settle.
+    // Observe final rendered colors inside a bounded wait instead of sampling a mixed palette.
+    let settled = driver.wait(
+        &format!(
+            "const observation=(()=>{{{palette_script}}})();return observation.settled===true;"
+        ),
+        3,
+    );
+    let observation_path = output.join(format!("visual-{name}-observation.json"));
+    let mut observation = driver.script(&palette_script)?;
+    observation["settle_wait_succeeded"] = json!(settled.is_ok());
+    observation["settle_limit_seconds"] = json!(3);
+    std::fs::write(&observation_path, serde_json::to_vec_pretty(&observation)?)?;
+    settled?;
+    if observation["settled"] != true {
+        return Err(
+            format!("Rendered {name} palette changed after settling: {observation}").into(),
+        );
+    }
+    let pixels = driver.script(
+        "const frame=getComputedStyle(document.querySelector('.source-frame'));const logo=document.querySelector('.brand img');return {frameFilter:frame.filter,frameOpacity:frame.opacity,sourcePixels:(()=>{const im=document.querySelector('.source-frame');const c=document.createElement('canvas');c.width=im.naturalWidth;c.height=im.naturalHeight;const x=c.getContext('2d');x.drawImage(im,0,0);let h=2166136261;for(const v of x.getImageData(0,0,c.width,c.height).data)h=Math.imul(h^v,16777619);return [c.width,c.height,h>>>0];})(),logoLoaded:logo.complete&&logo.naturalWidth>0,logoSource:logo.getAttribute('src'),logoAlpha:(()=>{const c=document.createElement('canvas');c.width=c.height=32;const x=c.getContext('2d');x.drawImage(logo,0,0,32,32);return [x.getImageData(0,0,1,1).data[3],x.getImageData(31,31,1,1).data[3],x.getImageData(16,16,1,1).data[3]];})()};",
     )?;
+    observation
+        .as_object_mut()
+        .ok_or("Missing rendered theme observation")?
+        .extend(
+            pixels
+                .as_object()
+                .ok_or("Missing rendered source and logo observation")?
+                .clone(),
+        );
+    // Retain the actual palette and image evidence even when a contrast assertion fails.
+    std::fs::write(&observation_path, serde_json::to_vec_pretty(&observation)?)?;
     let baseline_path = output.join("source-pixels.json");
     if name == "dark" {
         std::fs::write(
@@ -84,6 +118,40 @@ pub fn theme(driver: &Driver, output: &Path, name: &str) -> Result<()> {
     )?;
     Ok(())
 }
+
+const THEME_PALETTE_OBSERVATION: &str = r#"
+    const html = document.documentElement, panelElement = document.querySelector('.panel');
+    const observation = {
+        requestedTheme, theme: html.dataset.theme, savedTheme: localStorage.getItem('nvsf-theme'),
+        glimmTransition: html.hasAttribute('data-glimm-transition'),
+        glimmLayerOpacity: [...document.querySelectorAll('[data-glimm-layer]')].map(e => getComputedStyle(e).opacity),
+        panelMissing: !panelElement, settled: false
+    };
+    if (!panelElement) return observation;
+    const probe = document.createElement('span');
+    probe.setAttribute('aria-hidden', 'true');
+    probe.style.cssText = 'position:fixed!important;visibility:hidden!important;pointer-events:none!important;width:0!important;height:0!important;overflow:hidden!important;transition:none!important;animation:none!important;color:var(--text)!important;background-color:var(--surface)!important;';
+    try {
+        html.appendChild(probe);
+        const expected = getComputedStyle(probe), root = getComputedStyle(html), panel = getComputedStyle(panelElement);
+        Object.assign(observation, {
+            panelTag: panelElement.localName, panelClass: panelElement.className,
+            background: panel.backgroundColor, text: panel.color,
+            expectedBackground: expected.backgroundColor, expectedText: expected.color,
+            transitionProperty: panel.transitionProperty, transitionDuration: panel.transitionDuration,
+            muted: root.getPropertyValue('--muted').trim(), control: root.getPropertyValue('--strong-border').trim(),
+            input: root.getPropertyValue('--input').trim(), accent: root.getPropertyValue('--accent').trim(),
+            accentHover: root.getPropertyValue('--accent-hover').trim(),
+            accentPressed: root.getPropertyValue('--accent-pressed').trim(), onAccent: root.getPropertyValue('--on-accent').trim()
+        });
+        observation.settled = observation.theme === requestedTheme && observation.savedTheme === requestedTheme &&
+            !observation.glimmTransition && observation.glimmLayerOpacity.every(opacity => opacity === '0') &&
+            observation.background === observation.expectedBackground && observation.text === observation.expectedText;
+    } finally {
+        probe.remove();
+    }
+    return observation;
+"#;
 
 pub fn cue_selection(driver: &Driver, output: &Path) -> Result<()> {
     let mut states = Vec::new();

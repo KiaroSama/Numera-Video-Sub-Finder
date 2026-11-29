@@ -3,7 +3,7 @@ use crate::{
     state::Ui,
 };
 use leptos::prelude::*;
-use nvsf_core::{ExtractConfig, MediaInfo, Project};
+use nvsf_core::{ExtractConfig, MediaInfo, Project, Rect, TimelineSegment};
 
 fn source(token: &str, fingerprint: &str) -> Source {
     Source {
@@ -36,6 +36,169 @@ fn project(fingerprint: &str) -> Project {
         active_appearances: Vec::new(),
         completed: true,
         warnings: Vec::new(),
+    }
+}
+
+fn timed_config() -> ExtractConfig {
+    ExtractConfig {
+        input: "source.mp4".into(),
+        output: "subtitles.srt".into(),
+        data_root: Some("data".into()),
+        language: "fa".into(),
+        device: "cuda".into(),
+        quality: "accurate".into(),
+        regions: vec![Rect::new(0.1, 0.7, 0.8, 0.2).unwrap()],
+        exclusions: vec![Rect::new(0.1, 0.7, 0.1, 0.1).unwrap()],
+        start_ms: 50_000,
+        end_ms: Some(60_000),
+        timeline: vec![
+            TimelineSegment {
+                start_ms: 50_000,
+                end_ms: 55_000,
+                enabled: true,
+                invert: true,
+            },
+            TimelineSegment {
+                start_ms: 56_000,
+                end_ms: 60_000,
+                enabled: false,
+                invert: false,
+            },
+        ],
+        threads: 4,
+        overwrite: true,
+        normalize_persian: true,
+        min_confidence: 0.8,
+        gpu_required: true,
+        accelerator_required: true,
+    }
+}
+
+fn timed_source(token: &str, fingerprint: &str, duration_ms: u64) -> Source {
+    let mut source = source(token, fingerprint);
+    source.media.duration_ms = Some(duration_ms);
+    source
+}
+
+#[test]
+fn shorter_and_longer_raw_replacements_clear_timing_but_keep_reusable_ocr_settings() {
+    for duration in [10_000, 120_000] {
+        Owner::new().with(|| {
+            let ui = Ui::new("dark".into());
+            ui.admit_source(timed_source("grant-a", "video-a", 60_000), false);
+            let original = timed_config();
+            ui.config.set(original.clone());
+            ui.time.set(52_000);
+            let mut expected = original;
+            expected.start_ms = 0;
+            expected.end_ms = None;
+            expected.timeline.clear();
+
+            ui.admit_source(timed_source("grant-b", "video-b", duration), false);
+
+            assert_eq!(ui.config.get_untracked(), expected);
+            let source = ui.source.get_untracked().unwrap();
+            assert_eq!(source.fingerprint, "video-b");
+            assert_eq!(source.media.duration_ms, Some(duration));
+            assert_eq!(ui.time.get_untracked(), 0);
+        });
+    }
+}
+
+#[test]
+fn a_same_fingerprint_raw_regrant_keeps_timeline_and_global_range() {
+    for from_saved_project in [false, true] {
+        Owner::new().with(|| {
+            let ui = Ui::new("dark".into());
+            ui.admit_source(timed_source("old-grant", "video-a", 60_000), false);
+            let config = timed_config();
+            ui.config.set(config.clone());
+
+            ui.admit_source(
+                timed_source("new-grant", "video-a", 60_000),
+                from_saved_project,
+            );
+
+            assert_eq!(ui.config.get_untracked(), config);
+            assert_eq!(ui.source.get_untracked().unwrap().token, "new-grant");
+        });
+    }
+}
+
+#[test]
+fn an_unbound_loaded_project_regrant_keeps_its_authored_timing() {
+    Owner::new().with(|| {
+        let ui = Ui::new("dark".into());
+        let mut loaded = project("video-a");
+        loaded.config = timed_config();
+        loaded.media.duration_ms = Some(60_000);
+        let config = loaded.config.clone();
+        ui.load(loaded);
+        assert!(ui.source.get_untracked().is_none());
+
+        ui.admit_source(timed_source("new-grant", "video-a", 60_000), true);
+
+        assert_eq!(ui.config.get_untracked(), config);
+        assert_eq!(ui.project.get_untracked().unwrap().config, config);
+        assert_eq!(ui.source.get_untracked().unwrap().fingerprint, "video-a");
+    });
+}
+
+#[test]
+fn current_source_identity_wins_over_an_older_project_when_admitting_raw_video() {
+    for incoming in ["video-a", "video-b"] {
+        Owner::new().with(|| {
+            let ui = Ui::new("dark".into());
+            ui.admit_source(timed_source("current-a", "video-a", 60_000), false);
+            ui.project.set(Some(project("video-b")));
+            let mut expected = timed_config();
+            ui.config.set(expected.clone());
+            if incoming != "video-a" {
+                expected.start_ms = 0;
+                expected.end_ms = None;
+                expected.timeline.clear();
+            }
+
+            ui.admit_source(timed_source("new-grant", incoming, 60_000), false);
+
+            assert_eq!(ui.config.get_untracked(), expected);
+            assert_eq!(ui.project.get_untracked().unwrap().source_hash, "video-b");
+            assert_eq!(ui.source.get_untracked().unwrap().fingerprint, incoming);
+        });
+    }
+}
+
+#[test]
+fn loading_another_project_replaces_the_timeline_and_source_binding_preserves_it() {
+    for fingerprint in ["video-a", "video-b"] {
+        Owner::new().with(|| {
+            let ui = Ui::new("dark".into());
+            ui.admit_source(timed_source("current-a", "video-a", 60_000), false);
+            ui.config.set(timed_config());
+            let mut loaded = project(fingerprint);
+            loaded.config = ExtractConfig {
+                start_ms: 500,
+                end_ms: Some(2000),
+                timeline: vec![TimelineSegment {
+                    start_ms: 500,
+                    end_ms: 2000,
+                    enabled: true,
+                    invert: false,
+                }],
+                ..timed_config()
+            };
+            let config = loaded.config.clone();
+
+            ui.load(loaded);
+
+            assert_eq!(ui.config.get_untracked(), config);
+            assert_eq!(
+                ui.source.with_untracked(Option::is_some),
+                fingerprint == "video-a"
+            );
+            ui.replace_source(Some(source("project-grant", fingerprint)));
+            assert_eq!(ui.config.get_untracked(), config);
+        });
     }
 }
 

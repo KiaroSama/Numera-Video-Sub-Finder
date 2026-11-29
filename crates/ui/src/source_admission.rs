@@ -5,6 +5,36 @@ use crate::{
 use leptos::prelude::*;
 
 impl Ui {
+    pub(crate) fn admit_source(self, source: Source, from_saved_project: bool) {
+        let same_source = self.source.with_untracked(|current| match current {
+            Some(current) => current.fingerprint == source.fingerprint,
+            None => self.project.with_untracked(|project| {
+                project
+                    .as_ref()
+                    .is_some_and(|project| project.source_hash == source.fingerprint)
+            }),
+        });
+        if !same_source {
+            // Raw video replacement keeps reusable OCR settings, but source times belong
+            // to the previous video. Project binding uses replace_source directly.
+            self.config.update(|config| {
+                config.timeline.clear();
+                config.start_ms = 0;
+                config.end_ms = None;
+            });
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.studio.setup_saved.set(from_saved_project);
+            self.studio.reset_extract();
+            self.capture_extract_baseline();
+            self.studio.loading_video.set(true);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = from_saved_project;
+        self.admit_video(source, true);
+    }
+
     pub(crate) fn replace_source(self, source: Option<Source>) {
         self.replace_source_with(source, |old| {
             #[cfg(target_arch = "wasm32")]

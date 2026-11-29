@@ -164,8 +164,17 @@ pub fn start_queued_b(driver: &Driver, output: &Path) -> Result<Value> {
         .as_str()
         .ok_or("New B queue record is missing its stable ID")?
         .to_owned();
-    driver.click("[data-testid=e2e-load-contrast]")?;
-    driver.wait("const image=document.querySelector('.source-frame');return image?.complete&&image.naturalWidth===320&&image.naturalHeight===240&&document.querySelector('.preview-shell')?.getAttribute('aria-busy')==='false';", 15)?;
+    let timeline_reset = crate::gui_timeline::verify_raw_source_reset(driver, output)?;
+    let queued_b_after_reset = queue_entries(driver)?
+        .into_iter()
+        .find(|entry| entry["id"] == queue_id)
+        .ok_or("Raw-source admission removed the queued B record")?;
+    if queued_b_after_reset != queued_b {
+        return Err(format!(
+            "Raw-source admission changed queued B: {queued_b} -> {queued_b_after_reset}"
+        )
+        .into());
+    }
     let before = pixels(driver)?;
     if before["samples"].as_array().is_none_or(|samples| {
         samples.iter().any(|sample| {
@@ -224,6 +233,8 @@ pub fn start_queued_b(driver: &Driver, output: &Path) -> Result<Value> {
         "queue_before": queue_before,
         "completed_distractor": completed_distractor,
         "queued_b": queued_b,
+        "timeline_source_reset": timeline_reset,
+        "queued_b_after_source_reset": queued_b_after_reset,
         "queue_id": queue_id,
         "queue_click": clicked
     });

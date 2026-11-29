@@ -385,14 +385,6 @@ impl Ui {
         ));
     }
     #[cfg(target_arch = "wasm32")]
-    fn admit_source(self, source: Source, from_saved_project: bool) {
-        self.studio.setup_saved.set(from_saved_project);
-        self.studio.reset_extract();
-        self.capture_extract_baseline();
-        self.studio.loading_video.set(true);
-        self.admit_video(source, true);
-    }
-    #[cfg(target_arch = "wasm32")]
     pub fn pick_source(self) {
         self.pick_video(self.route.get_untracked() == "Review");
     }

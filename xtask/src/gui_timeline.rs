@@ -45,14 +45,253 @@ fn drag(driver: &Driver, selector: &str, fraction: f64, cancel: bool) -> Result<
     "#, serde_json::to_string(selector)?, serde_json::to_string(selector)?))
 }
 
-fn screenshot(driver: &Driver, output: &Path) -> Result<()> {
+fn snap_state(driver: &Driver) -> Result<Value> {
+    driver.script("const button=document.querySelector('#timeline-snap'),style=getComputedStyle(button);return {aria_pressed:button.getAttribute('aria-pressed'),disabled:button.disabled,background:style.backgroundColor,color:style.color};")
+}
+
+fn stage_geometry(driver: &Driver) -> Result<Value> {
+    let geometry = driver.script(r#"
+        const panel=document.querySelector('.source-panel'),stage=document.querySelector('#extract-video-stage');
+        const preview=stage.querySelector('.preview-shell'),transport=panel.querySelector('.transport');
+        const rect=element=>{const r=element.getBoundingClientRect();return {left:r.left,top:r.top,right:r.right,bottom:r.bottom,width:r.width,height:r.height};};
+        const outer=rect(stage),inner=rect(preview),controls=rect(transport),root=document.documentElement;
+        const padding=parseFloat(getComputedStyle(stage).paddingTop);
+        const handles=Array.from(stage.querySelectorAll('.stage-resizer-top,.stage-resizer-bottom'),rect);
+        const contained=inner.width>0&&inner.height>=159&&inner.left>=outer.left-1&&inner.right<=outer.right+1&&inner.top>=outer.top-1&&inner.bottom<=outer.bottom+1;
+        const beforeTransport=outer.bottom<=controls.top+1&&inner.bottom<=controls.top+1;
+        const minimum=inner.height+padding+handles.reduce((height,handle)=>height+handle.height,0);
+        const noOuterOverflow=root.scrollWidth<=innerWidth+2&&root.scrollHeight<=innerHeight+2;
+        return {stage:outer,preview:inner,transport:controls,handles,padding_top:padding,required_height:minimum,
+            source_panel:{...rect(panel),client_width:panel.clientWidth,scroll_width:panel.scrollWidth,client_height:panel.clientHeight,scroll_height:panel.scrollHeight,scroll_top:panel.scrollTop},
+            inspector_width:document.querySelector('#extract-inspector').getBoundingClientRect().width,
+            viewport:{width:innerWidth,height:innerHeight},document:{width:root.scrollWidth,height:root.scrollHeight},
+            preview_contained:contained,stage_before_transport:beforeTransport,no_outer_overflow:noOuterOverflow,
+            passed:contained&&beforeTransport&&outer.height+1>=minimum&&noOuterOverflow&&panel.scrollWidth<=panel.clientWidth+2};
+    "#)?;
+    if geometry["passed"] != true {
+        return Err(format!(
+            "Extract preview escaped its stage or overlapped transport: {geometry}"
+        )
+        .into());
+    }
+    Ok(geometry)
+}
+
+fn separator_restore_keys(
+    state: &Value,
+    increase: &'static str,
+    decrease: &'static str,
+) -> Result<Vec<&'static str>> {
+    let value = state["value"]
+        .as_i64()
+        .ok_or("Missing separator position")?;
+    let min = state["min"].as_i64().ok_or("Missing separator minimum")?;
+    let max = state["max"].as_i64().ok_or("Missing separator maximum")?;
+    if value < min || value > max {
+        return Err(format!("Separator position is outside its bounds: {state}").into());
+    }
+    // Use the real 16px keyboard step from an endpoint that reaches the observed value.
+    let (reset, step, count) = if (value - min) % 16 == 0 {
+        ("Home", increase, (value - min) / 16)
+    } else if (max - value) % 16 == 0 {
+        ("End", decrease, (max - value) / 16)
+    } else {
+        return Err(format!(
+            "Cannot restore the observed separator with its keyboard controls: {state}"
+        )
+        .into());
+    };
+    let mut keys = vec![reset];
+    keys.extend(std::iter::repeat_n(step, count as usize));
+    Ok(keys)
+}
+
+fn stage_controls(driver: &Driver) -> Result<Value> {
+    driver.script("const read=selector=>{const handle=document.querySelector(selector);return {value:Number(handle.getAttribute('aria-valuenow')),min:Number(handle.getAttribute('aria-valuemin')),max:Number(handle.getAttribute('aria-valuemax'))};};return {inspector:read('#inspector-splitter'),top:read('.stage-resizer-top'),scroll:document.querySelector('.source-panel').scrollTop,focus:document.activeElement.id,viewport:{width:innerWidth,height:innerHeight,client_width:document.documentElement.clientWidth}};")
+}
+
+fn restore_separator(
+    driver: &Driver,
+    selector: &str,
+    position: i64,
+    increase: &'static str,
+    decrease: &'static str,
+) -> Result<()> {
+    // A viewport refresh can change the maximum; restore the observed value against current bounds.
+    let state = driver.script(&format!("const handle=document.querySelector({});return {{value:{position},min:Number(handle.getAttribute('aria-valuemin')),max:Number(handle.getAttribute('aria-valuemax'))}};",serde_json::to_string(selector)?))?;
+    for value in separator_restore_keys(&state, increase, decrease)? {
+        key(driver, selector, value)?;
+    }
+    Ok(())
+}
+
+/// Resize through the real separators, then restore their observed positions and source scroll.
+fn verify_stage_layout(driver: &Driver) -> Result<(Value, Value)> {
+    let initial = stage_controls(driver)?;
+    let inspector_position = initial["inspector"]["value"]
+        .as_i64()
+        .ok_or("Missing initial inspector position")?;
+    let top_position = initial["top"]["value"]
+        .as_i64()
+        .ok_or("Missing initial stage top position")?;
+    let result = (|| -> Result<(Value, Value)> {
+        let original = stage_geometry(driver)?;
+        // Exercise the viewport listener before its supported separator extremes, without an OS resize.
+        driver.script("window.dispatchEvent(new Event('resize'));return true;")?;
+        let refreshed = driver.wait("const handle=document.querySelector('#inspector-splitter');return Number(handle.getAttribute('aria-valuemax'))>Number(handle.getAttribute('aria-valuemin'))&&Math.abs(document.querySelector('#extract-inspector').getBoundingClientRect().width-Number(handle.getAttribute('aria-valuenow')))<1;",5);
+        let refreshed_controls = stage_controls(driver)?;
+        refreshed.map_err(|error| format!("Viewport handler did not expose distinct resize bounds: initial={initial}, refreshed={refreshed_controls}, original={original}; {error}"))?;
+        key(driver, "#inspector-splitter", "Home")?;
+        driver.wait("const handle=document.querySelector('#inspector-splitter');return handle.getAttribute('aria-valuenow')===handle.getAttribute('aria-valuemin')&&Math.abs(document.querySelector('#extract-inspector').getBoundingClientRect().width-Number(handle.getAttribute('aria-valuenow')))<1;",5)?;
+        let wide = stage_geometry(driver)?;
+        key(driver, "#inspector-splitter", "End")?;
+        driver.wait("const handle=document.querySelector('#inspector-splitter');return handle.getAttribute('aria-valuenow')===handle.getAttribute('aria-valuemax')&&Math.abs(document.querySelector('#extract-inspector').getBoundingClientRect().width-Number(handle.getAttribute('aria-valuenow')))<1;",5)?;
+        let narrow = stage_geometry(driver)?;
+        if wide["source_panel"]["width"].as_f64().unwrap_or(0.0)
+            <= narrow["source_panel"]["width"].as_f64().unwrap_or(f64::MAX) + 16.0
+        {
+            return Err(format!(
+                "Inspector resizing did not exercise distinct source widths: controls={initial}, wide={wide}, narrow={narrow}"
+            )
+            .into());
+        }
+        key(driver, ".stage-resizer-top", "End")?;
+        driver.wait("const stage=document.querySelector('#extract-video-stage');return document.querySelector('.stage-resizer-top').getAttribute('aria-valuenow')==='160'&&getComputedStyle(stage).paddingTop==='160px';",5)?;
+        let padded = stage_geometry(driver)?;
+        Ok((
+            json!({"original":original,"wide":wide,"narrow":narrow,"padded":padded}),
+            json!({"delivery":"one programmatic window resize event through the existing viewport handler; physical OS resizing is not qualified",
+                "refreshed_controls":refreshed_controls}),
+        ))
+    })();
+    // Restore both controls even if a geometry assertion failed.
+    let top_restored = restore_separator(
+        driver,
+        ".stage-resizer-top",
+        top_position,
+        "ArrowDown",
+        "ArrowUp",
+    );
+    let inspector_restored = restore_separator(
+        driver,
+        "#inspector-splitter",
+        inspector_position,
+        "ArrowLeft",
+        "ArrowRight",
+    );
+    let restore = (|| -> Result<Value> {
+        top_restored?;
+        inspector_restored?;
+        driver.wait(&format!("return Number(document.querySelector('#inspector-splitter').getAttribute('aria-valuenow'))==={}&&Number(document.querySelector('.stage-resizer-top').getAttribute('aria-valuenow'))==={}&&Math.abs(document.querySelector('#extract-inspector').getBoundingClientRect().width-{})<1&&Math.abs(parseFloat(getComputedStyle(document.querySelector('#extract-video-stage')).paddingTop)-{})<1;",initial["inspector"]["value"],initial["top"]["value"],initial["inspector"]["value"],initial["top"]["value"]),5)?;
+        driver.script(&format!("document.getElementById({})?.focus({{preventScroll:true}});document.querySelector('.source-panel').scrollTop={};return true;",initial["focus"],initial["scroll"]))?;
+        stage_geometry(driver)
+    })();
+    let (mut geometry, mut resize) = result?;
+    geometry["restored"] = restore?;
+    resize["restored_controls"] = stage_controls(driver)?;
+    resize["initial_controls"] = initial;
+    Ok((geometry, resize))
+}
+
+fn screenshot(driver: &Driver, output: &Path) -> Result<Value> {
     driver.script("document.querySelector('#ocr-timeline-editor').scrollIntoView({block:'center'});return true;")?;
+    driver.wait(IDLE, 10)?;
+    driver.wait("const snap=document.querySelector('#timeline-snap');return snap?.disabled===false&&snap.getAttribute('aria-pressed')==='false';",5)?;
+    let snapshot = json!({"geometry":stage_geometry(driver)?,"snap":snap_state(driver)?});
     let screenshot = driver.request(reqwest::Method::GET, "/screenshot", json!({}))?;
     std::fs::write(
         output.join("ocr-timeline.png"),
         super::gui::decode_base64(screenshot.as_str().ok_or("Missing timeline screenshot")?)?,
     )?;
-    Ok(())
+    Ok(snapshot)
+}
+
+fn source_timing(driver: &Driver) -> Result<Value> {
+    driver.script(r#"
+        const image=document.querySelector('.source-frame'),position=document.querySelector('#preview-timeline');
+        const end=document.querySelector('#range-end').value;
+        return {
+            source:{name:document.querySelector('.ocr-source-clip > span').textContent,
+                width:image.naturalWidth,height:image.naturalHeight,duration_ms:Number(position.max)+1},
+            timeline:{count:document.querySelectorAll('.ocr-timeline-segment').length,
+                inverted:document.querySelectorAll('.ocr-timeline-segment.inverted').length,
+                skipped:document.querySelectorAll('.ocr-timeline-segment.skipped').length,
+                selected_start:document.querySelector('#timeline-start').value,
+                selected_end:document.querySelector('#timeline-end').value,
+                selected_enabled:document.querySelector('#timeline-enabled').checked},
+            range:{start_ms:Number(document.querySelector('#range-start').value),end_ms:end===''?null:Number(end)},
+            position_ms:Number(position.value),preview_inverted:document.querySelector('.frame.editable').getAttribute('data-ocr-inverted')==='true',
+            save_label:document.querySelector('#header-save').getAttribute('aria-label'),
+            undo_disabled:document.querySelector('#header-undo').disabled,redo_disabled:document.querySelector('#header-redo').disabled,
+            settings:{language:document.querySelector('#language').value,device:document.querySelector('#device').value,
+                quality:document.querySelector('#quality').value,
+                regions:Array.from(document.querySelectorAll('.region-row input')).map(input=>({label:input.getAttribute('aria-label'),value:input.value}))}
+        };
+    "#)
+}
+
+/// Exercise raw-source admission after a native fixture grant; the OS picker is not involved.
+pub fn verify_raw_source_reset(driver: &Driver, output: &Path) -> Result<Value> {
+    driver.wait(IDLE, 10)?;
+    let initial = source_timing(driver)?;
+    if initial["source"]["name"] != "en.mp4"
+        || initial["source"]["width"] != 640
+        || initial["source"]["height"] != 360
+        || initial["source"]["duration_ms"] != 6000
+        || initial["timeline"]["count"] != 0
+    {
+        return Err(format!(
+            "Raw-source timing witness needs the clean English fixture: {initial}"
+        )
+        .into());
+    }
+    driver.click("#timeline-add")?;
+    driver.wait("return document.querySelectorAll('.ocr-timeline-segment').length===1&&document.querySelector('#timeline-enabled')?.checked===true;",5)?;
+    for (selector, value) in [
+        ("#timeline-start", "2000"),
+        ("#timeline-end", "5000"),
+        ("#range-start", "2000"),
+        ("#range-end", "5000"),
+    ] {
+        driver.select(selector, value)?;
+    }
+    driver.click("#timeline-invert")?;
+    seek(driver, 3000)?;
+    driver.wait("return document.querySelector('#timeline-start').value==='2000'&&document.querySelector('#timeline-end').value==='5000'&&document.querySelector('#range-start').value==='2000'&&document.querySelector('#range-end').value==='5000'&&document.querySelector('#timeline-enabled').checked&&document.querySelector('#timeline-invert').checked&&document.querySelector('.frame.editable').getAttribute('data-ocr-inverted')==='true'&&document.querySelector('#header-save').getAttribute('aria-label')==='Save unsaved changes';",5)?;
+    let before = source_timing(driver)?;
+    if before["settings"] != initial["settings"]
+        || before["settings"]["regions"]
+            .as_array()
+            .is_none_or(Vec::is_empty)
+    {
+        return Err(format!(
+            "Timeline authoring changed reusable OCR settings: {initial} -> {before}"
+        )
+        .into());
+    }
+
+    // Keep this native fixture grant out of layout measurements; source admission is real.
+    driver.script("const button=document.querySelector('[data-testid=e2e-load-raw-contrast]');if(!button||button.disabled)throw new Error('Raw-source fixture admission unavailable');button.click();return true;")?;
+    driver.wait("const image=document.querySelector('.source-frame');return image?.complete&&image.naturalWidth===320&&image.naturalHeight===240&&document.querySelector('.preview-shell')?.getAttribute('aria-busy')==='false'&&document.querySelector('[data-testid=e2e-load-raw-contrast]')?.disabled===false&&document.querySelectorAll('.ocr-timeline-segment').length===0&&document.querySelector('#range-start').value==='0'&&document.querySelector('#range-end').value===''&&document.querySelector('#preview-timeline').value==='0'&&document.querySelector('.frame.editable').getAttribute('data-ocr-inverted')==='false'&&document.querySelector('#header-save').getAttribute('aria-label')==='Save'&&document.querySelector('#header-undo').disabled&&document.querySelector('#header-redo').disabled;",15)?;
+    let after = source_timing(driver)?;
+    if after["source"]["name"] != "source-a.mp4"
+        || after["source"]["duration_ms"] != 1000
+        || after["settings"] != before["settings"]
+    {
+        return Err(format!("Raw-source admission changed reusable OCR settings or loaded the wrong video: {before} -> {after}").into());
+    }
+    let receipt = json!({
+        "source_sha":std::env::var("GITHUB_SHA")?,"target":std::env::var("NVSF_TARGET_ID")?,
+        "delivery":"programmatic DOM edits and e2e-only native fixture grant followed by production Ui::admit_source",
+        "before":before,"after":after,"passed":true,
+        "project_save_performed":false,"picker_dirty_guard_exercised":false,
+        "native_picker_or_physical_drag_qualified":false
+    });
+    std::fs::write(
+        output.join("source-timeline-reset.json"),
+        serde_json::to_vec_pretty(&receipt)?,
+    )?;
+    Ok(receipt)
 }
 
 /// Exercise the real workbench, then restore setup before the existing OCR witness.
@@ -112,7 +351,14 @@ pub fn verify(driver: &Driver, output: &Path) -> Result<()> {
     )?;
     driver.click("#header-undo")?;
     driver.select("#timeline-selection", "0")?;
+    driver.wait(IDLE, 10)?;
+    driver.wait("const snap=document.querySelector('#timeline-snap');return snap?.disabled===false&&snap.getAttribute('aria-pressed')==='true';",5)?;
     driver.click("#timeline-snap")?;
+    driver.wait(
+        "return document.querySelector('#timeline-snap').getAttribute('aria-pressed')==='false';",
+        5,
+    )?;
+    let snap = snap_state(driver)?;
     let before_trim = selected(driver)?;
     let trimmed_drag = drag(
         driver,
@@ -181,7 +427,9 @@ pub fn verify(driver: &Driver, output: &Path) -> Result<()> {
     }
     driver.click("#timeline-fit")?;
     driver.wait("return document.querySelector('#timeline-zoom').value==='1'&&document.querySelector('#timeline-scroll').scrollLeft===0;",5)?;
-    screenshot(driver, output)?;
+    driver.wait(IDLE, 10)?;
+    let (stage_layout, stage_resize) = verify_stage_layout(driver)?;
+    let screenshot = screenshot(driver, output)?;
     let home = key(driver, "#timeline-ruler", "Home")?;
     driver.wait("return document.querySelector('#preview-timeline').value==='0'&&document.querySelector('.preview-shell')?.getAttribute('aria-busy')==='false';",10)?;
     if home["prevented"] != true {
@@ -232,7 +480,8 @@ pub fn verify(driver: &Driver, output: &Path) -> Result<()> {
             "delivery":"programmatic DOM activation and mouse/keyboard events on real Leptos controls",
             "ruler":ruler,"split_at_ms":split_at,"trim":{"gesture":trimmed_drag,"before":before_trim,"after":trimmed},
             "move":{"gesture":moved_drag,"after":moved},"cancel":cancelled_drag,"selection_key":selection_key,
-            "zoom":zoom,"home":home,"disjoint_marks":marks,
+            "zoom":zoom,"home":home,"disjoint_marks":marks,"snap_after_click":snap,
+            "stage_layout":stage_layout,"stage_resize":stage_resize,"screenshot":screenshot,
             "add":true,"invert_preview":true,"split":true,"razor":true,"disable":true,"undo_redo":true,
             "rejected_overlap_restores_input":true,"clean_reset":true,"native_picker_or_physical_drag_qualified":false
         }))?,
