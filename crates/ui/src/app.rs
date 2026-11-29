@@ -125,11 +125,7 @@ fn listen_native(ui: Ui, drop_ready: RwSignal<bool>, initial_theme: String) {
             return;
         }
         ui.busy.set(true);
-        let startup_project =
-            match ipc::call::<()>("ui_ready", json!({"theme":initial_theme})).await {
-                Ok(()) => ipc::take_startup_project().await,
-                Err(error) => Err(error),
-            };
+        let startup_project = ipc::take_startup_project().await;
         if drop_ready.is_disposed() {
             return;
         }
@@ -138,6 +134,9 @@ fn listen_native(ui: Ui, drop_ready: RwSignal<bool>, initial_theme: String) {
             Ok(Some(project)) => ui.load(project),
             Ok(None) => {}
             Err(error) => ui.error.set(Some(error)),
+        }
+        if let Err(error) = ipc::call::<()>("ui_ready", json!({"theme":initial_theme})).await {
+            ui.error.set(Some(error));
         }
         drop_ready.set(ready);
         match ipc::call::<ipc::Doctor>("doctor", json!({})).await {
