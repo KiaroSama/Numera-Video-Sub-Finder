@@ -1,6 +1,6 @@
 {
   "$schema": "https://code.claude.com/schemas/marketplace.json",
-  "name": "numera-video-sub-finder-marketplace",
+  "name": "numera-video-sub-finder",
   "description": "Local subtitle extraction and project tools for the nvsf CLI.",
   "owner": {
     "name": "Kiaro Sama",
