@@ -6,6 +6,8 @@
 
 Linux x64 candidate review also starts native LLVM instrumentation before its Rust builds and enforces the existing 80% overall / 90% critical floors after the actual suites, OCR/GUI witnesses, worker faults, missing-native maintenance, unsigned relocated-package extraction and production-window lifecycle. Its source-bound coverage report and exact 16-exclusion manifest are required; package binaries remain local to the runner. The extracted timeline frame-commit helper and shared crop/mask preprocessing are classified critical and covered by the reporter regression. This is native candidate coverage, not WASM/browser or full protected-main execution equivalence: signed runtime/update, installer, sanitizer, portable and security gates remain separate.
 
+Candidate GUI admission includes source-bound modal-exit geometry across actual About, Shortcuts and unsaved-close cancellation. Every sampled exit frame must preserve the viewport/root geometry; missing, failed or stale modal receipts reject the aggregate alongside the independent language-scroll and settled-Snap receipts.
+
 The main aggregate ignores the off-main routing placeholder only when that exact job is skipped. A running or successful unexpected review job is not silently excluded from the existing 13-child count. Release metadata must name a successful manual `verify.yml` run from `main`; successful unsigned branch metadata is rejected.
 
 Exact-SHA checkpoints retain their original target counts; they are historical results, not the current matrix.

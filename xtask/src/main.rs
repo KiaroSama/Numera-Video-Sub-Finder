@@ -17,6 +17,7 @@ mod extraction_witness;
 mod fixture;
 mod gate;
 mod gui;
+mod gui_dialog_geometry;
 mod gui_failure;
 mod gui_language;
 mod gui_pending_preview;

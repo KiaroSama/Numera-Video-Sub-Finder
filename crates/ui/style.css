@@ -323,7 +323,8 @@ summary { cursor: pointer; font-weight: 650; padding-block: 6px; }
 .update-banner { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
 .update-banner { padding: 4px 10px; border-bottom: 1px solid var(--border); background: var(--chrome); }
 .update-banner .button-row { margin: 0; }
-.studio-dialog { width: min(520px, calc(100% - 24px)); max-height: calc(100% - 24px); overflow: auto; padding: 16px; border-color: var(--strong-border); }
+/* Keep exiting dialogs viewport-bound after the browser removes their modal state. */
+.studio-dialog { position: fixed; inset: 0; margin: auto; width: min(520px, calc(100% - 24px)); max-height: calc(100% - 24px); overflow: auto; padding: 16px; border-color: var(--strong-border); }
 .studio-dialog::backdrop { background: #0008; }
 .dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 .dialog-error { padding: 6px; border-radius: var(--radius); }

@@ -471,6 +471,42 @@ jobs:
             jq -e --arg sha "$GITHUB_SHA" --arg target "$target" '.schema==1 and .source_sha==$sha and .target==$target and .passed==true and .settle_wait_succeeded==true and .settle_limit_seconds==3 and .final.settled==true and .final.aria_pressed=="false" and .final.disabled==false and .final.preview_busy=="false" and .final.timeline_dragging==false and .final.opacity=="1" and (.final.background|type)=="string" and .final.background==.final.expected_background and (.final.color|type)=="string" and .final.color==.final.expected_color' "$directory/gui/ocr-timeline-observation.json" >/dev/null
             jq -e --slurpfile observation "$directory/gui/ocr-timeline-observation.json" '.screenshot.snap_settle==$observation[0] and .screenshot.snap==.screenshot.snap_settle.final' "$directory/gui/ocr-timeline.json" >/dev/null
             jq -e --arg sha "$GITHUB_SHA" --arg target "$target" '
+              def geometry:
+                .geometry_passed==true and .no_document_overflow==true and .root_at_origin==true and
+                .page.left==0 and .page.top==0 and (.viewport.width|type)=="number" and .viewport.width>0 and
+                (.viewport.height|type)=="number" and .viewport.height>0 and
+                (.scrolling_element.scroll_width|type)=="number" and (.scrolling_element.scroll_height|type)=="number" and
+                .scrolling_element.scroll_width<=.viewport.width+2 and .scrolling_element.scroll_height<=.viewport.height+2 and
+                (.dialogs|type)=="array" and
+                ([.dialogs[].id]|sort)==["about-modal","close-modal","shortcuts-modal"] and
+                all(.dialogs[]; .position=="fixed" and .contained==true);
+              def restored:
+                geometry and .unlocked==true and .all_closed==true and .no_closed_focus==true and
+                all(.dialogs[]; .open==false and .display=="none");
+              . as $record |
+              .schema==1 and .source_sha==$sha and .target==$target and .passed==true and
+              (.baseline.workspace|type)=="object" and (.baseline.geometry|restored) and
+              .baseline.closed_dialogs==.baseline.geometry.dialogs and
+              (.cases|type)=="array" and
+              ([.cases[].dialog]|sort)==["about-modal","close-modal","shortcuts-modal"] and
+              all(.cases[]; . as $case |
+                .passed==true and (.before|restored) and (.opened|geometry) and (.after|restored) and
+                (.workspace_before|type)=="object" and .workspace_before==$record.baseline.workspace and
+                .workspace_after==.workspace_before and
+                any(.opened.dialogs[]; .id==$case.dialog and .open==true and .modal==true and .opacity=="1" and .centered==true) and
+                .close.passed==true and .close.limit_ms==3000 and .close.min_observe_ms==200 and
+                (.close.frames_checked|type)=="number" and .close.frames_checked>=3 and
+                (.close.stable_frames|type)=="number" and .close.stable_frames>=3 and
+                (.close.elapsed_ms|type)=="number" and .close.elapsed_ms>=200 and
+                (.close.observations|type)=="array" and
+                (.close.observations|length)>0 and (.close.observations|length)<=32 and
+                all(.close.observations[]; geometry) and (.close.final|restored) and
+                (if .dialog=="close-modal" then
+                  (.close_probe_before.dirty==true or .close_probe_before.draft==true) and .close_probe_before.busy==false and
+                  .native_request.requested==true and .close.close_selector=="#close-cancel" and .close_probe_after==.close_probe_before
+                else true end))
+            ' "$directory/gui/modal-geometry.json" >/dev/null
+            jq -e --arg sha "$GITHUB_SHA" --arg target "$target" '
               . as $record |
               .schema==1 and .source_sha==$sha and .target==$target and .passed==true and
               (.initial_options|length)>=9 and (.keys|length)==8 and

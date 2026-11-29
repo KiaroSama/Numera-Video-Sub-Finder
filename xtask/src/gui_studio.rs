@@ -186,19 +186,8 @@ pub fn verify(driver: &Driver, output: &Path) -> Result<()> {
     let transport = transport(driver)?;
     let studio_v2 = verify_studio_v2(driver)?;
 
-    // 4. Shortcuts modal opens via header button and closes cleanly.
-    driver.click("#header-shortcuts")?;
-    driver.wait(
-        "return document.querySelector('#shortcuts-modal')?.open === true;",
-        5,
-    )?;
-    driver.script(
-        "const b=document.querySelector('#shortcuts-modal button');if(b)b.click();return true;",
-    )?;
-    driver.wait(
-        "return document.querySelector('#shortcuts-modal')?.open !== true;",
-        5,
-    )?;
+    // 4. Modal exits remain inside the viewport throughout their native transitions.
+    crate::gui_dialog_geometry::verify(driver, output)?;
 
     std::fs::write(
         output.join("studio-controls.json"),
@@ -665,7 +654,7 @@ fn menu_key(driver: &Driver, key: &str, control: bool) -> Result<serde_json::Val
     "#, serde_json::to_string(key)?))
 }
 
-fn modal_workspace(driver: &Driver) -> Result<serde_json::Value> {
+pub(super) fn modal_workspace(driver: &Driver) -> Result<serde_json::Value> {
     driver.script(r#"
         const required=selector=>{const element=document.querySelector(selector);if(!element)throw new Error(`Missing modal witness control: ${selector}`);return element;};
         const regions=[...document.querySelectorAll('.region-row input')].map(input=>input.value);
