@@ -96,8 +96,8 @@ pub fn verify(driver: &Driver, output: &Path) -> Result<()> {
     if !outer_ok
         || !vp_ok
         || geom["brand"].as_str().is_none_or(|brand| {
-            !brand.contains("Numera Video Sub Finder")
-                || brand.contains(concat!("(v", env!("CARGO_PKG_VERSION"), ")"))
+            !(brand.contains("Numera") && brand.contains("Video Sub Finder"))
+                || brand.contains(env!("CARGO_PKG_VERSION"))
         })
         || geom["hasSplitter"] != true
         || geom["saveEnabled"] != true
