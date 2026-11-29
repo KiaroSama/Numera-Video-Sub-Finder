@@ -550,6 +550,8 @@ pub fn verify(cli: &Path, ffmpeg: &Path, data_root: &Path, output: &Path) -> Res
             at_ms: 500,
             region: Rect::default(),
             language: "rus".into(),
+            exclusions: vec![],
+            invert: false,
         },
         &std::sync::atomic::AtomicBool::new(false),
     )?;

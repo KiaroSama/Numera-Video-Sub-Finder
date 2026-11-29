@@ -1,4 +1,4 @@
-use crate::{helpers, ipc, state::Ui};
+use crate::{helpers, ipc, state::Ui, thumbnail_queue::ThumbnailQueue, transport};
 use gloo_timers::callback::Timeout;
 use leptos::{html, prelude::*};
 use std::collections::VecDeque;
@@ -41,8 +41,7 @@ pub(crate) fn pause(ui: Ui) -> Option<u64> {
 }
 
 fn video_time(video: &HtmlVideoElement) -> Option<u64> {
-    let time = video.current_time() * 1000.0;
-    (time.is_finite() && time >= 0.0).then_some(time.round() as u64)
+    transport::media_time_ms(video.current_time())
 }
 
 fn playback_rate(ui: Ui, video: &HtmlVideoElement) -> bool {
@@ -83,7 +82,7 @@ pub(crate) fn start(ui: Ui) -> bool {
     }
     let time = ui.time.get_untracked();
     let seconds = time as f64 / 1000.0;
-    if video.ended() || (video.current_time() - seconds).abs() > 0.150 {
+    if transport::native_seek_required(video.current_time(), time, video.ended()) {
         video.set_current_time(seconds);
     }
     let Ok(play) = video.play() else {
@@ -189,6 +188,20 @@ const THUMBNAIL_LIMIT: usize = 48;
 
 type Hover = (u64, f64);
 
+#[derive(Clone)]
+struct ThumbnailContext {
+    generation: u64,
+    route: String,
+    token: String,
+}
+
+impl ThumbnailContext {
+    fn current(&self, ui: Ui) -> bool {
+        ui.studio.source_generation.try_get_untracked() == Some(self.generation)
+            && ui.route.try_get_untracked().as_ref() == Some(&self.route)
+    }
+}
+
 #[derive(Default)]
 struct Thumbnails(VecDeque<(u64, String)>);
 
@@ -225,7 +238,9 @@ pub(crate) struct ScrubPreview {
     image: RwSignal<Option<String>>,
     cache: StoredValue<Thumbnails>,
     timer: StoredValue<Option<Timeout>, LocalStorage>,
-    request: RwSignal<Option<u64>>,
+    requests: RwSignal<ThumbnailQueue>,
+    context: StoredValue<Option<ThumbnailContext>>,
+    ready: RwSignal<bool>,
     loading: RwSignal<bool>,
 }
 
@@ -236,7 +251,9 @@ impl ScrubPreview {
             image: RwSignal::new(None),
             cache: StoredValue::new(Thumbnails::default()),
             timer: StoredValue::new_local(None),
-            request: RwSignal::new(None),
+            requests: RwSignal::new(ThumbnailQueue::default()),
+            context: StoredValue::new(None),
+            ready: RwSignal::new(false),
             loading: RwSignal::new(false),
         };
         Effect::new(move |_| {
@@ -245,13 +262,20 @@ impl ScrubPreview {
             this.leave();
             this.cache.set_value(Thumbnails::default());
         });
+        Effect::new(move |_| {
+            if this.ready.get() && !ui.studio.thumbnail_busy.get() {
+                this.pump(ui);
+            }
+        });
         this
     }
 
     pub(crate) fn leave(self) {
         self.hover.set(None);
         self.image.set(None);
-        self.request.set(None);
+        self.requests.update(ThumbnailQueue::leave);
+        self.context.set_value(None);
+        self.ready.set(false);
         self.loading.set(false);
         self.timer.set_value(None);
     }
@@ -274,52 +298,99 @@ impl ScrubPreview {
         let at = time / step * step;
         self.hover
             .set(Some((time, (fraction * 100.0).clamp(8.0, 92.0))));
-        if self.request.get_untracked() == Some(at) {
-            return;
-        }
-        self.request.set(Some(at));
         let cached = self.cache.try_update_value(|cache| cache.get(at)).flatten();
-        let missing = cached.is_none();
-        self.image.set(cached);
-        self.loading.set(missing);
-        self.timer.set_value(None);
-        if missing {
-            self.queue(ui, ui.studio.source_generation.get_untracked(), at);
+        if let Some(url) = cached {
+            self.requests.update(|queue| queue.cached(at));
+            self.image.set(Some(url));
+            self.loading.set(false);
+            self.ready.set(false);
+            self.timer.set_value(None);
+        } else if self
+            .requests
+            .try_update(|queue| queue.request(at))
+            .unwrap_or(false)
+        {
+            self.image.set(None);
+            self.loading.set(true);
+            self.queue(ui);
         }
     }
 
-    fn queue(self, ui: Ui, generation: u64, at: u64) {
+    fn queue(self, ui: Ui) {
+        let Some(token) = ui
+            .source
+            .with_untracked(|s| s.as_ref().map(|s| s.token.clone()))
+        else {
+            self.leave();
+            return;
+        };
+        let context = ThumbnailContext {
+            generation: ui.studio.source_generation.get_untracked(),
+            route: ui.route.get_untracked(),
+            token,
+        };
+        self.context.set_value(Some(context.clone()));
+        self.ready.set(false);
         self.timer.set_value(Some(Timeout::new(35, move || {
-            let Some(token) = ui
-                .source
-                .with_untracked(|s| s.as_ref().map(|s| s.token.clone()))
-            else {
-                return;
-            };
-            spawn_local(async move {
-                let result = ipc::preview_thumbnail(&token, at).await;
-                let current = ui.studio.source_generation.try_get_untracked() == Some(generation)
-                    && self.request.try_get_untracked() == Some(Some(at));
-                if current {
-                    self.loading.set(false);
-                }
-                if let Ok(frame) = result {
-                    if current
-                        && self.cache.try_update_value(|cache| {
-                            if cache.get(at).is_some() {
-                                return false;
-                            }
-                            cache.insert(at, frame.url.clone());
-                            true
-                        }) == Some(true)
-                    {
-                        self.image.set(Some(frame.url));
-                    } else {
-                        let _ = web_sys::Url::revoke_object_url(&frame.url);
-                    }
-                }
-            });
+            if context.current(ui) {
+                self.ready.set(true);
+            }
         })));
+    }
+
+    fn pump(self, ui: Ui) {
+        if ui.studio.thumbnail_busy.get_untracked() {
+            return;
+        }
+        let Some(context) = self.context.get_value() else {
+            return;
+        };
+        if !context.current(ui) || !ui.preview_controls_available() {
+            self.leave();
+            return;
+        }
+        let Some(request) = self
+            .requests
+            .try_update(ThumbnailQueue::take_request)
+            .flatten()
+        else {
+            self.ready.set(false);
+            return;
+        };
+        self.ready.set(false);
+        ui.studio.thumbnail_busy.set(true);
+        spawn_local(async move {
+            let result = ipc::preview_thumbnail(&context.token, request.at_ms).await;
+            let completion = self
+                .requests
+                .try_update(|queue| queue.finish(request))
+                .unwrap_or_default();
+            let valid = completion.released && context.current(ui);
+            let current = valid && completion.current;
+            if current {
+                self.loading.set(false);
+            }
+            if let Ok(frame) = result {
+                if valid
+                    && self.cache.try_update_value(|cache| {
+                        if cache.get(request.at_ms).is_some() {
+                            return false;
+                        }
+                        cache.insert(request.at_ms, frame.url.clone());
+                        true
+                    }) == Some(true)
+                {
+                    if current {
+                        self.image.set(Some(frame.url));
+                    }
+                } else {
+                    let _ = web_sys::Url::revoke_object_url(&frame.url);
+                }
+            }
+            // Both mounted preview routes share one native thumbnail worker.
+            // Release even if this component was disposed while the IPC was running.
+            let _ = ui.studio.thumbnail_busy.try_set(false);
+        });
     }
 
     pub(crate) fn view(self, editor: bool) -> impl IntoView {

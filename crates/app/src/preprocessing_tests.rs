@@ -2,6 +2,49 @@ use super::*;
 use image::{Rgb, RgbImage};
 
 #[test]
+fn region_inversion_precedes_exclusion_masks_and_preserves_original_source_pixels() {
+    let source = RgbImage::from_fn(8, 4, |x, y| Rgb([x as u8 * 20, y as u8 * 40, 80]));
+    let original = source.clone();
+    let region = Rect::new(0.25, 0.25, 0.5, 0.5).unwrap();
+    let exclusions = [
+        Rect::new(0.5, 0.0, 0.5, 0.5).unwrap(),
+        Rect::new(0.0, 0.75, 0.125, 0.25).unwrap(),
+    ];
+    let evidence = region_crop(&source, region, &exclusions, false).unwrap();
+    let inverted = region_crop(&source, region, &exclusions, true).unwrap();
+    assert_eq!(evidence.dimensions(), (4, 2));
+    assert_eq!(inverted.dimensions(), evidence.dimensions());
+    for y in 0..2 {
+        for x in 0..4 {
+            if y == 0 && x >= 2 {
+                assert_eq!(evidence.get_pixel(x, y).0, [0, 0, 0]);
+                assert_eq!(inverted.get_pixel(x, y).0, [0, 0, 0]);
+            } else {
+                let expected = source.get_pixel(x + 2, y + 1).0;
+                assert_eq!(evidence.get_pixel(x, y).0, expected);
+                assert_eq!(
+                    inverted.get_pixel(x, y).0,
+                    expected.map(|value| 255 - value)
+                );
+            }
+        }
+    }
+    assert_eq!(source, original);
+}
+
+#[test]
+fn full_exclusion_remains_black_under_inversion() {
+    let source = RgbImage::from_pixel(4, 2, Rgb([20, 40, 80]));
+    let full = Rect::new(0.0, 0.0, 1.0, 1.0).unwrap();
+    assert!(
+        region_crop(&source, full, &[full], true)
+            .unwrap()
+            .pixels()
+            .all(|pixel| pixel.0 == [0, 0, 0])
+    );
+}
+
+#[test]
 fn detector_retains_deployed_scale_and_validates_dimensions() {
     for (source, expected) in [
         ((320, 160), (960, 480)),

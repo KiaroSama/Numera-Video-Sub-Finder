@@ -22,7 +22,14 @@ fn validate_extract_fields(
     accelerator_required: bool,
     roi: &[Rect],
     exclude: &[Rect],
+    timeline: &[nvsf_core::TimelineSegment],
 ) -> Result<()> {
+    nvsf_core::ExtractConfig {
+        timeline: timeline.to_vec(),
+        ..Default::default()
+    }
+    .validate_timeline()
+    .map_err(|e| invalid(e.to_string()))?;
     if nvsf_core::languages::find(language).is_none() {
         return Err(invalid("Select a language from the official catalog"));
     }
@@ -99,6 +106,7 @@ pub fn validate(cli: &Cli) -> Result<()> {
                 args.accelerator_required,
                 &args.roi,
                 &args.exclude,
+                &args.segment,
             )?;
             if let Some(dir) = args.output_dir.as_deref()
                 && !dir.is_dir()
@@ -220,6 +228,7 @@ pub fn validate(cli: &Cli) -> Result<()> {
                     args.accelerator_required,
                     &args.roi,
                     &args.exclude,
+                    &args.segment,
                 )?;
             }
             QueueCommand::Clear { state }

@@ -97,6 +97,8 @@ fn request_policy_rejects_invalid_time_language_and_region() {
                 ..Rect::default()
             },
             language: "en".into(),
+            exclusions: vec![],
+            invert: false,
         }
         .validate()
         .is_err()
@@ -106,10 +108,78 @@ fn request_policy_rejects_invalid_time_language_and_region() {
             at_ms: 100,
             region: Rect::default(),
             language: "fa".into(),
+            exclusions: vec![],
+            invert: false,
         }
         .validate()
         .is_ok()
     );
+}
+
+#[test]
+fn recognition_wire_preserves_masks_and_inversion_with_legacy_defaults() {
+    let region = Rect::new(0.0, 0.5, 1.0, 0.5).unwrap();
+    let exclusion = Rect::new(0.0, 0.75, 0.1, 0.1).unwrap();
+    let operation = Operation::Recognize {
+        at_ms: 1500,
+        region,
+        language: "en".into(),
+        exclusions: vec![exclusion],
+        invert: true,
+    };
+    operation.validate().unwrap();
+    let encoded = serde_json::to_vec(&operation).unwrap();
+    let decoded: Operation = serde_json::from_slice(&encoded).unwrap();
+    decoded.validate().unwrap();
+    let Operation::Recognize {
+        at_ms,
+        region: actual_region,
+        language,
+        exclusions,
+        invert,
+    } = decoded
+    else {
+        panic!("recognition request changed operation");
+    };
+    assert_eq!(
+        (at_ms, actual_region, language.as_str()),
+        (1500, region, "en")
+    );
+    assert_eq!(exclusions, [exclusion]);
+    assert!(invert);
+
+    let mut legacy = serde_json::to_value(operation).unwrap();
+    let fields = legacy.as_object_mut().unwrap();
+    fields.remove("exclusions");
+    fields.remove("invert");
+    let decoded: Operation = serde_json::from_value(legacy).unwrap();
+    let Operation::Recognize {
+        exclusions, invert, ..
+    } = decoded
+    else {
+        panic!("legacy recognition request changed operation");
+    };
+    assert!(exclusions.is_empty() && !invert);
+
+    for exclusions in [
+        vec![Rect::default(); 33],
+        vec![Rect {
+            x: -0.1,
+            ..Rect::default()
+        }],
+    ] {
+        assert!(
+            Operation::Recognize {
+                at_ms: 1500,
+                region,
+                language: "en".into(),
+                exclusions,
+                invert: true,
+            }
+            .validate()
+            .is_err()
+        );
+    }
 }
 
 #[test]
@@ -153,6 +223,8 @@ fn responses_are_typed_bounded_and_preserve_unreadable_failure() {
         at_ms: 0,
         region: Rect::default(),
         language: "ja".into(),
+        exclusions: vec![],
+        invert: false,
     };
     for text in [
         Recognition {
@@ -194,7 +266,8 @@ fn visual_request_requires_valid_crop_and_review_only_response() {
     assert!(
         Operation::Visual {
             at_ms: 360_000_000_000,
-            region: Rect::default()
+            region: Rect::default(),
+            exclusions: vec![],
         }
         .validate()
         .is_err()
@@ -205,7 +278,8 @@ fn visual_request_requires_valid_crop_and_review_only_response() {
             region: Rect {
                 x: -1.0,
                 ..Rect::default()
-            }
+            },
+            exclusions: vec![],
         }
         .validate()
         .is_err()
@@ -213,6 +287,7 @@ fn visual_request_requires_valid_crop_and_review_only_response() {
     let operation = Operation::Visual {
         at_ms: 0,
         region: Rect::default(),
+        exclusions: vec![],
     };
     let proposal = crate::assistant::validate_proposal("字幕\nسلام").unwrap();
     assert!(operation.accepts(&Response::Visual(proposal)).is_ok());
@@ -229,6 +304,44 @@ fn visual_request_requires_valid_crop_and_review_only_response() {
             .accepts(&Response::Suggest(vec![Rect::default()]))
             .is_err()
     );
+}
+
+#[test]
+fn visual_exclusions_are_validated_and_legacy_requests_remain_compatible() {
+    let legacy = serde_json::json!({
+        "operation": "Visual",
+        "at_ms": 500,
+        "region": Rect::default(),
+    });
+    let operation: Operation = serde_json::from_value(legacy).unwrap();
+    let Operation::Visual { exclusions, .. } = operation else {
+        panic!("visual request changed operation");
+    };
+    assert!(exclusions.is_empty());
+    let mask = Rect::new(0.0, 0.8, 0.1, 0.1).unwrap();
+    let operation = Operation::Visual {
+        at_ms: 500,
+        region: Rect::default(),
+        exclusions: vec![mask],
+    };
+    operation.validate().unwrap();
+    let json = serde_json::to_value(&operation).unwrap();
+    assert!(json.get("invert").is_none());
+    let Operation::Visual { exclusions, .. } = serde_json::from_value(json).unwrap() else {
+        panic!("visual request changed operation");
+    };
+    assert_eq!(exclusions, [mask]);
+    for exclusions in [vec![mask; 33], vec![Rect { width: 0.0, ..mask }]] {
+        assert!(
+            Operation::Visual {
+                at_ms: 500,
+                region: Rect::default(),
+                exclusions,
+            }
+            .validate()
+            .is_err()
+        );
+    }
 }
 
 #[test]

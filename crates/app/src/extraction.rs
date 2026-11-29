@@ -13,9 +13,9 @@ use crate::{
 mod checkpoint;
 #[path = "extraction_identity.rs"]
 mod identity;
-use nvsf_core::{
-    AppearanceTracker, ExtractConfig, Progress, Project, Recognition, normalize_persian,
-};
+#[path = "extraction_timeline.rs"]
+mod timeline;
+use nvsf_core::{ExtractConfig, Progress, Project, Recognition, normalize_persian};
 use sha2::{Digest, Sha256};
 use std::{
     path::Path,
@@ -118,6 +118,36 @@ mod verifier_tests {
         assert_eq!(line_confidence(&[]), None);
         assert_eq!(line_confidence(&[Some(0.5), Some(1.0)]), Some(0.75));
     }
+
+    #[test]
+    fn pre_cancelled_extraction_does_not_initialize_runtime_or_create_outputs() {
+        let directory = tempfile::tempdir().unwrap();
+        let config = nvsf_core::ExtractConfig {
+            input: directory
+                .path()
+                .join("source.mp4")
+                .to_string_lossy()
+                .into_owned(),
+            output: directory
+                .path()
+                .join("output.srt")
+                .to_string_lossy()
+                .into_owned(),
+            data_root: Some(directory.path().join("data").to_string_lossy().into_owned()),
+            ..Default::default()
+        };
+        let control = super::Control::default();
+        control
+            .cancel
+            .store(true, std::sync::atomic::Ordering::Release);
+        assert!(matches!(
+            super::run(config, &control, |_| panic!(
+                "Cancelled work cannot make progress"
+            )),
+            Err(crate::AppError::Cancelled)
+        ));
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 0);
+    }
 }
 
 /// Applies an independent observation without comparing uncalibrated engine scores.
@@ -203,6 +233,9 @@ fn run_inner(
     options: SrtOptions,
 ) -> Result<(Project, Option<ProfileFiles>)> {
     config.validate()?;
+    if control.cancel.load(Ordering::Acquire) {
+        return Err(AppError::Cancelled);
+    }
     let paths = Paths::new(config.data_root.as_deref().map(Path::new))?;
     let log = Log::new(&paths, "nvsf-worker");
     let input = Path::new(&config.input).canonicalize()?;
@@ -308,26 +341,10 @@ fn run_inner(
             config.language, config.quality, config.threads
         ),
     );
-    let mut trackers: Vec<_> = (0..config.regions.len())
-        .map(|i| AppearanceTracker::new(i as u32))
-        .collect();
-    for cue in &project.active_appearances {
-        trackers[cue.track as usize] = AppearanceTracker::restore(cue.track, cue.clone())?;
-    }
+    let mut timeline =
+        timeline::Timeline::restore(config, &project.active_appearances, project.processed_ms)?;
     save_project(&project, &checkpoint)?;
     let mut next_id = project.cues.iter().map(|c| c.id).max().unwrap_or(0);
-    let mut previous = vec![Vec::<u8>::new(); config.regions.len()];
-    let mut candidates: Vec<Option<Recognition>> = trackers
-        .iter()
-        .map(|t| {
-            t.active().map(|c| Recognition {
-                text: c.raw_text.clone(),
-                confidence: c.confidence,
-                crop: c.crop.clone(),
-            })
-        })
-        .collect();
-    let mut last_ocr = vec![0u64; config.regions.len()];
     let mut pending: Option<media::DecodedFrame> = None;
     let mut committed_count = project.cues.len();
     let mut committed_appearances = project.active_appearances.clone();
@@ -349,18 +366,17 @@ fn run_inner(
             }
             std::thread::park_timeout(Duration::from_millis(50));
         }
-        for (i, region) in config.regions.iter().enumerate() {
-            let (x, y, w, h) = region.pixels(frame.image.width(), frame.image.height())?;
-            let mut crop = image::imageops::crop_imm(&frame.image, x, y, w, h).to_image();
-            for exclusion in &config.exclusions {
-                let (ex, ey, ew, eh) =
-                    exclusion.pixels(frame.image.width(), frame.image.height())?;
-                for py in ey.max(y)..(ey + eh).min(y + h) {
-                    for px in ex.max(x)..(ex + ew).min(x + w) {
-                        crop.put_pixel(px - x, py - y, image::Rgb([0, 0, 0]));
-                    }
-                }
+        let finished = timeline.observe_frame(config, frame.time_ms.max(start), end, |i, slice, cache| {
+            if control.cancel.load(Ordering::Relaxed) {
+                return Err(AppError::Cancelled);
             }
+            let region = config.regions[i];
+            let crop = crate::preprocessing::region_crop(
+                &frame.image,
+                region,
+                &config.exclusions,
+                slice.invert,
+            )?;
             let signature = vision::signature(&crop);
             let refresh = if config.quality == "fast" { 500 } else { 200 };
             let threshold = if config.quality == "accurate" {
@@ -369,8 +385,8 @@ fn run_inner(
                 3.0
             };
             if config.quality == "accurate"
-                || vision::changed(&previous[i], &signature, threshold)
-                || frame.time_ms.saturating_sub(last_ocr[i]) >= refresh
+                || vision::changed(&cache.signature, &signature, threshold)
+                || slice.start_ms.saturating_sub(cache.last_ocr_ms) >= refresh
             {
                 let boxes = ocr.detect(&crop)?;
                 let mut lines = Vec::new();
@@ -409,14 +425,24 @@ fn run_inner(
                         scores.push(r.confidence);
                     }
                 }
-                candidates[i] = if lines.is_empty() {
+                cache.candidate = if lines.is_empty() {
                     None
                 } else {
                     let text = lines.join("\n");
+                    // Evidence remains source-colored even when OCR uses inverted pixels.
+                    let original = slice.invert.then(|| {
+                        crate::preprocessing::region_crop(
+                            &frame.image,
+                            region,
+                            &config.exclusions,
+                            false,
+                        )
+                    }).transpose()?;
+                    let evidence = original.as_ref().unwrap_or(&crop);
                     let mut crop_digest = Sha256::new();
-                    crop_digest.update(w.to_le_bytes());
-                    crop_digest.update(h.to_le_bytes());
-                    crop_digest.update(crop.as_raw());
+                    crop_digest.update(evidence.width().to_le_bytes());
+                    crop_digest.update(evidence.height().to_le_bytes());
+                    crop_digest.update(evidence.as_raw());
                     let hash = crop_digest
                         .finalize()
                         .iter()
@@ -424,7 +450,7 @@ fn run_inner(
                         .collect::<String>();
                     let image_path = paths.cache.join(format!("crop-{hash}.png"));
                     if !image_path.is_file() {
-                        crop.save(&image_path).map_err(|e| fail(e.to_string()))?;
+                        evidence.save(&image_path).map_err(|e| fail(e.to_string()))?;
                     }
                     Some(Recognition {
                         text,
@@ -432,28 +458,29 @@ fn run_inner(
                         crop: Some(image_path.to_string_lossy().into_owned()),
                     })
                 };
-                previous[i] = signature;
-                last_ocr[i] = frame.time_ms;
+                cache.signature = signature;
+                cache.last_ocr_ms = slice.start_ms;
             }
-            if let Some(mut cue) = trackers[i].observe(frame.time_ms, end, candidates[i].clone())? {
-                if nvsf_core::languages::is_persian(&config.language) {
-                    cue.text = normalize_persian(&cue.text, config.normalize_persian);
-                }
-                next_id = next_id
-                    .checked_add(1)
-                    .ok_or_else(|| fail("Cue identity overflow"))?;
-                cue.id = next_id;
-                project.cues.push(cue);
-                if project.cues.len() > 100_000 {
-                    return Err(fail("Cue count limit reached"));
-                }
+            Ok(cache.candidate.clone())
+        })?;
+        if control.cancel.load(Ordering::Relaxed) {
+            return Err(AppError::Cancelled);
+        }
+        for mut cue in finished {
+            if nvsf_core::languages::is_persian(&config.language) {
+                cue.text = normalize_persian(&cue.text, config.normalize_persian);
+            }
+            next_id = next_id
+                .checked_add(1)
+                .ok_or_else(|| fail("Cue identity overflow"))?;
+            cue.id = next_id;
+            project.cues.push(cue);
+            if project.cues.len() > 100_000 {
+                return Err(fail("Cue count limit reached"));
             }
         }
         frames += 1;
-        project.active_appearances = trackers
-            .iter()
-            .filter_map(|t| t.active().cloned())
-            .collect();
+        project.active_appearances = timeline.active();
         project.processed_ms = end;
         committed_count = project.cues.len();
         committed_appearances = project.active_appearances.clone();
@@ -473,21 +500,39 @@ fn run_inner(
         });
         Ok(())
     };
-    let decoded = runtime.decode(&input, start, config.end_ms, |frame| {
-        if let Some(previous) = pending.take() {
-            let minimum_end = previous
-                .time_ms
-                .checked_add(1)
-                .ok_or_else(|| fail("Frame timestamp overflow"))?;
-            let mut end = frame.time_ms.max(minimum_end);
-            if let Some(limit) = config.end_ms {
-                end = end.min(limit);
+    let decoded = if config.end_ms.is_some_and(|limit| start >= limit) {
+        // Cancellation after the final committed frame still needs a resumable export.
+        Ok(())
+    } else {
+        let receive = |frame: media::DecodedFrame| {
+            if control.cancel.load(Ordering::Relaxed) {
+                return Err(AppError::Cancelled);
             }
-            process(previous, end)?;
+            let boundary = config.end_ms.is_some_and(|end| frame.time_ms >= end);
+            if let Some(previous) = pending.take() {
+                let minimum_end = previous
+                    .time_ms
+                    .checked_add(1)
+                    .ok_or_else(|| fail("Frame timestamp overflow"))?;
+                let mut end = frame.time_ms.max(minimum_end);
+                if let Some(limit) = config.end_ms {
+                    end = end.min(limit);
+                }
+                if end > start {
+                    process(previous, end)?;
+                }
+            }
+            if !boundary {
+                pending = Some(frame);
+            }
+            Ok(!boundary)
+        };
+        if config.timeline.is_empty() {
+            runtime.decode(&input, start, config.end_ms, receive)
+        } else {
+            runtime.decode_with_preroll(&input, start, config.end_ms, receive)
         }
-        pending = Some(frame);
-        Ok(true)
-    });
+    };
     let mut decoded = decoded;
     if decoded.is_ok()
         && let Some(last) = pending.take()
@@ -500,8 +545,10 @@ fn run_inner(
         }
         decoded = if end <= last.time_ms {
             Err(fail("No positive final frame duration"))
-        } else {
+        } else if end > start {
             process(last, end)
+        } else {
+            Ok(())
         };
     }
     drop(process);
@@ -511,14 +558,14 @@ fn run_inner(
     } else {
         None
     };
+    if decoded.is_ok() && control.cancel.load(Ordering::Relaxed) {
+        decoded = Err(AppError::Cancelled);
+    }
     project
         .warnings
         .push("Final frame end derived from the last observed frame interval".into());
-    for tracker in &mut trackers {
-        if decoded.is_err() {
-            break;
-        }
-        if let Some(mut cue) = tracker.finish() {
+    if decoded.is_ok() {
+        for mut cue in timeline.finish() {
             if nvsf_core::languages::is_persian(&config.language) {
                 cue.text = normalize_persian(&cue.text, config.normalize_persian);
             }

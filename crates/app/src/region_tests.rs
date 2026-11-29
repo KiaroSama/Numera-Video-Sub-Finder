@@ -94,3 +94,74 @@ fn proposals_clip_padding_and_fail_without_inventing_bottom_regions() {
     };
     assert!(proposals(&[vec![invalid]]).is_err());
 }
+
+#[test]
+fn cue_preprocessing_uses_the_requested_half_open_timeline_interval() {
+    let mut config = ExtractConfig {
+        start_ms: 50,
+        end_ms: Some(500),
+        ..Default::default()
+    };
+    assert!(!inversion_at(&config, 50).unwrap());
+    assert!(!inversion_at(&config, 499).unwrap());
+    assert!(inversion_at(&config, 49).is_err());
+    assert!(inversion_at(&config, 500).is_err());
+    config.timeline = vec![
+        nvsf_core::TimelineSegment {
+            start_ms: 100,
+            end_ms: 200,
+            enabled: true,
+            invert: false,
+        },
+        nvsf_core::TimelineSegment {
+            start_ms: 200,
+            end_ms: 300,
+            enabled: true,
+            invert: true,
+        },
+        nvsf_core::TimelineSegment {
+            start_ms: 400,
+            end_ms: 500,
+            enabled: false,
+            invert: true,
+        },
+    ];
+    for at in [100, 199] {
+        assert!(!inversion_at(&config, at).unwrap());
+    }
+    for at in [200, 299] {
+        assert!(inversion_at(&config, at).unwrap());
+    }
+    for at in [50, 99, 300, 399, 400, 499, 500] {
+        assert!(inversion_at(&config, at).is_err(), "{at}");
+    }
+    config.timeline[1].start_ms = 199;
+    assert!(inversion_at(&config, 250).is_err());
+}
+
+#[test]
+fn invalid_recognition_masks_are_rejected_before_loading_native_resources() {
+    let directory = tempfile::tempdir().unwrap();
+    let paths = Paths::new(Some(directory.path())).unwrap();
+    let missing = directory.path().join("missing.mp4");
+    for exclusions in [
+        vec![Rect::default(); 33],
+        vec![Rect {
+            x: f64::NAN,
+            ..Rect::default()
+        }],
+    ] {
+        let error = recognize_cue_with_preprocessing(
+            &paths,
+            &missing,
+            0,
+            Rect::default(),
+            "en",
+            &exclusions,
+            true,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("32 exclusion") || error.contains("region must be finite"));
+    }
+}

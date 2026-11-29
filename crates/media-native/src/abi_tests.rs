@@ -32,6 +32,12 @@ fn health_reports_real_versions_and_matching_native_abi() {
     assert_ne!(health.versions.avcodec, 0);
     assert_ne!(health.versions.avutil, 0);
     assert_ne!(health.versions.swscale, 0);
+    // SAFETY: FFmpeg exposes its immutable process-lifetime release string without arguments.
+    let release = unsafe { ffmpeg_next::ffi::av_version_info() };
+    assert!(!release.is_null());
+    // SAFETY: the non-null release pointer references FFmpeg's NUL-terminated static string.
+    let release = unsafe { std::ffi::CStr::from_ptr(release) };
+    assert_eq!(release.to_str().unwrap(), "9.0.3");
 }
 
 #[test]
@@ -136,8 +142,8 @@ fn persistent_decoder_keeps_frame_order_and_exact_pixels_after_seeks() {
     let result = (|| -> Result<_> {
         let mut session = Decoder::open(&path)?;
         let first = session.preview(0, 0, 0)?;
-        let second = session.preview(1, 2, 0)?;
-        let third = session.preview(41, 2, 0)?;
+        let second = session.preview(40, 2, 0)?;
+        let third = session.preview(80, 2, 0)?;
         let repeated = session.preview(80, 2, 0)?;
         let previous = session.preview(80, -1, 0)?;
         let exact = session.preview(39, 0, 0)?;
@@ -151,6 +157,48 @@ fn persistent_decoder_keeps_frame_order_and_exact_pixels_after_seeks() {
     assert_eq!(previous.image, second.image);
     assert_eq!(exact.image, first.image);
     assert_eq!(forward.image, third.image);
+}
+
+#[test]
+fn playback_keeps_the_covering_source_frame_until_the_next_presentation_timestamp() {
+    use super::decoder::Decoder;
+    let path = std::env::temp_dir().join(format!(
+        "nvsf-native-playback-intervals-{}.y4m",
+        std::process::id()
+    ));
+    let mut bytes = b"YUV4MPEG2 W4 H2 F25:1 Ip A1:1 C444\n".to_vec();
+    for luma in [16, 128, 235] {
+        bytes.extend_from_slice(b"FRAME\n");
+        bytes.extend_from_slice(&[luma; 8]);
+        bytes.extend_from_slice(&[128; 16]);
+    }
+    std::fs::write(&path, &bytes).unwrap();
+    let result = (|| -> Result<_> {
+        let mut reference = Decoder::open(&path)?;
+        let expected = [
+            reference.preview(0, 0, 0)?,
+            reference.preview(40, 0, 0)?,
+            reference.preview(80, 0, 0)?,
+        ];
+        let mut session = Decoder::open(&path)?;
+        let mut observed = Vec::new();
+        // Repeated and backward targets exercise both the retained window and real seeks.
+        for target in [0, 1, 39, 39, 40, 41, 79, 80, 119, 1, 40, 80, 119] {
+            observed.push((target, session.preview(target, 2, 0)?));
+        }
+        let ended = session.preview(120, 2, 0).is_err();
+        Ok((expected, observed, ended))
+    })();
+    let unchanged = std::fs::read(&path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    let (expected, observed, ended) = result.unwrap();
+    for (target, frame) in observed {
+        let expected = &expected[(target / 40) as usize];
+        assert_eq!(frame.time_ms, expected.time_ms, "target={target}");
+        assert_eq!(frame.image, expected.image, "target={target}");
+    }
+    assert!(ended, "The final source frame does not cover the clip end");
+    assert_eq!(unchanged, bytes);
 }
 
 #[test]

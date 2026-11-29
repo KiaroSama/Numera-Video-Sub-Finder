@@ -10,7 +10,7 @@ use tauri::Manager;
 #[path = "export_confirmation_tests.rs"]
 mod export_confirmation_tests;
 
-fn workspace() -> (tempfile::TempDir, tauri::App<tauri::test::MockRuntime>) {
+pub(crate) fn workspace() -> (tempfile::TempDir, tauri::App<tauri::test::MockRuntime>) {
     let directory = tempfile::tempdir().unwrap();
     let paths = nvsf_app::Paths::new(Some(directory.path())).unwrap();
     let log = nvsf_app::logging::Log::new(&paths, "nvsf-desktop");
@@ -22,7 +22,7 @@ fn workspace() -> (tempfile::TempDir, tauri::App<tauri::test::MockRuntime>) {
     (directory, app)
 }
 
-fn project() -> Project {
+pub(crate) fn project() -> Project {
     Project {
         schema: 1,
         source_hash: "a".repeat(64),
@@ -364,6 +364,7 @@ fn review_commands_reject_invalid_identity_without_loading_native_resources() {
             "en".into(),
             Rect::default(),
             at_ms,
+            None,
         ))
         .err()
         .unwrap()
@@ -373,6 +374,14 @@ fn review_commands_reject_invalid_identity_without_loading_native_resources() {
     let before =
         serde_json::to_vec(&files::current_project(host.clone()).unwrap().unwrap()).unwrap();
     assert_eq!(recognize(0, 0), "Invalid cue or preview timestamp");
+    assert_eq!(
+        recognize(99, 500),
+        "Cue no longer exists in the review project"
+    );
+    assert_eq!(
+        recognize(1, 1000),
+        "Cue preview time is outside the selected cue interval"
+    );
     assert_eq!(
         recognize(1, 360_000_000_000),
         "Invalid cue or preview timestamp"
@@ -393,12 +402,13 @@ fn review_commands_reject_invalid_identity_without_loading_native_resources() {
                 0,
                 0,
                 Rect::default(),
-                true
+                true,
+                None
             )
             .await
             .err()
             .unwrap(),
-            "Invalid cue/source preview timestamp"
+            "Invalid cue or preview timestamp"
         );
         assert_eq!(
             visual_retry::propose_visual_retry(
@@ -407,12 +417,13 @@ fn review_commands_reject_invalid_identity_without_loading_native_resources() {
                 1,
                 10_000,
                 Rect::default(),
-                true
+                true,
+                None
             )
             .await
             .err()
             .unwrap(),
-            "Invalid cue/source preview timestamp"
+            "Cue preview time is outside the source duration"
         );
         assert_eq!(
             visual_retry::propose_visual_retry(
@@ -421,7 +432,8 @@ fn review_commands_reject_invalid_identity_without_loading_native_resources() {
                 1,
                 0,
                 Rect::default(),
-                true
+                true,
+                None
             )
             .await
             .err()
@@ -740,9 +752,16 @@ fn denied_resource_commands_do_not_start_network_or_native_inference() {
             x: -1.0,
             ..Rect::default()
         };
-        let cue =
-            recognition::recognize_cue(host.clone(), "missing".into(), 1, "en".into(), invalid, 0)
-                .await;
+        let cue = recognition::recognize_cue(
+            host.clone(),
+            "missing".into(),
+            1,
+            "en".into(),
+            invalid,
+            0,
+            None,
+        )
+        .await;
         assert_eq!(
             cue.err().unwrap(),
             "Invalid input: region must be finite, nonempty and inside the image"

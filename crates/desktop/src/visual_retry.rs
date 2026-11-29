@@ -1,8 +1,8 @@
 use crate::{
-    model_manager,
+    files, model_manager, recognition,
     state::{Host, Result, blocking, lock},
 };
-use nvsf_core::Rect;
+use nvsf_core::{Project, Rect};
 use std::sync::atomic::Ordering;
 
 fn require_opt_in(enabled: bool) -> Result<()> {
@@ -53,6 +53,7 @@ pub async fn propose_visual_retry(
     at_ms: u64,
     region: Rect,
     enabled: bool,
+    project: Option<Project>,
 ) -> Result<nvsf_app::assistant::Proposal> {
     require_opt_in(enabled)?;
     region.validate().map_err(|e| e.to_string())?;
@@ -61,23 +62,15 @@ pub async fn propose_visual_retry(
     blocking(move || {
         let _operation = operation;
         let source = host.source(&token)?;
-        let hash = {
-            let project = lock(&host.0.project)?;
-            let project = project
-                .as_ref()
-                .ok_or_else(|| "Open a review project first".to_string())?;
-            if cue_id == 0
-                || at_ms > 359_999_999_999
-                || project
-                    .media
-                    .duration_ms
-                    .is_some_and(|duration| at_ms >= duration)
-            {
-                return Err("Invalid cue/source preview timestamp".into());
-            }
-            project.source_hash.clone()
+        let previous = lock(&host.0.project)?
+            .clone()
+            .ok_or_else(|| "Open a review project first".to_string())?;
+        let project = match project {
+            Some(project) => files::prepare_review_request(&host, &previous, project)?,
+            None => previous,
         };
-        if nvsf_app::storage::hash_file(&source).map_err(|e| e.to_string())? != hash {
+        let region = recognition::cue_region(&project, cue_id, region, at_ms)?;
+        if nvsf_app::storage::hash_file(&source).map_err(|e| e.to_string())? != project.source_hash {
             return Err("Linked video does not match the project's source fingerprint".into());
         }
         if host.0.model_cancel.load(Ordering::Acquire) {
@@ -86,13 +79,14 @@ pub async fn propose_visual_retry(
         host.0.log.event(
             "INFO",
             "VISUAL",
-            "Explicit original-crop proposal requested; current cue remains unchanged",
+            "Explicit source-color crop proposal with configured exclusions requested; current cue remains unchanged",
         );
-        nvsf_app::assistant::propose(
+        nvsf_app::assistant::propose_with_exclusions(
             &host.0.paths,
             &source,
             at_ms,
             region,
+            &project.config.exclusions,
             true,
             &host.0.model_cancel,
         )

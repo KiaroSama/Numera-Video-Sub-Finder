@@ -22,6 +22,7 @@ fn make_args(input: PathBuf, output: PathBuf) -> QueueAddArgs {
         exclude: vec![],
         start_ms: 0,
         end_ms: None,
+        segment: Vec::new(),
         threads: 2,
         overwrite: false,
         normalize_persian: false,

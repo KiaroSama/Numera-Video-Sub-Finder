@@ -218,7 +218,7 @@ impl Transport {
             self.ended = true;
         } else {
             self.position = position;
-            // The forward decoder may return a frame ahead of the requested time.
+            // Repeated covering frames must not stall requests as source time advances.
             if self.displayed.is_none_or(|pts| position > pts)
                 && self
                     .pending_seek
@@ -310,6 +310,15 @@ impl Transport {
             publish,
         }
     }
+}
+
+pub(crate) fn media_time_ms(seconds: f64) -> Option<u64> {
+    let time = seconds * 1000.0;
+    (time.is_finite() && time >= 0.0).then_some(time.floor() as u64)
+}
+
+pub(crate) fn native_seek_required(current_seconds: f64, at_ms: u64, ended: bool) -> bool {
+    ended || media_time_ms(current_seconds) != Some(at_ms)
 }
 
 pub(crate) const PACKET_LIMIT: usize = 8 * 1024 * 1024 + 24;

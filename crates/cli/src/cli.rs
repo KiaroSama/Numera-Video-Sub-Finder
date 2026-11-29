@@ -1,5 +1,5 @@
 use clap::{ArgAction, Parser, Subcommand};
-use nvsf_core::Rect;
+use nvsf_core::{Rect, TimelineSegment};
 use std::path::PathBuf;
 
 #[derive(Parser)]
@@ -174,6 +174,9 @@ pub(crate) struct ExtractArgs {
     pub(crate) start_ms: u64,
     #[arg(long)]
     pub(crate) end_ms: Option<u64>,
+    /// Repeat in chronological order; gaps are skipped. Invert negates colors for OCR.
+    #[arg(long, value_name = "START_MS:END_MS:ocr|invert|skip")]
+    pub(crate) segment: Vec<TimelineSegment>,
     #[arg(long, default_value_t = 2)]
     pub(crate) threads: usize,
     #[arg(long)]
@@ -219,6 +222,9 @@ pub(crate) struct BulkArgs {
     pub(crate) start_ms: u64,
     #[arg(long)]
     pub(crate) end_ms: Option<u64>,
+    /// Repeat in chronological order; source timestamps are preserved in every output.
+    #[arg(long, value_name = "START_MS:END_MS:ocr|invert|skip")]
+    pub(crate) segment: Vec<TimelineSegment>,
     #[arg(long, default_value_t = 2)]
     pub(crate) threads: usize,
     #[arg(long, default_value = "srt")]
@@ -434,6 +440,9 @@ pub(crate) struct QueueAddArgs {
     pub(crate) start_ms: u64,
     #[arg(long)]
     pub(crate) end_ms: Option<u64>,
+    /// Repeat in chronological order; gaps are skipped and invert negates OCR colors.
+    #[arg(long, value_name = "START_MS:END_MS:ocr|invert|skip")]
+    pub(crate) segment: Vec<TimelineSegment>,
     #[arg(long, default_value_t = 2)]
     pub(crate) threads: usize,
     #[arg(long)]

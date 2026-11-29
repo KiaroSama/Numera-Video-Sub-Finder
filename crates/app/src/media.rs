@@ -126,6 +126,24 @@ impl MediaRuntime {
         self.decode_inner(path, start_ms, end_ms, false, consume)
     }
 
+    /// Includes preroll and one frame at or after the end to bracket selected intervals.
+    /// The caller clips source intervals and never recognizes the boundary lookahead frame.
+    pub(crate) fn decode_with_preroll<F: FnMut(DecodedFrame) -> Result<bool>>(
+        &self,
+        path: &Path,
+        start_ms: u64,
+        end_ms: Option<u64>,
+        mut consume: F,
+    ) -> Result<()> {
+        if end_ms.is_some_and(|end| end <= start_ms) {
+            return Err(fail("Media decode end must be after start"));
+        }
+        self.decode_inner(path, start_ms, None, true, |frame| {
+            let boundary = end_ms.is_some_and(|end| frame.time_ms >= end);
+            Ok(consume(frame)? && !boundary)
+        })
+    }
+
     fn decode_inner<F: FnMut(DecodedFrame) -> Result<bool>>(
         &self,
         path: &Path,

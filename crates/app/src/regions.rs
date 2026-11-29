@@ -1,5 +1,5 @@
 use crate::{Paths, Result, fail, inference::Ocr, media};
-use nvsf_core::{Recognition, Rect};
+use nvsf_core::{ExtractConfig, Recognition, Rect};
 use std::path::Path;
 
 #[cfg(test)]
@@ -130,9 +130,44 @@ pub fn recognize_cue(
     region: Rect,
     language: &str,
 ) -> Result<Recognition> {
+    recognize_cue_with_preprocessing(paths, input, at_ms, region, language, &[], false)
+}
+
+/// Resolve preprocessing at the requested source time, including edited cue intervals.
+pub fn inversion_at(config: &ExtractConfig, at_ms: u64) -> Result<bool> {
+    config.validate_timeline()?;
+    if at_ms < config.start_ms || config.end_ms.is_some_and(|end| at_ms >= end) {
+        return Err(fail("Cue preview time is outside the extraction range"));
+    }
+    if config.timeline.is_empty() {
+        return Ok(false);
+    }
+    let segment = config
+        .timeline_segment_at(at_ms)
+        .and_then(|index| config.timeline.get(index))
+        .filter(|segment| segment.enabled)
+        .ok_or_else(|| fail("Cue preview time is excluded by the extraction timeline"))?;
+    Ok(segment.invert)
+}
+
+pub fn recognize_cue_with_preprocessing(
+    paths: &Paths,
+    input: &Path,
+    at_ms: u64,
+    region: Rect,
+    language: &str,
+    exclusions: &[Rect],
+    invert: bool,
+) -> Result<Recognition> {
+    region.validate()?;
+    if exclusions.len() > 32 {
+        return Err(fail("Cue recognition allows at most 32 exclusion regions"));
+    }
+    for exclusion in exclusions {
+        exclusion.validate()?;
+    }
     let frame = media::MediaRuntime::load(paths)?.preview(input, at_ms)?;
-    let (x, y, w, h) = region.pixels(frame.width(), frame.height())?;
-    let crop = image::imageops::crop_imm(&frame, x, y, w, h).to_image();
+    let crop = crate::preprocessing::region_crop(&frame, region, exclusions, invert)?;
     let mut ocr = Ocr::new(paths, language, "auto", 2, false)?;
     let boxes = ocr.detect(&crop)?;
     let mut text = Vec::new();

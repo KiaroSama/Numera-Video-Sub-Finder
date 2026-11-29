@@ -13,6 +13,9 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 #[path = "region_witness.rs"]
 mod region_witness;
 pub use region_witness::generate as generate_regions;
+#[path = "extraction_timeline_witness.rs"]
+mod timeline_witness;
+pub use timeline_witness::generate as generate_timeline;
 
 pub fn verify(input: &Path, data: &Path, root: &Path) -> Result<()> {
     if std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true")
@@ -110,6 +113,7 @@ pub fn verify(input: &Path, data: &Path, root: &Path) -> Result<()> {
             "Completed checkpoint fast path changed saved corrections or checkpoint bytes".into(),
         );
     }
+    let timeline = timeline_witness::verify(input, &paths, &root)?;
     let blank_output = root.join("excluded.srt");
     let blank = ExtractConfig {
         input: input.to_str().ok_or("Invalid source path")?.into(),
@@ -164,6 +168,8 @@ pub fn verify(input: &Path, data: &Path, root: &Path) -> Result<()> {
             at_ms: 500,
             region: Rect::new(0.0, 0.0, 1.0, 0.1)?,
             language: "en".into(),
+            exclusions: vec![],
+            invert: false,
         },
         &std::sync::atomic::AtomicBool::new(false),
     )
@@ -265,6 +271,7 @@ pub fn verify(input: &Path, data: &Path, root: &Path) -> Result<()> {
         &serde_json::to_vec_pretty(&serde_json::json!({
             "source_sha":std::env::var("GITHUB_SHA")?, "passed":true, "synthetic":true,
             "proof":["cancel after committed frame", "incompatible resume preservation", "active appearance resume", "saved Unicode correction export", "overwrite refusal", "completed checkpoint export without decoding", "balanced full exclusion", "real subtitle-region containment", "disconnected middle/bottom native proposals", "blank cue rejection", "verified model export/import and corrupt replacement refusal", "installed default reuse and verified bundled seed with corrupt candidate refusal"],
+            "timeline": timeline,
             "not_proved":["real-language quality", "native pause UI", "power-loss durability"],
             "elapsed_ms":started.elapsed().as_millis()
         }))?,

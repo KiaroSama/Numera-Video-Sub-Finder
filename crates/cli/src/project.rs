@@ -255,9 +255,9 @@ fn run_re_ocr(
 ) -> Result<i32> {
     let mut loaded = storage::load_project(project_path)?;
     verify_source_hash(&loaded, input)?;
-    let (cue_start, cue_track) = {
+    let (cue_start, cue_end, cue_track) = {
         let cue = project_ops::find_cue(&loaded, id)?;
-        (cue.start_ms, cue.track)
+        (cue.start_ms, cue.end_ms, cue.track)
     };
     let lang = language.unwrap_or_else(|| loaded.config.language.clone());
     if nvsf_core::languages::find(&lang).is_none() {
@@ -267,6 +267,21 @@ fn run_re_ocr(
     }
     let rect = resolve_region(&loaded, cue_track, region)?;
     let time_ms = at_ms.unwrap_or(cue_start);
+    if time_ms < cue_start || time_ms >= cue_end {
+        return Err(nvsf_app::fail(
+            "Cue preview time is outside the selected cue interval",
+        ));
+    }
+    if loaded
+        .media
+        .duration_ms
+        .is_some_and(|duration| time_ms >= duration)
+    {
+        return Err(nvsf_app::fail(
+            "Cue preview time is outside the source duration",
+        ));
+    }
+    let invert = nvsf_app::regions::inversion_at(&loaded.config, time_ms)?;
     let (response, _) = native_request::supervise(
         paths,
         input,
@@ -274,6 +289,8 @@ fn run_re_ocr(
             at_ms: time_ms,
             region: rect,
             language: lang.clone(),
+            exclusions: loaded.config.exclusions.clone(),
+            invert,
         },
         &control.cancel,
     )?;
@@ -331,13 +348,35 @@ fn run_visual_retry(
     }
     let mut loaded = storage::load_project(project_path)?;
     verify_source_hash(&loaded, input)?;
-    let (cue_start, cue_track) = {
+    let (cue_start, cue_end, cue_track) = {
         let cue = project_ops::find_cue(&loaded, id)?;
-        (cue.start_ms, cue.track)
+        (cue.start_ms, cue.end_ms, cue.track)
     };
     let rect = resolve_region(&loaded, cue_track, region)?;
     let time_ms = at_ms.unwrap_or(cue_start);
-    let proposal = assistant::propose(paths, input, time_ms, rect, true, &control.cancel)?;
+    if time_ms < cue_start || time_ms >= cue_end {
+        return Err(nvsf_app::fail(
+            "Visual retry time is outside the selected cue interval",
+        ));
+    }
+    if loaded
+        .media
+        .duration_ms
+        .is_some_and(|duration| time_ms >= duration)
+    {
+        return Err(nvsf_app::fail(
+            "Visual retry time is outside the source duration",
+        ));
+    }
+    let proposal = assistant::propose_with_exclusions(
+        paths,
+        input,
+        time_ms,
+        rect,
+        &loaded.config.exclusions,
+        true,
+        &control.cancel,
+    )?;
     let mut applied = false;
     let mut saved = None;
     if apply {
@@ -542,6 +581,71 @@ mod tests {
 
         // Missing cue ID and mismatched source hash fail closed in ReOcr and VisualRetry.
         let control = Control::default();
+        for at_ms in [999, 3000] {
+            let error = run_re_ocr(
+                &paths,
+                &proj_path,
+                1,
+                &video,
+                None,
+                None,
+                Some(at_ms),
+                false,
+                None,
+                &control,
+            )
+            .unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains("outside the selected cue interval")
+            );
+            let error = run_visual_retry(
+                &paths,
+                &proj_path,
+                1,
+                &video,
+                true,
+                None,
+                Some(at_ms),
+                false,
+                None,
+                &control,
+            )
+            .unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains("outside the selected cue interval")
+            );
+        }
+        let mut excluded = proj.clone();
+        excluded.config.timeline = vec![nvsf_core::TimelineSegment {
+            start_ms: 1000,
+            end_ms: 3000,
+            enabled: false,
+            invert: false,
+        }];
+        let excluded_path = dir.join("excluded.nvsf");
+        storage::save_project(&excluded, &excluded_path).unwrap();
+        let error = run_re_ocr(
+            &paths,
+            &excluded_path,
+            1,
+            &video,
+            None,
+            None,
+            None,
+            false,
+            None,
+            &control,
+        )
+        .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("excluded by the extraction timeline")
+        );
         assert!(
             run(
                 &paths,

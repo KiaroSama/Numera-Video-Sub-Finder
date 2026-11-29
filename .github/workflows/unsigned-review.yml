@@ -180,6 +180,39 @@ jobs:
           $guardArgs = @('smoke','--cli',"target/release/nvsf$ext",'--fixture-dir','.ci-work/fixtures','--data-root','.ci-work/data')
           & $env:CI_XTASK ci-guard --name pr-cli-smoke --wall-seconds 210 --idle-seconds 90 --executable $xtask -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'Native OCR CLI smoke failed' }
+      - name: Actual native Japanese specialist numeric admission
+        timeout-minutes: 3
+        run: |
+          $ext = if ($IsWindows) { '.exe' } else { '' }
+          $xtask = Join-Path $env:GITHUB_WORKSPACE "target/release/xtask$ext"
+          $guardArgs = @('specialist','--fixture-dir','.ci-work/fixtures','--data-root','.ci-work/data','--output','.ci-work/specialist')
+          & $env:CI_XTASK ci-guard --name pr-specialist --wall-seconds 120 --idle-seconds 60 --executable $xtask -- @guardArgs
+          if ($LASTEXITCODE -ne 0) { throw 'Actual specialist numeric model admission failed' }
+      - name: Explicit isolated optional visual model provisioning
+        timeout-minutes: 21
+        run: |
+          $ext = if ($IsWindows) { '.exe' } else { '' }
+          $xtask = Join-Path $env:GITHUB_WORKSPACE "target/release/xtask$ext"
+          $guardArgs = @('visual-models','--data-root','.ci-work/visual-data')
+          & $env:CI_XTASK ci-guard --name pr-visual-models --wall-seconds 1200 --idle-seconds 60 --executable $xtask -- @guardArgs
+          if ($LASTEXITCODE -ne 0) { throw 'Hash-bound optional visual model provisioning failed' }
+      - name: Actual supervised optional visual numeric admission
+        timeout-minutes: 3
+        run: |
+          $ext = if ($IsWindows) { '.exe' } else { '' }
+          $xtask = Join-Path $env:GITHUB_WORKSPACE "target/release/xtask$ext"
+          $guardArgs = @('visual-model','--fixture-dir','.ci-work/fixtures','--data-root','.ci-work/visual-data','--output','.ci-work/visual-evidence')
+          & $env:CI_XTASK ci-guard --name pr-visual-model --wall-seconds 120 --idle-seconds 60 --executable $xtask -- @guardArgs
+          if ($LASTEXITCODE -ne 0) { throw 'Actual optional visual numeric model admission failed' }
+      - name: Actual representative language extraction and cue recognition
+        timeout-minutes: 9
+        run: |
+          $ext = if ($IsWindows) { '.exe' } else { '' }
+          $xtask = Join-Path $env:GITHUB_WORKSPACE "target/release/xtask$ext"
+          $ffmpeg = "$env:GITHUB_WORKSPACE/.ci-work/native/installed/${{ matrix.triplet }}/tools/ffmpeg/ffmpeg$ext"
+          $guardArgs = @('multilingual','--cli',"$env:GITHUB_WORKSPACE/target/release/nvsf$ext",'--ffmpeg',$ffmpeg,'--data-root','.ci-work/data','--output','.ci-work/multilingual')
+          & $env:CI_XTASK ci-guard --name pr-multilingual --wall-seconds 510 --idle-seconds 90 --executable $xtask -- @guardArgs
+          if ($LASTEXITCODE -ne 0) { throw 'Actual representative multilingual OCR witness failed' }
       - name: Real instrumented desktop GUI acceptance
         timeout-minutes: 5
         run: |
@@ -206,13 +239,47 @@ jobs:
             schema = 1; source_sha = $env:GITHUB_SHA; target = '${{ matrix.id }}'
             run_id = $env:GITHUB_RUN_ID; run_attempt = $env:GITHUB_RUN_ATTEMPT
             passed = $passed; unsigned_review = $true; release_qualified = $false
-            scope = @('native adapter','Rust contract suites','WASM build','desktop build','native OCR smoke','instrumented GUI')
+            scope = @('native adapter','Rust contract suites','WASM build','desktop build','native OCR smoke','representative multilingual extraction and cue recognition','Japanese specialist numeric admission','isolated optional visual numeric admission','instrumented GUI')
           }
           $record | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath "$destination/review.json" -Encoding utf8NoBOM
-          $suites = '.ci-work/packages/reports/${{ matrix.id }}-suites.json'
-          if (Test-Path -LiteralPath $suites) { Copy-Item -LiteralPath $suites -Destination "$destination/suites.json" }
-          if (Test-Path -LiteralPath '.ci-work/gui-evidence') {
-            Copy-Item -LiteralPath '.ci-work/gui-evidence' -Destination "$destination/gui" -Recurse
+          $script:reviewBytes = [long](Get-Item -LiteralPath "$destination/review.json").Length
+          $script:reviewFiles = 1
+          function Add-ReviewFile([IO.FileInfo]$File, [string]$Relative) {
+            if (($File.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Directory)) -or $File.Length -le 0 -or $File.Length -gt 8MB -or $script:reviewFiles -ge 128 -or $script:reviewBytes + $File.Length -gt 64MB) {
+              throw "Unsafe, empty or oversized unsigned review file: $Relative"
+            }
+            $output = Join-Path $destination $Relative
+            [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($output)) | Out-Null
+            [IO.File]::Copy($File.FullName, $output, $false)
+            $copied = Get-Item -LiteralPath $output
+            if ($copied.Length -ne $File.Length -or $script:reviewBytes + $copied.Length -gt 64MB) {
+              throw "Unsigned review input changed while copying: $Relative"
+            }
+            $script:reviewBytes += $copied.Length
+            $script:reviewFiles++
+          }
+          $reports = [ordered]@{
+            'suites.json' = '.ci-work/packages/reports/${{ matrix.id }}-suites.json'
+            'gui/gui-report.json' = '.ci-work/gui-evidence/gui-report.json'
+            'specialist.json' = '.ci-work/specialist/specialist.json'
+            'visual-model.json' = '.ci-work/visual-evidence/visual-model-report.json'
+            'multilingual.json' = '.ci-work/multilingual/multilingual-report.json'
+            'extraction-lifecycle.json' = '.ci-work/fixtures/extraction-lifecycle/report.json'
+            'native-inventory.json' = '.ci-work/native-notices/native-inventory.json'
+          }
+          foreach ($entry in $reports.GetEnumerator()) {
+            if (Test-Path -LiteralPath $entry.Value -PathType Leaf) {
+              Add-ReviewFile (Get-Item -LiteralPath $entry.Value) $entry.Key
+            } elseif ($passed) { throw "Missing required unsigned review receipt: $($entry.Key)" }
+          }
+          if (Test-Path -LiteralPath '.ci-work/gui-evidence' -PathType Container) {
+            $guiRoot = (Get-Item -LiteralPath '.ci-work/gui-evidence').FullName
+            foreach ($file in Get-ChildItem -LiteralPath $guiRoot -File -Recurse | Where-Object { $_.Extension -in '.json','.png' -and $_.Name -cne 'gui-report.json' } | Sort-Object FullName) {
+              Add-ReviewFile $file (Join-Path 'gui' ([IO.Path]::GetRelativePath($guiRoot, $file.FullName)))
+            }
+          }
+          if (Test-Path -LiteralPath '.ci-work/specialist/numeric-crop.png' -PathType Leaf) {
+            Add-ReviewFile (Get-Item -LiteralPath '.ci-work/specialist/numeric-crop.png') 'specialist-numeric-crop.png'
           }
           Write-Host "[$stamp UTC] [INFO] [PR-REVIEW] Recorded unsigned scope and source; producer success=$passed"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -222,13 +289,51 @@ jobs:
           path: .ci-work/pr-review/
           if-no-files-found: error
           retention-days: 7
+      - name: Stage bounded failure diagnostics
+        if: failure()
+        timeout-minutes: 2
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Write-ReviewLog([ValidateSet('INFO','WARNING','ERROR','DEBUG')][string]$Level, [string]$Message) {
+            Write-Host "[$([DateTime]::UtcNow.ToString('yyyy-MM-dd HH:mm:ss')) UTC] [$Level] [PR-REVIEW] $Message"
+          }
+          try {
+            $destination = '.ci-work/pr-diagnostics/${{ matrix.id }}'
+            New-Item -ItemType Directory -Force -Path $destination | Out-Null
+            $remaining = [long]16MB
+            $count = 0
+            foreach ($directory in '.ci-work/logs','.ci-work/captures','.ci-work/visual-data/logs','.ci-work/multilingual') {
+              if (-not (Test-Path -LiteralPath $directory -PathType Container)) { continue }
+              foreach ($file in Get-ChildItem -LiteralPath $directory -File -Recurse | Where-Object { $_.Extension -in '.log','.txt','.json' } | Sort-Object FullName) {
+                if ($count -ge 64 -or $remaining -le 0) { break }
+                if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+                $take = [long][Math]::Min([long]1MB, [Math]::Min($file.Length, $remaining))
+                if ($take -le 0) { continue }
+                $output = Join-Path $destination ([IO.Path]::GetRelativePath($env:GITHUB_WORKSPACE, $file.FullName))
+                [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($output)) | Out-Null
+                $source = [IO.File]::OpenRead($file.FullName)
+                try {
+                  [void]$source.Seek(-$take, [IO.SeekOrigin]::End)
+                  $bytes = [byte[]]::new([int]$take)
+                  $source.ReadExactly($bytes, 0, $bytes.Length)
+                  [IO.File]::WriteAllBytes($output, $bytes)
+                } finally { $source.Dispose() }
+                $remaining -= $take
+                $count++
+                if ($take -lt $file.Length) { Write-ReviewLog WARNING 'Retained a bounded diagnostic tail' }
+              }
+            }
+            Write-ReviewLog DEBUG 'Only text/JSON log tails are included; no models or runtime binaries'
+            Write-ReviewLog INFO "Staged $count diagnostic files within the 16 MiB limit"
+          } catch {
+            Write-ReviewLog ERROR 'Bounded diagnostic staging failed'
+            throw
+          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: unsigned-diagnostics-${{ matrix.id }}-${{ github.sha }}
-          path: |
-            .ci-work/logs/
-            .ci-work/captures/
+          path: .ci-work/pr-diagnostics/
           if-no-files-found: warn
           retention-days: 7
   required:
@@ -255,11 +360,18 @@ jobs:
           test "$NATIVE" = success
           for target in linux-x64 linux-arm64 windows-x64 windows-arm64; do
             directory=".ci-work/unsigned-review/$target"
-            jq -e --arg sha "$GITHUB_SHA" --arg target "$target" '.source_sha==$sha and .target==$target and .passed==true and .unsigned_review==true and .release_qualified==false' "$directory/review.json" >/dev/null
-            for report in "$directory/suites.json" "$directory/gui/gui-report.json"; do
-              jq -e --arg sha "$GITHUB_SHA" --arg target "$target" '.source_sha==$sha and .target==$target and .passed==true and .tests>0 and .failed==0 and .skipped==0' "$report" >/dev/null
+            jq -e --arg sha "$GITHUB_SHA" --arg target "$target" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" '.schema==1 and .source_sha==$sha and .target==$target and .run_id==$run and .run_attempt==$attempt and .passed==true and .unsigned_review==true and .release_qualified==false' "$directory/review.json" >/dev/null
+            for kind in suites gui/gui-report specialist visual-model multilingual; do
+              minimum=1
+              case "$kind" in
+                multilingual) minimum=7; case "$target" in windows-*) minimum=6 ;; esac ;;
+              esac
+              jq -e --arg sha "$GITHUB_SHA" --arg target "$target" --argjson minimum "$minimum" '.schema==1 and .source_sha==$sha and .target==$target and .passed==true and (.tests|type)=="number" and .tests>=$minimum and .failed==0 and .skipped==0' "$directory/$kind.json" >/dev/null
             done
-            log DEBUG "Validated source-bound Rust and GUI receipts for $target"
+            jq -e --arg sha "$GITHUB_SHA" --arg target "$target" '.schema==1 and .source_sha==$sha and .target==$target and .ffmpeg_version=="9.0.3" and .ffmpeg_source_commit=="76c070aa057b590b75343e848f8b98b03c496572" and .tesseract_version=="5.5.5" and .tesseract_source_commit=="4292f6890aa86ef64eba32090358f40f69dd6d28" and (.runtime_files|length)>0' "$directory/native-inventory.json" >/dev/null
+            jq -e --arg sha "$GITHUB_SHA" '.source_sha==$sha and .passed==true and .timeline.passed==true and (.timeline.actual_intervals|length)>0' "$directory/extraction-lifecycle.json" >/dev/null
+            jq -e '.add==true and .split==true and .razor==true and .invert_preview==true and .undo_redo==true and .clean_reset==true and .native_picker_or_physical_drag_qualified==false' "$directory/gui/ocr-timeline.json" >/dev/null
+            log DEBUG "Validated source-bound native/model suites and the separate extraction/GUI timeline receipts for $target"
           done
           log WARNING 'Signing, packages, physical GPU, corpus accuracy and full release qualification remain outside this review'
           log INFO 'All four unsigned source-review targets passed'

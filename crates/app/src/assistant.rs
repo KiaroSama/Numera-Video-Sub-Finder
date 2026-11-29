@@ -87,6 +87,19 @@ pub fn propose(
     enabled: bool,
     cancel: &AtomicBool,
 ) -> Result<Proposal> {
+    propose_with_exclusions(paths, input, at_ms, region, &[], enabled, cancel)
+}
+
+/// Keeps source colors for visual review while honoring configured exclusion masks.
+pub fn propose_with_exclusions(
+    paths: &Paths,
+    input: &Path,
+    at_ms: u64,
+    region: Rect,
+    exclusions: &[Rect],
+    enabled: bool,
+    cancel: &AtomicBool,
+) -> Result<Proposal> {
     if !enabled {
         return Err(fail("Local visual retry requires explicit opt-in"));
     }
@@ -96,7 +109,11 @@ pub fn propose(
     let (response, _) = crate::native_request::supervise(
         paths,
         input,
-        crate::native_request::Operation::Visual { at_ms, region },
+        crate::native_request::Operation::Visual {
+            at_ms,
+            region,
+            exclusions: exclusions.to_vec(),
+        },
         cancel,
     )?;
     match response {
@@ -110,16 +127,11 @@ pub(crate) fn run_proposal(
     input: &Path,
     at_ms: u64,
     region: Rect,
+    exclusions: &[Rect],
     directory: &Path,
 ) -> Result<Proposal> {
     let frame = media::MediaRuntime::load(paths)?.preview(input, at_ms)?;
-    let (x, y, w, h) = region.pixels(frame.width(), frame.height())?;
-    if u64::from(w) * u64::from(h) > 1_003_520 {
-        return Err(fail(
-            "Visual retry crop exceeds the model's pixel budget; choose a tighter region",
-        ));
-    }
-    let crop = image::imageops::crop_imm(&frame, x, y, w, h).to_image();
+    let crop = visual_crop(&frame, region, exclusions)?;
     if constant_crop(&crop) {
         return Ok(unreadable("Blank/constant crop; no model invocation"));
     }
@@ -296,6 +308,20 @@ fn diagnostic_reason(text: &str) -> &'static str {
     "unclassified native runtime failure"
 }
 
+fn visual_crop(
+    frame: &image::RgbImage,
+    region: Rect,
+    exclusions: &[Rect],
+) -> Result<image::RgbImage> {
+    let (_, _, width, height) = region.pixels(frame.width(), frame.height())?;
+    if u64::from(width) * u64::from(height) > 1_003_520 {
+        return Err(fail(
+            "Visual retry crop exceeds the model's pixel budget; choose a tighter region",
+        ));
+    }
+    crate::preprocessing::region_crop(frame, region, exclusions, false)
+}
+
 fn constant_crop(crop: &image::RgbImage) -> bool {
     let mut min = [255u8; 3];
     let mut max = [0u8; 3];
@@ -403,5 +429,25 @@ mod tests {
         assert!(super::constant_crop(&crop));
         crop.put_pixel(1, 1, image::Rgb([230, 230, 230]));
         assert!(!super::constant_crop(&crop));
+    }
+
+    #[test]
+    fn visual_crops_preserve_source_colors_and_blacken_excluded_pixels() {
+        let frame = image::RgbImage::from_fn(4, 2, |x, y| {
+            image::Rgb([20 + x as u8 * 10, 40 + y as u8 * 10, 80])
+        });
+        let source = frame.clone();
+        let region = nvsf_core::Rect::new(0.0, 0.0, 1.0, 1.0).unwrap();
+        let exclusion = nvsf_core::Rect::new(0.25, 0.0, 0.5, 1.0).unwrap();
+        let crop = super::visual_crop(&frame, region, &[exclusion]).unwrap();
+        for y in 0..2 {
+            assert_eq!(crop.get_pixel(0, y), source.get_pixel(0, y));
+            assert_eq!(crop.get_pixel(3, y), source.get_pixel(3, y));
+            assert_eq!(*crop.get_pixel(1, y), image::Rgb([0, 0, 0]));
+            assert_eq!(*crop.get_pixel(2, y), image::Rgb([0, 0, 0]));
+        }
+        assert_eq!(frame, source);
+        let masked = super::visual_crop(&frame, region, &[region]).unwrap();
+        assert!(super::constant_crop(&masked));
     }
 }

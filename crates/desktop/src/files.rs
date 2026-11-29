@@ -20,6 +20,14 @@ mod project_save;
 mod project_staging;
 pub(crate) use project_staging::apply_project_edits;
 
+pub(crate) fn prepare_review_request(
+    host: &Host,
+    previous: &Project,
+    project: Project,
+) -> Result<Project> {
+    project_staging::prepare_project(host, Some(previous), project, None)
+}
+
 #[derive(Clone, Default)]
 pub(crate) struct ProjectFiles(Arc<Mutex<ProjectPaths>>);
 

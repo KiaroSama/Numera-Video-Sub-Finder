@@ -6,8 +6,9 @@ Application-owned code is GPL-3.0-or-later; see LICENSE. Native dependencies, mo
 |---|---|---|
 | Rust / Rust standard library | rust-toolchain.toml 1.100.1 | MIT / Apache-2.0; preserve notices |
 | Tauri 2 / Leptos 0.8 | Cargo.lock and crate manifests | MIT / Apache-2.0 families; preserve exact package licenses |
-| FFmpeg 9.0.2 | vcpkg baseline e456309491fd875487bf02b8a0dca76c1b1b00cc, vcpkg.json features | Applicable LGPL/GPL terms depend on exact features; nonfree disabled; preserve configuration and corresponding source |
-| Tesseract 5.5.4 / Leptonica | Tesseract tag5.5.4 commit7e548e6eff172f38f97664afe7f7ce40db36c8d6 via ci/ports/tesseract; Leptonica at the unchanged vcpkg baseline | Apache-2.0 / BSD-style; preserve native notices |
+| FFmpeg 9.0.3 | Tag n9.0.3 commit 76c070aa057b590b75343e848f8b98b03c496572 via ci/ports/ffmpeg; unchanged vcpkg.json features | Applicable LGPL/GPL terms depend on exact features; nonfree disabled; preserve configuration and corresponding source |
+| FFmpeg vcpkg overlay recipe and patches | Adapted from Microsoft vcpkg e456309491fd875487bf02b8a0dca76c1b1b00cc; source archive SHA512 pinned in portfile.cmake; upstreamed chroma-position hunk omitted while Windows ARM Vulkan guard remains | MIT; Microsoft license retained in ci/ports/ffmpeg/LICENSE.vcpkg.txt and native package notices |
+| Tesseract 5.5.5 / Leptonica | Tesseract tag5.5.5 commit4292f6890aa86ef64eba32090358f40f69dd6d28 via ci/ports/tesseract; Leptonica at the unchanged vcpkg baseline | Apache-2.0 / BSD-style; preserve native notices |
 | Tesseract vcpkg overlay recipe and patches | Adapted from Microsoft vcpkg e456309491fd875487bf02b8a0dca76c1b1b00cc; source archive SHA512 pinned in portfile.cmake; redundant upstream-included MSVC patch omitted | MIT; Microsoft copyright/license retained in ci/ports/tesseract/LICENSE.vcpkg.txt and native package notices |
 | ONNX Runtime 1.31.0 | ci/targets.json and ci/gpu-lock.json official Microsoft NuGet package hashes | MIT; preserve notices, runtime licenses and exact build provenance |
 | glib 0.18.5 (security-patched) | patches/glib-0.18.5, crates.io 0.18.5 plus the upstream glib 0.20.0 fix for GHSA-wrw7-89jp-8q8g (see patches/glib-0.18.5/PATCHED.md) | MIT; LICENSE and COPYRIGHT kept in the patched copy |

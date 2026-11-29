@@ -185,8 +185,8 @@ fn CueEditor(ui: Ui) -> impl IntoView {
             <div class="button-row"><button data-testid="cue-recognize" disabled=move ||!ui.review_editable()||ui.draft_dirty.get()||!ui.review_source_linked() on:click=move |_|{
                 if !ui.review_source_linked(){return;}let Some(source)=ui.source.get_untracked()else{return;};let Some(cue)=ui.selected_cue()else{return;};
                 let revision=ui.revision.get_untracked();
-                let setup=ui.project.with_untracked(|p|p.as_ref().map(|p|(p.config.language.clone(),p.config.regions.get(cue.track as usize).copied())));
-                if let Some((language,Some(region)))=setup{ui.request::<nvsf_core::Recognition>("recognize_cue",json!({"token":source.token,"cueId":cue.id,"atMs":cue.start_ms+(cue.end_ms-cue.start_ms)/2,"language":language,"region":region}),move |recognition|{
+                let setup=ui.project.with_untracked(|p|p.as_ref().map(|p|(p.config.language.clone(),p.config.regions.get(cue.track as usize).copied(),p.clone())));
+                if let Some((language,Some(region),project))=setup{ui.request::<nvsf_core::Recognition>("recognize_cue",json!({"token":source.token,"cueId":cue.id,"atMs":cue.start_ms+(cue.end_ms-cue.start_ms)/2,"language":language,"region":region,"project":project}),move |recognition|{
                     let result=helpers::OcrProposal{cue_id:cue.id,revision,recognition};
                     if result.is_current(ui.selected.get_untracked(),ui.revision.get_untracked()){proposal.set(Some(result));}
                 });}

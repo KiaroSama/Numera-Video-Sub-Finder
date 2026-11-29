@@ -42,6 +42,7 @@ pub(crate) struct Studio {
     pub(crate) native_video_ready: RwSignal<bool>,
     pub(crate) native_playing: RwSignal<bool>,
     pub(crate) scrubbing: RwSignal<bool>,
+    pub(crate) thumbnail_busy: RwSignal<bool>,
     pub(crate) extract_video: crate::player_media::VideoRef,
     pub(crate) review_video: crate::player_media::VideoRef,
     pub(crate) playing: RwSignal<bool>,
@@ -53,6 +54,8 @@ pub(crate) struct Studio {
     pub(crate) close_open: RwSignal<bool>,
     pub(crate) transport: RwSignal<crate::transport::Transport>,
     pub(crate) frame_duration: RwSignal<Option<u64>>,
+    pub(crate) timeline_in: RwSignal<u64>,
+    pub(crate) timeline_out: RwSignal<Option<u64>>,
     history: RwSignal<History<ExtractEdit>>,
     pub(crate) source_generation: RwSignal<u64>,
 }
@@ -75,6 +78,7 @@ impl Studio {
             native_video_ready: RwSignal::new(false),
             native_playing: RwSignal::new(false),
             scrubbing: RwSignal::new(false),
+            thumbnail_busy: RwSignal::new(false),
             extract_video: NodeRef::new(),
             review_video: NodeRef::new(),
             playing: RwSignal::new(false),
@@ -86,6 +90,8 @@ impl Studio {
             close_open: RwSignal::new(false),
             transport: RwSignal::new(crate::transport::Transport::default()),
             frame_duration: RwSignal::new(None),
+            timeline_in: RwSignal::new(0),
+            timeline_out: RwSignal::new(None),
             history: RwSignal::new(History::default()),
             source_generation: RwSignal::new(0),
         }
@@ -101,6 +107,8 @@ impl Studio {
         self.transport
             .update(crate::transport::Transport::reset_source);
         self.frame_duration.set(None);
+        self.timeline_in.set(0);
+        self.timeline_out.set(None);
         self.source_generation.update(|generation| *generation += 1);
         self.initial.set(false);
         self.playing.set(false);

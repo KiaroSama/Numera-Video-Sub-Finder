@@ -73,6 +73,8 @@ pub struct ExtractConfig {
     pub exclusions: Vec<Rect>,
     pub start_ms: u64,
     pub end_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub timeline: Vec<crate::TimelineSegment>,
     pub threads: usize,
     pub overwrite: bool,
     pub normalize_persian: bool,
@@ -94,6 +96,7 @@ impl Default for ExtractConfig {
             exclusions: vec![],
             start_ms: 0,
             end_ms: None,
+            timeline: Vec::new(),
             threads: 2,
             overwrite: false,
             normalize_persian: false,
@@ -110,6 +113,7 @@ impl ExtractConfig {
     }
 
     fn validate_paths(&self, require_output: bool) -> Result<()> {
+        self.validate_timeline()?;
         if self.input.is_empty()
             || (require_output && self.output.is_empty())
             || self.input == self.output

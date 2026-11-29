@@ -117,6 +117,16 @@ pub(crate) fn RoiCanvas(
     let bounds = NodeRef::<leptos::html::Div>::new();
     let zoom_start = zoom_tool::enable_zoom_tool(ui, viewport, bounds);
     let alt = RwSignal::new(false);
+    let inverted = move || {
+        editor
+            && ui.config.with(|config| {
+                config
+                    .timeline_segment_at(ui.time.get())
+                    .is_some_and(|index| {
+                        config.timeline[index].enabled && config.timeline[index].invert
+                    })
+            })
+    };
     let key_down = window_event_listener(ev::keydown, move |e| alt.set(e.alt_key()));
     let key_up = window_event_listener(ev::keyup, move |e| alt.set(e.alt_key()));
     let reset_alt = window_event_listener(ev::blur, move |_| alt.set(false));
@@ -208,6 +218,7 @@ pub(crate) fn RoiCanvas(
     };
     view! {
         <div class="frame" class:editable=editor node_ref=bounds
+            class:ocr-inverted=inverted data-ocr-inverted=move ||inverted().to_string()
             class:hand-tool-active=move ||ui.studio.tool.get() == CanvasTool::Hand
             class:zoom-tool-active=move ||ui.studio.tool.get() == CanvasTool::Zoom
             class:panning=move ||panning.get()
@@ -233,7 +244,7 @@ pub(crate) fn RoiCanvas(
                     ui.toggle_focus_mode();
                 }
             }>
-            <img class="source-frame" src=move ||ui.preview_url.get() alt="Original decoded source frame" draggable="false"/>
+            <img class="source-frame" src=move ||ui.preview_url.get() alt=move ||if inverted(){"Color-inverted preview for OCR; original video is unchanged"}else{"Original decoded source frame"} draggable="false"/>
             <SourceVideo ui editor/>
             {move ||regions(false)}{move ||regions(true)}
             {editor.then(||view! {{move ||ui.studio.zoom_hud.get().map(|zoom|view! {

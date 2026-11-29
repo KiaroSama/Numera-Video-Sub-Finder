@@ -7,6 +7,7 @@ pub mod maintenance;
 pub mod media_abi;
 mod refinement;
 mod time;
+mod timeline;
 mod tracking;
 mod types;
 
@@ -15,6 +16,7 @@ pub use export::*;
 pub use geometry::*;
 pub use refinement::*;
 pub use time::*;
+pub use timeline::*;
 pub use tracking::*;
 pub use types::*;
 

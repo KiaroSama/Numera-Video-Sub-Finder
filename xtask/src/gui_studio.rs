@@ -68,7 +68,7 @@ pub fn verify_setup_dirty(driver: &Driver, output: &Path) -> Result<()> {
             "native_dialog_or_physical_input_qualified": false,
         }))?,
     )?;
-    Ok(())
+    crate::gui_timeline::verify(driver, output)
 }
 
 /// Verifies Extract layout, editable regions, playback, canvas tools and shortcuts.

@@ -16,6 +16,8 @@ mod queue;
 #[cfg(test)]
 mod queue_tests;
 mod recognition;
+#[cfg(test)]
+mod recognition_tests;
 mod resume;
 #[cfg(test)]
 mod resume_tests;

@@ -46,16 +46,18 @@ impl<T> History<T> {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod extract {
     use nvsf_core::{ExtractConfig, Rect};
 
+    #[cfg(target_arch = "wasm32")]
     #[derive(Clone, Copy, PartialEq, Eq)]
     pub(crate) struct RegionId {
         pub(crate) excluded: bool,
         pub(crate) index: usize,
     }
 
+    #[cfg(target_arch = "wasm32")]
     impl RegionId {
         pub(crate) fn list(self, config: &ExtractConfig) -> &[Rect] {
             if self.excluded {
@@ -80,6 +82,7 @@ mod extract {
         exclusions: Vec<Rect>,
         start: u64,
         end: Option<u64>,
+        timeline: Vec<nvsf_core::TimelineSegment>,
     }
 
     impl ExtractEdit {
@@ -89,6 +92,7 @@ mod extract {
                 exclusions: config.exclusions.clone(),
                 start: config.start_ms,
                 end: config.end_ms,
+                timeline: config.timeline.clone(),
             }
         }
 
@@ -97,6 +101,7 @@ mod extract {
             config.exclusions = self.exclusions;
             config.start_ms = self.start;
             config.end_ms = self.end;
+            config.timeline = self.timeline;
         }
     }
 }
@@ -107,6 +112,30 @@ pub(crate) use extract::{ExtractEdit, RegionId};
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn timeline_edits_travel_with_regions_and_global_range() {
+        let mut config = nvsf_core::ExtractConfig::default();
+        let mut history = History::default();
+        history.push(extract::ExtractEdit::snapshot(&config));
+        config.timeline.push(nvsf_core::TimelineSegment {
+            start_ms: 20,
+            end_ms: 60,
+            enabled: true,
+            invert: true,
+        });
+        let changed = config.clone();
+        let previous = history
+            .undo(extract::ExtractEdit::snapshot(&config))
+            .unwrap();
+        previous.restore(&mut config);
+        assert!(config.timeline.is_empty());
+        let next = history
+            .redo(extract::ExtractEdit::snapshot(&config))
+            .unwrap();
+        next.restore(&mut config);
+        assert_eq!(config, changed);
+    }
 
     #[test]
     fn undo_and_redo_restore_the_previous_and_next_state() {

@@ -97,6 +97,77 @@ struct TimedFrame {
     duration: u64,
 }
 
+#[derive(Default)]
+struct PreviewFrames {
+    current: Option<TimedFrame>,
+    ahead: Option<TimedFrame>,
+}
+
+impl PreviewFrames {
+    fn can_continue(&self, target: u64) -> bool {
+        self.current.as_ref().is_some_and(|current| {
+            target.checked_sub(current.at).is_some_and(|gap| {
+                gap <= 2000
+                    || self.ahead.as_ref().is_some_and(|ahead| {
+                        target.checked_sub(ahead.at).is_none_or(|gap| gap <= 2000)
+                    })
+            })
+        })
+    }
+
+    fn select(
+        &mut self,
+        target: u64,
+        step: i8,
+        mut next: impl FnMut() -> Result<Option<TimedFrame>>,
+    ) -> Result<&TimedFrame> {
+        let covering = matches!(step, 0 | 2);
+        loop {
+            if covering
+                && self
+                    .current
+                    .as_ref()
+                    .is_some_and(|frame| frame.at == target)
+            {
+                break;
+            }
+            let frame = match self.ahead.take() {
+                Some(frame) => frame,
+                None => match next()? {
+                    Some(frame) => frame,
+                    None => break,
+                },
+            };
+            let beyond = if step < 0 {
+                frame.at >= target
+            } else {
+                frame.at > target
+            };
+            if beyond {
+                self.ahead = Some(frame);
+                break;
+            }
+            self.current = Some(frame);
+        }
+        if (step == 1 || (step == -1 && self.current.is_none()))
+            && let Some(frame) = self.ahead.take()
+        {
+            self.current = Some(frame);
+        }
+        let current = self
+            .current
+            .as_ref()
+            .ok_or_else(|| fail("No frame at the requested presentation time"))?;
+        if covering
+            && (current.at > target
+                || (self.ahead.is_none() && target >= current.at.saturating_add(current.duration)))
+        {
+            return Err(fail("No frame at the requested presentation time"));
+        }
+        Ok(current)
+    }
+}
+
 pub struct Decoder {
     input: ffmpeg::format::context::Input,
     codec: ffmpeg::decoder::Video,
@@ -109,7 +180,7 @@ pub struct Decoder {
     stream_sar: ffmpeg::Rational,
     codec_sar: ffmpeg::Rational,
     draining: bool,
-    last: Option<TimedFrame>,
+    preview_frames: PreviewFrames,
 }
 
 impl Decoder {
@@ -143,7 +214,7 @@ impl Decoder {
             stream_sar,
             codec_sar,
             draining: false,
-            last: None,
+            preview_frames: PreviewFrames::default(),
         })
     }
 
@@ -163,7 +234,7 @@ impl Decoder {
         self.codec.flush();
         self.clock = PresentationClock::new(self.origin, self.time_base)?;
         self.draining = false;
-        self.last = None;
+        self.preview_frames = PreviewFrames::default();
         Ok(())
     }
 
@@ -240,50 +311,31 @@ impl Decoder {
         if !matches!(step, -1..=2) {
             return Err(fail("Preview step must be -1, 0, 1 or 2"));
         }
-        let sequential = step == 2
-            && self
-                .last
-                .as_ref()
-                .is_some_and(|last| target.checked_sub(last.at).is_some_and(|gap| gap <= 2000));
-        if !sequential && self.origin.is_some() && (target > 0 || self.last.is_some()) {
+        let sequential = step == 2 && self.preview_frames.can_continue(target);
+        if !sequential
+            && self.origin.is_some()
+            && (target > 0
+                || self.preview_frames.current.is_some()
+                || self.preview_frames.ahead.is_some())
+        {
             self.seek(if step < 0 {
                 target.saturating_sub(1)
             } else {
                 target
             })?;
         }
-        let mut last = self.last.take();
-        let mut selected = None;
-        // A repeated playback target can use the same decoded frame without reading another packet.
-        if !(sequential && last.as_ref().is_some_and(|frame| frame.at == target)) {
-            while let Some(frame) = self.next()? {
-                let at = frame.at;
-                let stop = match step {
-                    -1 | 0 | 2 => at >= target,
-                    _ => at > target,
-                };
-                if stop {
-                    if (step == 0 && at > target) || (step == -1 && last.is_some()) {
-                        selected = last.take();
-                    }
-                    last = Some(frame);
-                    break;
-                }
-                last = Some(frame);
-            }
-        }
-        let result = if let Some(frame) = selected.as_ref() {
-            self.rgb(frame, max_width)
-        } else if let Some(frame) = last.as_ref().filter(|frame| match step {
-            0 if frame.at > target => false,
-            0 | 2 => target < frame.at.saturating_add(frame.duration),
-            _ => true,
-        }) {
-            self.rgb(frame, max_width)
-        } else {
-            Err(fail("No frame at the requested presentation time"))
+        // Retain the covering frame and one future frame so playback does not display
+        // a future subtitle early or repeatedly seek inside a long source interval.
+        let mut frames = std::mem::take(&mut self.preview_frames);
+        let result = match frames.select(target, step, || self.next()) {
+            Ok(frame) => self.rgb(frame, max_width),
+            Err(error) => Err(error),
         };
-        self.last = last;
+        self.preview_frames = frames;
         result
     }
 }
+
+#[cfg(test)]
+#[path = "decoder_tests.rs"]
+mod tests;

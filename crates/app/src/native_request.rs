@@ -30,11 +30,17 @@ pub enum Operation {
     Visual {
         at_ms: u64,
         region: Rect,
+        #[serde(default)]
+        exclusions: Vec<Rect>,
     },
     Recognize {
         at_ms: u64,
         region: Rect,
         language: String,
+        #[serde(default)]
+        exclusions: Vec<Rect>,
+        #[serde(default)]
+        invert: bool,
     },
 }
 
@@ -83,16 +89,34 @@ impl Operation {
                 (Some(*at_ms), None)
             }
             Self::Suggest { language } => (None, Some(language)),
-            Self::Visual { at_ms, region } => {
+            Self::Visual {
+                at_ms,
+                region,
+                exclusions,
+            } => {
                 region.validate()?;
+                if exclusions.len() > 32 {
+                    return Err(fail("Visual retry allows at most 32 exclusion regions"));
+                }
+                for exclusion in exclusions {
+                    exclusion.validate()?;
+                }
                 (Some(*at_ms), None)
             }
             Self::Recognize {
                 at_ms,
                 region,
                 language,
+                exclusions,
+                ..
             } => {
                 region.validate()?;
+                if exclusions.len() > 32 {
+                    return Err(fail("Cue recognition allows at most 32 exclusion regions"));
+                }
+                for exclusion in exclusions {
+                    exclusion.validate()?;
+                }
                 (Some(*at_ms), Some(language))
             }
         };
@@ -408,23 +432,32 @@ fn execute(paths: &Paths, request: &Request, directory: &Path) -> Result<Respons
         Operation::Suggest { language } => {
             Response::Suggest(crate::regions::suggest(paths, &request.input, language)?)
         }
-        Operation::Visual { at_ms, region } => Response::Visual(crate::assistant::run_proposal(
+        Operation::Visual {
+            at_ms,
+            region,
+            exclusions,
+        } => Response::Visual(crate::assistant::run_proposal(
             paths,
             &request.input,
             *at_ms,
             *region,
+            exclusions,
             directory,
         )?),
         Operation::Recognize {
             at_ms,
             region,
             language,
-        } => Response::Recognize(crate::regions::recognize_cue(
+            exclusions,
+            invert,
+        } => Response::Recognize(crate::regions::recognize_cue_with_preprocessing(
             paths,
             &request.input,
             *at_ms,
             *region,
             language,
+            exclusions,
+            *invert,
         )?),
     })
 }

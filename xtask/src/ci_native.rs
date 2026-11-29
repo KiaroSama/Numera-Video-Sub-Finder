@@ -20,6 +20,27 @@ use std::{
 const BASELINE: &str = "e456309491fd875487bf02b8a0dca76c1b1b00cc";
 const OVERLAYS: &[&str] = &[
     "vcpkg-configuration.json",
+    "ci/ports/ffmpeg/0003-fix-windowsinclude.patch",
+    "ci/ports/ffmpeg/0004-dependencies.patch",
+    "ci/ports/ffmpeg/0005-fix-nasm.patch",
+    "ci/ports/ffmpeg/0007-fix-lib-naming.patch",
+    "ci/ports/ffmpeg/0013-define-WINVER.patch",
+    "ci/ports/ffmpeg/0024-fix-osx-host-c11.patch",
+    "ci/ports/ffmpeg/0040-ffmpeg-add-av_stream_get_first_dts-for-chromium.patch",
+    "ci/ports/ffmpeg/0045-use-prebuilt-bin2c.patch",
+    "ci/ports/ffmpeg/0046-fix-msvc-detection.patch",
+    "ci/ports/ffmpeg/0047-fix-msvc-utf8.patch",
+    "ci/ports/ffmpeg/0049-fix-twolame-pkgconfig.patch",
+    "ci/ports/ffmpeg/0050-fix-test-ld-absolute-lib-paths.patch",
+    "ci/ports/ffmpeg/0051-fix-msvc-undef-flags.patch",
+    "ci/ports/ffmpeg/0052-fix-disable-unstable-swscale-link.patch",
+    "ci/ports/ffmpeg/FindFFMPEG.cmake.in",
+    "ci/ports/ffmpeg/LICENSE.vcpkg.txt",
+    "ci/ports/ffmpeg/build.sh.in",
+    "ci/ports/ffmpeg/portfile.cmake",
+    "ci/ports/ffmpeg/usage",
+    "ci/ports/ffmpeg/vcpkg-cmake-wrapper.cmake",
+    "ci/ports/ffmpeg/vcpkg.json",
     "ci/ports/tesseract/vcpkg.json",
     "ci/ports/tesseract/portfile.cmake",
     "ci/ports/tesseract/fix_static_link_icu.patch",
@@ -118,6 +139,7 @@ impl Native {
     fn execute(&mut self, stage_media: bool) -> Result<()> {
         let lock = json(&self.root.join("ci/native-lock.json"))?;
         let port = json(&self.root.join("ci/ports/tesseract/vcpkg.json"))?;
+        let ffmpeg = json(&self.root.join("ci/ports/ffmpeg/vcpkg.json"))?;
         if json(&self.root.join("vcpkg-configuration.json"))?["overlay-ports"]
             != json!(["ci/ports"])
         {
@@ -126,10 +148,14 @@ impl Native {
             );
         }
         if lock["vcpkg_revision"] != BASELINE
-            || lock["tesseract"] != "5.5.4"
+            || lock["ffmpeg"] != "9.0.3"
+            || ffmpeg["version"] != lock["ffmpeg"]
+            || lock["tesseract"] != "5.5.5"
             || port["version"] != lock["tesseract"]
         {
-            return Err("Native lock and reviewed Tesseract overlay version must agree.".into());
+            return Err(
+                "Native lock and reviewed FFmpeg/Tesseract overlay versions must agree.".into(),
+            );
         }
         let mut overlay_inputs = serde_json::Map::new();
         for &relative in OVERLAYS {
@@ -156,7 +182,8 @@ impl Native {
         let mut record = sources::llama(self)?;
         let fields = json!({"schema":1, "target":self.target.id, "source_sha":self.source,
             "rust_target":self.target.triple, "cargo_lock_sha256":lock_sha, "vcpkg_commit":BASELINE,
-            "tesseract_version":lock["tesseract"], "tesseract_source_commit":"7e548e6eff172f38f97664afe7f7ce40db36c8d6",
+            "ffmpeg_version":lock["ffmpeg"], "ffmpeg_source_commit":"76c070aa057b590b75343e848f8b98b03c496572",
+            "tesseract_version":lock["tesseract"], "tesseract_source_commit":"4292f6890aa86ef64eba32090358f40f69dd6d28",
             "overlay_port_inputs":overlay_inputs, "ort_version":"1.31.0", "overlay_triplet":self.target.triplet,
             "linkage":"dynamic", "build_type":"release", "media_adapter":null,
             "runtime_execution":"NOT_RUN", "final_package_closure":"PENDING_HOSTED_TEST"});
@@ -371,7 +398,10 @@ impl Native {
             || record["rust_target"] != self.target.triple
             || record["cargo_lock_sha256"] != lock
             || record["vcpkg_commit"] != BASELINE
-            || record["tesseract_version"] != "5.5.4"
+            || record["ffmpeg_version"] != "9.0.3"
+            || record["ffmpeg_source_commit"] != "76c070aa057b590b75343e848f8b98b03c496572"
+            || record["tesseract_version"] != "5.5.5"
+            || record["tesseract_source_commit"] != "4292f6890aa86ef64eba32090358f40f69dd6d28"
             || record["overlay_port_inputs"] != *overlays
         {
             return Err("Media staging requires the same-source/target/lock native inventory and overlay inputs.".into());

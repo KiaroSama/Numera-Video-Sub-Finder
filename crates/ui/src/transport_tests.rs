@@ -19,17 +19,38 @@ fn playback_uses_sequential_motion_requests_but_ends_on_a_still() {
 }
 
 #[test]
-fn a_forward_frame_drops_pending_requests_covered_by_its_pts() {
+fn repeated_covering_frames_do_not_stall_the_playback_clock() {
     let mut transport = Transport::default();
     transport.play(0, 0, 0, 1000);
-    transport.tick(10, 1000, 1.0);
+    transport.tick(80, 1000, 1.0);
     let motion = transport.take_request("source").unwrap();
-    transport.tick(20, 1000, 1.0);
-    assert!(finish(&mut transport, &motion, 40));
-    transport.tick(40, 1000, 1.0);
+    transport.tick(160, 1000, 1.0);
+    assert!(finish(&mut transport, &motion, 33));
+    let next = transport.take_request("source").unwrap();
+    assert_eq!(next.at_ms, 160);
+    assert!(finish(&mut transport, &next, 33));
+    assert_eq!(transport.displayed(), Some(33));
+    transport.tick(200, 1000, 1.0);
+    let boundary = transport.take_request("source").unwrap();
+    assert_eq!(boundary.at_ms, 200);
+    transport.tick(200, 1000, 1.0);
+    assert!(finish(&mut transport, &boundary, 200));
+    assert_eq!(transport.position(), 200);
     assert!(transport.take_request("source").is_none());
-    transport.tick(41, 1000, 1.0);
-    assert_eq!(transport.take_request("source").unwrap().at_ms, 41);
+}
+
+#[test]
+fn native_playback_aligns_frame_steps_and_short_seeks_before_resuming() {
+    for target in [960, 999, 1001, 1040, 1150] {
+        assert!(native_seek_required(1.0, target, false), "{target}");
+    }
+    assert!(!native_seek_required(1.0, 1000, false));
+    assert!(!native_seek_required(1.0004, 1000, false));
+    assert!(native_seek_required(1.0, 1000, true));
+    assert!(native_seek_required(f64::NAN, 1000, false));
+    assert_eq!(media_time_ms(0.9999), Some(999));
+    assert_eq!(media_time_ms(-0.001), None);
+    assert_eq!(media_time_ms(f64::INFINITY), None);
 }
 
 #[test]

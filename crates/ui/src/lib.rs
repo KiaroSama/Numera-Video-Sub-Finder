@@ -1,6 +1,13 @@
 pub mod helpers;
 
 #[cfg(any(target_arch = "wasm32", test))]
+mod timeline_edit;
+#[cfg(target_arch = "wasm32")]
+mod timeline_editor;
+#[cfg(target_arch = "wasm32")]
+mod timeline_gestures;
+
+#[cfg(any(target_arch = "wasm32", test))]
 mod source_admission;
 #[cfg(test)]
 mod source_admission_tests;
@@ -21,6 +28,8 @@ mod roi_editor;
 mod roi_geometry;
 #[cfg(target_arch = "wasm32")]
 mod studio_state;
+#[cfg(any(target_arch = "wasm32", test))]
+mod thumbnail_queue;
 #[cfg(target_arch = "wasm32")]
 mod toolbar;
 #[cfg(any(target_arch = "wasm32", test))]

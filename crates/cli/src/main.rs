@@ -9,6 +9,8 @@ mod provider_profile;
 mod queue_cmd;
 mod resume;
 mod status;
+#[cfg(test)]
+mod timeline_tests;
 mod updates_cmd;
 mod worker_cmd;
 
@@ -43,6 +45,7 @@ pub(crate) fn config(args: ExtractArgs, root: Option<&Path>) -> Result<ExtractCo
         exclusions: args.exclude,
         start_ms: args.start_ms,
         end_ms: args.end_ms,
+        timeline: args.segment,
         threads: args.threads,
         overwrite: args.overwrite,
         normalize_persian: args.normalize_persian,

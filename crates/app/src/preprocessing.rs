@@ -1,10 +1,34 @@
 use crate::{Result, fail};
 use image::{RgbImage, imageops};
 use ndarray::Array4;
+use nvsf_core::Rect;
 
 #[cfg(test)]
 #[path = "preprocessing_tests.rs"]
 mod tests;
+
+/// Builds recognition pixels while preserving source pixels and keeping masks black.
+pub(crate) fn region_crop(
+    image: &RgbImage,
+    region: Rect,
+    exclusions: &[Rect],
+    invert: bool,
+) -> Result<RgbImage> {
+    let (x, y, width, height) = region.pixels(image.width(), image.height())?;
+    let mut crop = imageops::crop_imm(image, x, y, width, height).to_image();
+    if invert {
+        imageops::invert(&mut crop);
+    }
+    for exclusion in exclusions {
+        let (ex, ey, ew, eh) = exclusion.pixels(image.width(), image.height())?;
+        for py in ey.max(y)..(ey + eh).min(y + height) {
+            for px in ex.max(x)..(ex + ew).min(x + width) {
+                crop.put_pixel(px - x, py - y, image::Rgb([0, 0, 0]));
+            }
+        }
+    }
+    Ok(crop)
+}
 
 fn validate(width: u32, height: u32) -> Result<()> {
     if width == 0 || height == 0 || u64::from(width) * u64::from(height) > 33_177_600 {

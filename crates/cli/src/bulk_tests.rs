@@ -78,6 +78,7 @@ fn input_dir_filters_extensions_and_resolves_output_collisions() {
         exclude: vec![],
         start_ms: 0,
         end_ms: None,
+        segment: Vec::new(),
         threads: 4,
         format: "srt".into(),
         overwrite: false,

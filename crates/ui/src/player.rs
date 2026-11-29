@@ -124,9 +124,22 @@ impl Ui {
                 return;
             };
             if end {
-                self.set_end(Some(time));
+                if time <= self.studio.timeline_in.get_untracked() {
+                    self.error
+                        .set(Some("Mark Out must be after Mark In.".into()));
+                } else {
+                    self.studio.timeline_out.set(Some(time));
+                }
             } else {
-                self.set_start(time);
+                self.studio.timeline_in.set(time);
+                if self
+                    .studio
+                    .timeline_out
+                    .get_untracked()
+                    .is_some_and(|end| end <= time)
+                {
+                    self.studio.timeline_out.set(None);
+                }
             }
         }
     }
@@ -520,8 +533,16 @@ pub(crate) fn Preview(ui: Ui, #[prop(optional)] editor: bool) -> impl IntoView {
             format!(
                 "--playhead:{}%;--range-in:{}%;--range-out:{}%",
                 percent(ui.time.get()),
-                percent(c.start_ms),
-                percent(c.end_ms.unwrap_or(duration))
+                percent(if editor {
+                    ui.studio.timeline_in.get()
+                } else {
+                    c.start_ms
+                }),
+                percent(if editor {
+                    ui.studio.timeline_out.get().unwrap_or(duration)
+                } else {
+                    c.end_ms.unwrap_or(duration)
+                })
             )
         })
     };
@@ -591,8 +612,8 @@ pub(crate) fn Preview(ui: Ui, #[prop(optional)] editor: bool) -> impl IntoView {
                 <button title="Jump forward one second (Shift+Right)" disabled=disabled on:click=move |_|ui.step(1000)>"+1s "<span class="hotkey-hint">"(Shift+→)"</span></button>
                 <button disabled=disabled on:click=move |_|ui.step(10000)>"+10s "<span class="hotkey-hint">"(L)"</span></button>
                 {editor.then(||view! {
-                    <button id="set-start" title="Set start (I)" disabled=disabled on:click=move |_|ui.mark_range(false)>"Set start "<span class="hotkey-hint">"(I)"</span></button>
-                    <button id="set-end" title="Set end (O)" disabled=disabled on:click=move |_|ui.mark_range(true)>"Set end "<span class="hotkey-hint">"(O)"</span></button>
+                    <button id="set-start" title="Mark timeline In (I)" disabled=disabled on:click=move |_|ui.mark_range(false)>"Mark In "<span class="hotkey-hint">"(I)"</span></button>
+                    <button id="set-end" title="Mark timeline Out (O)" disabled=disabled on:click=move |_|ui.mark_range(true)>"Mark Out "<span class="hotkey-hint">"(O)"</span></button>
                 })}
                 <button id={editor.then_some("preview-audio")} type="button" class="preview-audio" title="Audio on/off (M)" aria-label="Preview audio"
                     aria-pressed=move ||ui.studio.audio_enabled.get().to_string() disabled=disabled on:click=move |_|ui.toggle_audio()>
@@ -604,6 +625,7 @@ pub(crate) fn Preview(ui: Ui, #[prop(optional)] editor: bool) -> impl IntoView {
                 <PlaybackSpeed ui editor/>
             </div>
         </div>
+        {editor.then(||view! { <crate::timeline_editor::TimelineEditor ui/> })}
         <div class="stage-options">
         <div class="button-row preview-controls" role="group" aria-label="Preview navigation">
             <label>"Zoom"<select aria-label="Preview zoom" prop:value=move ||ui.studio.zoom.get().to_string() on:change=move |e| {

@@ -3,7 +3,7 @@ use std::ffi::{CStr, c_char, c_void};
 
 pub(crate) fn tesseract(paths: &Paths) -> Result<String> {
     let library = paths.library(crate::runtimes::TESSERACT_LIBRARY)?;
-    // SAFETY: TessVersion has this exact signature in the pinned 5.5.4 C API;
+    // SAFETY: TessVersion has this exact signature in the pinned 5.5.5 C API;
     // its borrowed static string is read while the library owner remains alive.
     let version = unsafe {
         let get = library
@@ -11,8 +11,12 @@ pub(crate) fn tesseract(paths: &Paths) -> Result<String> {
             .map_err(|e| fail(e.to_string()))?;
         version_text(get())?
     };
-    if version != "5.5.4" {
-        return Err(fail("Tesseract runtime must match packaged version 5.5.4"));
+    reviewed_tesseract_version(version)
+}
+
+fn reviewed_tesseract_version(version: String) -> Result<String> {
+    if version != "5.5.5" {
+        return Err(fail("Tesseract runtime must match packaged version 5.5.5"));
     }
     Ok(version)
 }
@@ -57,4 +61,20 @@ unsafe fn version_text(text: *const c_char) -> Result<String> {
         return Err(fail("Native runtime version exceeds limits"));
     }
     Ok(text.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tesseract_admission_rejects_unpatched_and_unreviewed_runtimes() {
+        assert_eq!(reviewed_tesseract_version("5.5.5".into()).unwrap(), "5.5.5");
+        for version in ["5.5.4", "5.5.5-dev", "5.5.6", "5.6.0", "", "5.5.5 "] {
+            assert!(
+                reviewed_tesseract_version(version.into()).is_err(),
+                "{version}"
+            );
+        }
+    }
 }

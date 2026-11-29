@@ -99,6 +99,7 @@ pub fn generate(ffmpeg: &Path, output: &Path) -> Result<(), Box<dyn Error>> {
     ])
     .arg(output.join("en.mp4"));
     bounded(&mut c, Duration::from_secs(30))?;
+    crate::extraction_witness::generate_timeline(ffmpeg, output)?;
     let mut contrast = Command::new(ffmpeg);
     contrast
         .args([

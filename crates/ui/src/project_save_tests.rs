@@ -73,7 +73,7 @@ fn project_json(ui: Ui) -> serde_json::Value {
 fn every_persisted_extraction_option_changes_dirty_state_and_reverting_cleans_it() {
     let original = ExtractConfig::default();
     let baseline = SetupSnapshot::capture(&original);
-    let changes: [(&str, fn(&mut ExtractConfig)); 13] = [
+    let changes: [(&str, fn(&mut ExtractConfig)); 14] = [
         ("language", |config| config.language = "fa".into()),
         ("device", |config| config.device = "cuda".into()),
         ("quality", |config| config.quality = "accurate".into()),
@@ -83,6 +83,14 @@ fn every_persisted_extraction_option_changes_dirty_state_and_reverting_cleans_it
         }),
         ("start", |config| config.start_ms = 100),
         ("end", |config| config.end_ms = Some(1000)),
+        ("timeline", |config| {
+            config.timeline.push(nvsf_core::TimelineSegment {
+                start_ms: 0,
+                end_ms: 1000,
+                enabled: true,
+                invert: true,
+            })
+        }),
         ("threads", |config| config.threads = 4),
         ("confidence", |config| config.min_confidence = 0.8),
         ("overwrite", |config| config.overwrite = true),

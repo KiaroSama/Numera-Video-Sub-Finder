@@ -383,6 +383,7 @@ where
             exclusions: args.exclude.clone(),
             start_ms: args.start_ms,
             end_ms: args.end_ms,
+            timeline: args.segment.clone(),
             threads,
             overwrite,
             normalize_persian: args.normalize_persian,

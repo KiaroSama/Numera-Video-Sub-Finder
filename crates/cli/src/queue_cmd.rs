@@ -321,6 +321,7 @@ fn add_record(store: &mut QueueStore, data_root: &Path, args: QueueAddArgs) -> R
         exclusions: args.exclude,
         start_ms: args.start_ms,
         end_ms: args.end_ms,
+        timeline: args.segment,
         threads: args.threads,
         overwrite: args.overwrite,
         normalize_persian: args.normalize_persian,

@@ -4,10 +4,10 @@
 
 # Numera Video Sub Finder
 
-[![Final verification](https://github.com/KiaroSama/Numera-Video-Sub-Finder/actions/workflows/verify.yml/badge.svg)](https://github.com/KiaroSama/Numera-Video-Sub-Finder/actions/workflows/verify.yml)
+[![Final verification on main](https://github.com/KiaroSama/Numera-Video-Sub-Finder/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/KiaroSama/Numera-Video-Sub-Finder/actions/workflows/verify.yml)
 [![License GPL-3.0-or-later](https://img.shields.io/github/license/KiaroSama/Numera-Video-Sub-Finder?style=flat-square&color=2563eb)](LICENSE)
 [![Latest Git tag](https://img.shields.io/github/v/tag/KiaroSama/Numera-Video-Sub-Finder?style=flat-square&color=059669&label=tag)](https://github.com/KiaroSama/Numera-Video-Sub-Finder/tags)
-[![Latest GitHub release](https://img.shields.io/github/v/release/KiaroSama/Numera-Video-Sub-Finder?style=flat-square&color=0284c7&label=release)](#releases-and-tags)
+[![Latest stable GitHub release](https://img.shields.io/github/v/release/KiaroSama/Numera-Video-Sub-Finder?style=flat-square&color=0284c7&label=stable%20release)](#releases-and-tags)
 [![Rust 1.100.1 toolchain](https://img.shields.io/badge/rust-1.100.1-8b5cf6?style=flat-square)](rust-toolchain.toml)
 [![Runs on Windows and Linux, x64 and ARM64](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%28x64%2C%20ARM64%29-0891b2?style=flat-square)](ci/targets.json)
 [![Project guides](https://img.shields.io/badge/docs-project%20guides-1d4ed8?style=flat-square)](docs/architecture.md)
@@ -36,7 +36,7 @@ The four native 64-bit targets are Windows x64, Windows ARM64, Linux x64 and Lin
 
 ## Releases and Tags
 
-The 0.x series increments the minor version. The badges above update from [GitHub Tags](https://github.com/KiaroSama/Numera-Video-Sub-Finder/tags) and [GitHub Releases](https://github.com/KiaroSama/Numera-Video-Sub-Finder/releases) as tags and releases are published.
+The 0.x series increments the minor version. The badges above update from [GitHub Tags](https://github.com/KiaroSama/Numera-Video-Sub-Finder/tags) and [GitHub Releases](https://github.com/KiaroSama/Numera-Video-Sub-Finder/releases) as tags and releases are published. The tag badge includes development releases; the explicitly labelled stable-release badge excludes prereleases. Different values therefore identify different release channels, without maintaining a duplicate version literal. The verification badge is scoped to `main`; inspect the linked run's source SHA before treating it as evidence for a newer commit.
 
 ### What's new in v0.8.0
 
@@ -64,6 +64,14 @@ The Graphite Studio desktop workspace has a menu bar in the top left: **File**, 
 5. Review original frames, edit text and times, split or merge cues, undo or redo changes (`Ctrl+Z` / `Ctrl+Y` in both **Extract** and **Review**), and explicitly accept re-recognition proposals.
 6. Use **Save** (`Ctrl+S`) or **Save As** (`Ctrl+Shift+S`) to store a `.nvsf` project before or after extraction. Export reviewed cues to SRT, WebVTT, basic ASS or JSON. Closing with unsaved edits prompts you to save and exit, exit without saving, or cancel. Press `F1` to view keyboard shortcuts.
 
+### OCR segment timeline
+
+Under the playback controls, **OCR timeline** provides a Premiere-style editing workbench with a time ruler, draggable playhead, read-only **V1** source track and editable **OCR1** clips. Mark an In and Out with `I` and `O`, then choose **Add I/O range**. These draft marks do not remove earlier clips. Drag a clip to move it, drag either edge to trim it, or use **Razor (C)** to cut at the pointer. **Selection (V)** restores ordinary selection. **Split** cuts the selected clip at the playhead; numeric millisecond fields provide precise boundaries. The timeline zooms from 1× to 32× and scrolls horizontally. **Snap** aligns nearby clip edges to the playhead. A completed drag is one Undo operation, and `Escape` cancels the draft.
+
+Each clip has independent **OCR enabled** and **Invert colors** controls. Inversion negates image colors for detection and recognition; the Extract preview shows that policy at the playhead. Original crop evidence retains source colors, and exclusion masks stay black. The source video and source clock are preserved; this is color inversion, not reverse playback or a rendered-video export. While the timeline has focus, `+`/`-` zoom, `Delete` removes the selected clip, and the ruler supports arrow keys, `Home` and `End`.
+
+An empty timeline processes the normal extraction range. Once clips exist, only enabled clips are processed; gaps are skipped. Clips cannot overlap, and at most 256 are admitted. Removing the last clip or choosing **Whole range** restores the ordinary range; **Whole range** also clears draft In/Out marks. Timeline edits participate in Undo/Redo and project Save/Save As. Subtitle timestamps stay on the original video's clock, including boundaries between source frames and across gaps and color changes. Changed segment settings invalidate incompatible extraction checkpoints. Existing projects without a timeline retain their previous extraction behavior and configuration identity.
+
 Monochrome Dark and Light themes run locally: Dark is the initial default, and your explicit theme choice is saved. The single-click toggle plays a native Rust/WASM WebGL1 brushed-silver sweep (`glimm`) and honors `prefers-reduced-motion`. There are no remote fonts, cloud transcription or authored JavaScript application components. Generated Tauri/WASM glue is required by the frameworks.
 
 ## CLI
@@ -82,6 +90,12 @@ nvsf models install
 
 ```bash
 nvsf extract --input "video with subtitles.mp4" --output "subtitles.srt" --language fa --quality accurate --device cpu
+```
+
+The same segments are available to `extract`, `benchmark`, `bulk`, and `queue add`; repeat `--segment` in chronological order:
+
+```powershell
+nvsf extract --input "video.mp4" --output "subtitles.srt" --language en --segment "1000:5000:ocr" --segment "8000:12000:invert" --segment "15000:17000:skip"
 ```
 
 ```bash
@@ -140,7 +154,7 @@ Logs and original crop evidence stay local. At startup, matching application log
 
 ## Builds and tests
 
-Builds run only in GitHub Actions. Manually dispatch Final verification (`verify.yml`) after all changes are pushed; it calls native, portable-quality, dependency and source-analysis lanes once for that commit and publishes commit statuses for all 14 verification jobs on that SHA. Pushes and pull requests do not start CI automatically. The committed lockfile, native source baseline, model manifests and four-target inventory drive the pipeline. Local Cargo, Trunk or Tauri compilation is not part of the project's authorized workflow.
+Builds run only in GitHub Actions. Manually dispatch Final verification (`verify.yml`) after all changes are pushed. Selecting `main` calls the native, portable-quality, dependency and source-analysis lanes and publishes all 14 principal verification statuses on that exact SHA. Selecting a candidate branch runs **Unsigned PR review** on the four native targets, including Rust suites, WASM and desktop builds, native OCR smoke and instrumented GUI checks, without signing secrets or release publication. Its receipts are explicitly separate from final release qualification. Pushes and pull requests do not start CI automatically. The committed lockfile, native source baseline, model manifests and four-target inventory drive the pipeline. Local Cargo, Trunk or Tauri compilation is not part of the project's authorized workflow.
 
 See [testing](docs/testing.md), [architecture](docs/architecture.md), [OCR contracts](docs/ocr-models.md), [performance policy](docs/performance.md), [platform support](docs/platform-support.md), [CI matrix](docs/ci-matrix.md), [troubleshooting](docs/troubleshooting.md), [references](docs/references.md), and [third-party notices](THIRD_PARTY_NOTICES.md). Generated synthetic fixtures cover integration and timing mechanics only, not held-out real-world CER or subtitle-event recall.
 
