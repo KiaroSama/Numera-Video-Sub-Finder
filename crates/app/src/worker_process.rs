@@ -83,7 +83,7 @@ impl Process {
     pub(crate) fn finish_preview(&mut self) -> Result<ExitStatus> {
         self._lease.take();
         // Give the worker a short chance to close its decoder before forcing cleanup.
-        let deadline = Instant::now() + Duration::from_millis(100);
+        let deadline = Instant::now() + Duration::from_millis(500);
         while self.exited().is_ok_and(|exited| !exited) && Instant::now() < deadline {
             std::thread::park_timeout(Duration::from_millis(5));
         }
@@ -206,6 +206,13 @@ pub(crate) fn guard_parent_pipe(requests: bool) -> Result<()> {
                     revents: 0,
                 };
                 while poll(&mut pipe, 1, -1) < 0 && *errno() == 4 {}
+                // Let the worker exit cleanly before killing its process group.
+                for _ in 0..50 {
+                    if kill(pid as i32, 0) != 0 {
+                        _exit(0);
+                    }
+                    let _ = poll(std::ptr::null_mut(), 0, 10);
+                }
             } else {
                 let mut byte = 0u8;
                 while read(0, (&mut byte as *mut u8).cast(), 1) < 0 && *errno() == 4 {}

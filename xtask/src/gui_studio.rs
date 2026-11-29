@@ -222,7 +222,6 @@ fn verify_studio_v2(driver: &Driver) -> Result<serde_json::Value> {
     driver.wait("const p=document.querySelector('#notifications-panel'),b=document.querySelector('#header-notifications');return !!p?.getClientRects().length&&!p.hidden&&p.contains(document.activeElement)&&b?.getAttribute('aria-expanded')==='true';", 5)?;
     let bell_escape = menu_key(driver, "Escape", false)?;
     driver.wait("const p=document.querySelector('#notifications-panel'),b=document.querySelector('#header-notifications');return (!p||p.hidden||p.getClientRects().length===0)&&document.activeElement===b&&b?.getAttribute('aria-expanded')==='false';", 5)?;
-
     let focused = "return document.documentElement.dataset.focusMode==='true'&&!!document.querySelector('.shell.focus-mode .focus-hud')?.getClientRects().length&&document.querySelector('#header-notifications')?.getClientRects().length===0;";
     let normal = "return document.documentElement.dataset.focusMode!=='true'&&!document.querySelector('.shell.focus-mode')&&!!document.querySelector('#header-notifications')?.getClientRects().length;";
     let focus_enter = menu_key(driver, "`", false)?;
@@ -233,7 +232,6 @@ fn verify_studio_v2(driver: &Driver) -> Result<serde_json::Value> {
     driver.wait(focused, 5)?;
     let focus_escape = menu_key(driver, "Escape", false)?;
     driver.wait(normal, 5)?;
-
     driver.wait(r#"
         const tools=document.querySelector('.stage-body > .preview-shell + #canvas-tools[aria-orientation=vertical]');
         const frame=document.querySelector('.preview-viewport');
@@ -244,24 +242,27 @@ fn verify_studio_v2(driver: &Driver) -> Result<serde_json::Value> {
     driver.wait("return document.querySelector('#zoom-tool-toggle')?.getAttribute('aria-pressed')==='true';", 5)?;
     let zoom_state = "const v=document.querySelector('.preview-viewport'),f=document.querySelector('.frame');return {percent:parseFloat(f.style.getPropertyValue('--zoom-width')),width:f.getBoundingClientRect().width,scroll:[v.scrollLeft,v.scrollTop],count:document.querySelectorAll('.roi').length};";
     let baseline = driver.script(zoom_state)?;
-    canvas_drag(driver, 220, true)?;
+    canvas_drag(driver, 260, 0, true)?;
     driver.wait("return !!document.querySelector('.zoom-hud') && parseFloat(document.querySelector('.frame').style.getPropertyValue('--zoom-width'))>100;", 5)?;
     let zoomed = driver.script(zoom_state)?;
-    canvas_drag(driver, 220, false)?;
-    canvas_drag(driver, -65, true)?;
+    canvas_drag(driver, 260, 0, false)?;
+    canvas_drag(driver, -45, 0, true)?;
     driver.wait(&format!("return !!document.querySelector('.zoom-hud') && parseFloat(document.querySelector('.frame').style.getPropertyValue('--zoom-width'))<{};", zoomed["percent"]), 5)?;
-    let zoomed_out = driver.script(zoom_state)?;
-    canvas_drag(driver, -65, false)?;
+    canvas_drag(driver, -45, 0, false)?;
     driver.wait("return !document.querySelector('.zoom-hud');", 5)?;
+    driver.wait("const v=document.querySelector('.preview-viewport');return v.scrollWidth>v.clientWidth&&v.scrollHeight>v.clientHeight;", 5)?;
+    driver.request(reqwest::Method::POST, "/execute/async", json!({"script":"const d=arguments[0];requestAnimationFrame(()=>requestAnimationFrame(()=>d(true)));","args":[]}))?;
+    let zoomed_out = driver.script(zoom_state)?;
     let hand_key = physical_key(driver, "ا", "KeyH")?;
     driver.wait(
         "return document.querySelector('#tool-hand')?.getAttribute('aria-pressed')==='true';",
         5,
     )?;
-    canvas_drag(driver, -100, true)?;
+    canvas_drag(driver, -100, -80, true)?;
     let panned = driver.script(zoom_state)?;
-    canvas_drag(driver, -100, false)?;
-    if panned["scroll"] == zoomed_out["scroll"]
+    canvas_drag(driver, -100, -80, false)?;
+    if panned["scroll"][0] == zoomed_out["scroll"][0]
+        || panned["scroll"][1] == zoomed_out["scroll"][1]
         || panned["percent"] != zoomed_out["percent"]
         || panned["count"] != baseline["count"]
     {
@@ -279,7 +280,6 @@ fn verify_studio_v2(driver: &Driver) -> Result<serde_json::Value> {
         5,
     )?;
     verify_transport_controls(driver)?;
-
     let timeline_state = "const t=document.querySelector('#preview-timeline');return Object.fromEntries(['--playhead','--range-in','--range-out'].map(k=>[k,t.style.getPropertyValue(k).trim()]));";
     let start = driver.script(timeline_state)?;
     seek(driver, 1000)?;
@@ -322,14 +322,14 @@ fn physical_key(driver: &Driver, key: &str, code: &str) -> Result<serde_json::Va
     "#, serde_json::to_string(key)?, serde_json::to_string(code)?))
 }
 
-fn canvas_drag(driver: &Driver, dx: i32, begin: bool) -> Result<()> {
+fn canvas_drag(driver: &Driver, dx: i32, dy: i32, begin: bool) -> Result<()> {
     driver.script(&format!(r#"
         const frame=document.querySelector('.frame'),v=document.querySelector('.preview-viewport'),r=v.getBoundingClientRect();
         const point={{bubbles:true,cancelable:true,button:0,buttons:1,clientX:r.left+r.width*.5,clientY:r.top+r.height*.5}};
         if({begin}) {{
             frame.dispatchEvent(new MouseEvent('mousedown',point));
-            window.dispatchEvent(new MouseEvent('mousemove',{{...point,clientX:point.clientX+{dx}}}));
-        }} else window.dispatchEvent(new MouseEvent('mouseup',{{...point,buttons:0,clientX:point.clientX+{dx}}}));
+            window.dispatchEvent(new MouseEvent('mousemove',{{...point,clientX:point.clientX+{dx},clientY:point.clientY+{dy}}}));
+        }} else window.dispatchEvent(new MouseEvent('mouseup',{{...point,buttons:0,clientX:point.clientX+{dx},clientY:point.clientY+{dy}}}));
         return true;
     "#))?;
     Ok(())
