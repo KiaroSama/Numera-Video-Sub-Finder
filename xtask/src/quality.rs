@@ -208,6 +208,7 @@ mod tests {
             "storage_windows.rs",
             "extraction_checkpoint.rs",
             "extraction_identity.rs",
+            "extraction_timeline.rs",
         ] {
             let noncritical_hits = (1..=9)
                 .map(|line| format!("DA:{line},1\n"))

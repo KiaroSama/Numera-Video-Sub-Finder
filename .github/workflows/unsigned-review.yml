@@ -58,7 +58,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249
         with:
           toolchain: 1.100.1
-          components: rustfmt, clippy
+          components: ${{ matrix.id == 'linux-x64' && 'rustfmt, clippy, llvm-tools-preview' || 'rustfmt, clippy' }}
           targets: wasm32-unknown-unknown
       - name: Project-owned review state
         run: |
@@ -115,6 +115,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Native dependency provisioning failed' }
           & $env:CI_XTASK generate-icons --output crates/desktop/icons
           if ($LASTEXITCODE -ne 0) { throw 'Approved native icon generation failed' }
+      - name: Linux x64 native coverage instrumentation
+        if: matrix.id == 'linux-x64'
+        timeout-minutes: 22
+        run: |
+          & $env:CI_XTASK ci-coverage --phase start
+          if ($LASTEXITCODE -ne 0) { throw 'Unsigned coverage instrumentation setup failed' }
       - name: Native analysis and same-target media adapter
         timeout-minutes: 55
         run: |
@@ -213,6 +219,26 @@ jobs:
           $guardArgs = @('multilingual','--cli',"$env:GITHUB_WORKSPACE/target/release/nvsf$ext",'--ffmpeg',$ffmpeg,'--data-root','.ci-work/data','--output','.ci-work/multilingual')
           & $env:CI_XTASK ci-guard --name pr-multilingual --wall-seconds 510 --idle-seconds 90 --executable $xtask -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'Actual representative multilingual OCR witness failed' }
+      - name: Linux x64 coverage OCR-stage evidence
+        if: matrix.id == 'linux-x64'
+        timeout-minutes: 3
+        run: |
+          $xtask = Join-Path $env:GITHUB_WORKSPACE 'target/release/xtask'
+          $ffmpeg = "$env:GITHUB_WORKSPACE/.ci-work/native/installed/${{ matrix.triplet }}/tools/ffmpeg/ffmpeg"
+          $guardArgs = @('ocr-evidence','--ffmpeg',$ffmpeg,'--fixture-dir','.ci-work/fixtures','--data-root','.ci-work/data','--output','.ci-work/ocr-evidence')
+          & $env:CI_XTASK ci-guard --name pr-ocr-stage-evidence --wall-seconds 120 --idle-seconds 60 --executable $xtask -- @guardArgs
+          if ($LASTEXITCODE -ne 0) { throw 'Generated fixture OCR evidence capture failed' }
+      - name: Linux x64 coverage worker and maintenance witnesses
+        if: matrix.id == 'linux-x64'
+        timeout-minutes: 4
+        run: |
+          $xtask = Join-Path $env:GITHUB_WORKSPACE 'target/release/xtask'
+          $guardArgs = @('worker-faults','--output','.ci-work/worker-faults')
+          & $env:CI_XTASK ci-guard --name pr-worker-faults --wall-seconds 80 --idle-seconds 20 --executable $xtask -- @guardArgs
+          if ($LASTEXITCODE -ne 0) { throw 'Owned worker fault or cleanup contract failed' }
+          $guardArgs = @('maintenance','--cli','target/release/nvsf','--runtimes','.ci-work/runtimes','--output','.ci-work/maintenance')
+          & $env:CI_XTASK ci-guard --name pr-maintenance --wall-seconds 90 --idle-seconds 30 --executable $xtask -- @guardArgs
+          if ($LASTEXITCODE -ne 0) { throw 'Bootstrap and maintenance coverage witness failed' }
       - name: Real instrumented desktop GUI acceptance
         timeout-minutes: 5
         run: |
@@ -226,6 +252,42 @@ jobs:
             & $env:CI_XTASK ci-guard --name pr-gui --wall-seconds 270 --idle-seconds 150 --executable $xtask -- @guiArgs
           }
           if ($LASTEXITCODE -ne 0) { throw 'Instrumented GUI acceptance failed' }
+      - name: Linux x64 unsigned production build for coverage
+        if: matrix.id == 'linux-x64'
+        timeout-minutes: 55
+        run: |
+          & $env:CI_XTASK ci-frontend
+          if ($LASTEXITCODE -ne 0) { throw 'Production frontend build failed' }
+          $guardArgs = @('build','--locked','--release','--timings','-vv','-p','nvsf-desktop')
+          & $env:CI_XTASK ci-guard --name pr-desktop-production --wall-seconds 1800 --idle-seconds 360 --executable cargo -- @guardArgs
+          if ($LASTEXITCODE -ne 0) { throw 'Unsigned production desktop build failed' }
+      - name: Linux x64 local-only package and relocated extraction for coverage
+        if: matrix.id == 'linux-x64'
+        timeout-minutes: 8
+        run: |
+          $xtask = Join-Path $env:GITHUB_WORKSPACE 'target/release/xtask'
+          $guardArgs = @('package','--target','${{ matrix.id }}','--cli','target/release/nvsf','--gui','target/release/numera-video-sub-finder','--runtimes','.ci-work/runtimes','--output','.ci-work/packages')
+          & $env:CI_XTASK ci-guard --name pr-package-local --wall-seconds 180 --idle-seconds 60 --executable $xtask -- @guardArgs
+          if ($LASTEXITCODE -ne 0) { throw 'Local unsigned package staging failed' }
+          $guardArgs = @('standalone','--target','${{ matrix.id }}','--packages','.ci-work/packages','--fixture-dir','.ci-work/fixtures')
+          & $env:CI_XTASK ci-guard --name pr-standalone --wall-seconds 240 --idle-seconds 90 --executable $xtask -- @guardArgs
+          if ($LASTEXITCODE -ne 0) { throw 'Relocated unsigned extraction coverage witness failed' }
+      - name: Linux x64 production GUI lifecycle for coverage
+        if: matrix.id == 'linux-x64'
+        timeout-minutes: 3
+        run: |
+          $xtask = Join-Path $env:GITHUB_WORKSPACE 'target/release/xtask'
+          $gui = "$env:GITHUB_WORKSPACE/.ci-work/relocated/Numera 日本 portable ${{ matrix.id }}/numera-video-sub-finder"
+          $productionArgs = @('production','--gui',$gui,'--data-root','.ci-work/production-data','--output','.ci-work/production-evidence')
+          $guardArgs = @('-a','-s','-screen 0 1600x1000x24','dbus-run-session','--',$xtask,'virtual-desktop','--executable',$xtask,'--arguments-json',($productionArgs | ConvertTo-Json -Compress))
+          & $env:CI_XTASK ci-guard --name pr-production-gui --wall-seconds 90 --idle-seconds 30 --executable xvfb-run -- @guardArgs
+          if ($LASTEXITCODE -ne 0) { throw 'Unsigned production lifecycle coverage witness failed' }
+      - name: Linux x64 retained native coverage floors
+        if: matrix.id == 'linux-x64'
+        timeout-minutes: 7
+        run: |
+          & $env:CI_XTASK ci-coverage --phase report --target '${{ matrix.target }}'
+          if ($LASTEXITCODE -ne 0) { throw 'Unsigned candidate failed retained 80/90 coverage floors' }
       - name: Record unsigned review scope and source
         if: always()
         env:
@@ -240,6 +302,9 @@ jobs:
             run_id = $env:GITHUB_RUN_ID; run_attempt = $env:GITHUB_RUN_ATTEMPT
             passed = $passed; unsigned_review = $true; release_qualified = $false
             scope = @('native adapter','Rust contract suites','WASM build','desktop build','native OCR smoke','representative multilingual extraction and cue recognition','Japanese specialist numeric admission','isolated optional visual numeric admission','instrumented GUI')
+          }
+          if ($env:NVSF_TARGET_ID -ceq 'linux-x64') {
+            $record.scope += @('native 80/90 coverage','worker faults','missing-native maintenance','production GUI lifecycle','local-only relocated package')
           }
           $record | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath "$destination/review.json" -Encoding utf8NoBOM
           $script:reviewBytes = [long](Get-Item -LiteralPath "$destination/review.json").Length
@@ -266,6 +331,15 @@ jobs:
             'multilingual.json' = '.ci-work/multilingual/multilingual-report.json'
             'extraction-lifecycle.json' = '.ci-work/fixtures/extraction-lifecycle/report.json'
             'native-inventory.json' = '.ci-work/native-notices/native-inventory.json'
+          }
+          if ($env:NVSF_TARGET_ID -ceq 'linux-x64') {
+            $reports['coverage.json'] = '.ci-work/packages/reports/coverage.json'
+            $reports['coverage-scope.json'] = 'ci/coverage-scope.json'
+            $reports['worker-faults.json'] = '.ci-work/worker-faults/worker-fault-report.json'
+            $reports['maintenance.json'] = '.ci-work/maintenance/maintenance-report.json'
+            $reports['standalone.json'] = '.ci-work/packages/reports/${{ matrix.id }}-standalone.json'
+            $reports['production.json'] = '.ci-work/production-evidence/production-gui-report.json'
+            $reports['ocr-pipeline.json'] = '.ci-work/ocr-evidence/pipeline.json'
           }
           foreach ($entry in $reports.GetEnumerator()) {
             if (Test-Path -LiteralPath $entry.Value -PathType Leaf) {
@@ -302,7 +376,7 @@ jobs:
             New-Item -ItemType Directory -Force -Path $destination | Out-Null
             $remaining = [long]16MB
             $count = 0
-            foreach ($directory in '.ci-work/logs','.ci-work/captures','.ci-work/visual-data/logs','.ci-work/multilingual') {
+            foreach ($directory in '.ci-work/logs','.ci-work/captures','.ci-work/visual-data/logs','.ci-work/multilingual','.ci-work/production-evidence','.ci-work/worker-faults','.ci-work/maintenance') {
               if (-not (Test-Path -LiteralPath $directory -PathType Container)) { continue }
               foreach ($file in Get-ChildItem -LiteralPath $directory -File -Recurse | Where-Object { $_.Extension -in '.log','.txt','.json' } | Sort-Object FullName) {
                 if ($count -ge 64 -or $remaining -le 0) { break }
@@ -371,8 +445,19 @@ jobs:
             jq -e --arg sha "$GITHUB_SHA" --arg target "$target" '.schema==1 and .source_sha==$sha and .target==$target and .ffmpeg_version=="9.0.3" and .ffmpeg_source_commit=="76c070aa057b590b75343e848f8b98b03c496572" and .tesseract_version=="5.5.5" and .tesseract_source_commit=="4292f6890aa86ef64eba32090358f40f69dd6d28" and (.runtime_files|length)>0' "$directory/native-inventory.json" >/dev/null
             jq -e --arg sha "$GITHUB_SHA" '.source_sha==$sha and .passed==true and .timeline.passed==true and (.timeline.actual_intervals|length)>0' "$directory/extraction-lifecycle.json" >/dev/null
             jq -e '.add==true and .split==true and .razor==true and .invert_preview==true and .undo_redo==true and .clean_reset==true and .native_picker_or_physical_drag_qualified==false' "$directory/gui/ocr-timeline.json" >/dev/null
+            if test "$target" = linux-x64; then
+              jq -e --arg sha "$GITHUB_SHA" '.schema==1 and .source_sha==$sha and .passed==true and .lines>0 and .measured.critical_lines>0 and (.files["crates/app/src/extraction_timeline.rs"]|length)>0 and .coverage>=0.80 and .critical_coverage>=0.90 and .full_product_qualified==false and .scope=="native-owned-source-with-reviewed-external-boundaries" and (.exclusions|length)==16' "$directory/coverage.json" >/dev/null
+              jq -e '.schema==1 and .approval=="D012" and (.exclusions|length)==16' "$directory/coverage-scope.json" >/dev/null
+              jq -e --slurpfile scope "$directory/coverage-scope.json" '.exclusions==$scope[0].exclusions' "$directory/coverage.json" >/dev/null
+              for kind in worker-faults maintenance standalone production; do
+                minimum=5
+                case "$kind" in standalone) minimum=3 ;; production) minimum=4 ;; esac
+                jq -e --arg sha "$GITHUB_SHA" --arg target "$target" --argjson minimum "$minimum" '.schema==1 and .source_sha==$sha and .target==$target and .passed==true and (.tests|type)=="number" and .tests>=$minimum and .failed==0 and .skipped==0' "$directory/$kind.json" >/dev/null
+              done
+              jq -e --arg sha "$GITHUB_SHA" --arg target "$target" '.schema==1 and .source_sha==$sha and .target==$target and .status=="captured; ordinary Hello/recurrence/timing acceptance is separate and unchanged" and (.samples|length)>0' "$directory/ocr-pipeline.json" >/dev/null
+            fi
             log DEBUG "Validated source-bound native/model suites and the separate extraction/GUI timeline receipts for $target"
           done
-          log WARNING 'Signing, packages, physical GPU, corpus accuracy and full release qualification remain outside this review'
+          log WARNING 'Signed assets, installers, physical GPU, corpus accuracy and full release qualification remain outside this review'
           log INFO 'All four unsigned source-review targets passed'
           printf '## Unsigned PR review\n\nAll four native targets passed on `%s`. This run does not publish Final verification statuses or qualify a release.\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
