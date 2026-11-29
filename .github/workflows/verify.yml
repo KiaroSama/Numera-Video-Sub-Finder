@@ -1,4 +1,5 @@
 name: Final verification
+run-name: ${{ github.ref == 'refs/heads/main' && 'Final verification' || format('UNSIGNED PR review - {0}', github.ref_name) }}
 on:
   workflow_dispatch:
 permissions:
@@ -9,6 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   announce:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions:
@@ -48,17 +50,28 @@ jobs:
               -f description="Exact-SHA verification running" >/dev/null
           done
   native:
+    if: github.ref == 'refs/heads/main'
     uses: ./.github/workflows/ci.yml
     # The called native job selects the protected environment on main.
     secrets: inherit
   portable:
+    if: github.ref == 'refs/heads/main'
     uses: ./.github/workflows/quality.yml
   dependencies:
+    if: github.ref == 'refs/heads/main'
     uses: ./.github/workflows/security.yml
   source-analysis:
+    if: github.ref == 'refs/heads/main'
     uses: ./.github/workflows/codeql.yml
+  unsigned-review:
+    if: github.ref != 'refs/heads/main'
+    cache-mode: read
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/unsigned-review.yml
   required:
-    if: always()
+    if: always() && github.ref == 'refs/heads/main'
     needs: [announce, native, portable, dependencies, source-analysis]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -96,6 +109,10 @@ jobs:
             j_name="$(jq -r '.name' <<<"$job")"
             j_url="$(jq -r '.html_url' <<<"$job")"
             if [ "$j_name" = "announce" ]; then
+              continue
+            fi
+            # This off-main route must be skipped during signed verification.
+            if [ "$j_name" = "unsigned-review" ] && [ "$(jq -r '.conclusion' <<<"$job")" = "skipped" ]; then
               continue
             fi
             if [ "$j_name" = "required" ]; then

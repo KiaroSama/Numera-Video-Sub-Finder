@@ -41,6 +41,7 @@ fn verify_run(run: &Value, source: &str, repository: &str) -> Result<()> {
         || !source.bytes().all(|c| c.is_ascii_hexdigit())
         || repository.is_empty()
         || run["head_sha"] != source
+        || run["head_branch"] != "main"
         || run["repository"]["full_name"] != repository
         || run["head_repository"]["full_name"] != repository
         || run["path"] != ".github/workflows/verify.yml"
@@ -50,7 +51,7 @@ fn verify_run(run: &Value, source: &str, repository: &str) -> Result<()> {
         || run["id"].as_u64().is_none_or(|id| id == 0)
     {
         return Err(
-            "Release requires a successful exact-source Final verification run in this repository"
+            "Release requires a successful exact-source Final verification run on main in this repository"
                 .into(),
         );
     }

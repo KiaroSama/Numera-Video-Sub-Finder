@@ -1,0 +1,266 @@
+name: Unsigned PR review
+cache-mode: read
+on:
+  workflow_call:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: unsigned-review-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  inventory:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.targets.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: targets
+        shell: bash
+        run: |
+          set -euo pipefail
+          log() { printf '[%s] [%s] [PR-REVIEW] %s\n' "$(date -u '+%Y-%m-%d %H:%M:%S UTC')" "$1" "$2"; }
+          trap 'log ERROR "Unsigned review inventory failed"' ERR
+          [[ "$GITHUB_REF" == refs/heads/* ]]
+          log WARNING 'Unsigned review is not signed release qualification'
+          jq -e '.schema == 1 and .scope == "desktop-only" and ([.targets[].id] | sort) == ["linux-arm64","linux-x64","windows-arm64","windows-x64"]' ci/targets.json
+          echo "matrix=$(jq -c '{include: .targets | map({id, runner, target, os, triplet})}' ci/targets.json)" >> "$GITHUB_OUTPUT"
+          log DEBUG 'Selected four native targets without a signing environment'
+          log INFO 'Unsigned target inventory admitted'
+  native:
+    needs: inventory
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix: ${{ fromJSON(needs.inventory.outputs.matrix) }}
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_BUILD_JOBS: 2
+      RUST_TEST_THREADS: 2
+      OMP_NUM_THREADS: 2
+      PROPTEST_CASES: 128
+      NVSF_TARGET_ID: ${{ matrix.id }}
+      ORT_SKIP_DOWNLOAD: 1
+      CI_XTASK: ${{ format('{0}/.ci-work/tools/ci-xtask{1}', github.workspace, matrix.os == 'windows' && '.exe' || '') }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249
+        with:
+          toolchain: 1.100.1
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+      - name: Project-owned review state
+        run: |
+          function Write-ReviewLog([string]$Level, [string]$Message) {
+            $stamp = [DateTime]::UtcNow.ToString('yyyy-MM-dd HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture)
+            Write-Host "[$stamp UTC] [$Level] [PR-REVIEW] $Message"
+          }
+          Write-ReviewLog INFO 'Preparing isolated unsigned review directories'
+          foreach ($dir in 'temp','logs','captures','cargo','tools') {
+            New-Item -ItemType Directory -Force -Path ".ci-work/$dir" | Out-Null
+          }
+          "CARGO_HOME=$env:GITHUB_WORKSPACE/.ci-work/cargo" >> $env:GITHUB_ENV
+          foreach ($name in 'TEMP','TMP','TMPDIR') {
+            "$name=$env:GITHUB_WORKSPACE/.ci-work/temp" >> $env:GITHUB_ENV
+          }
+          Write-ReviewLog DEBUG 'Build and test concurrency is limited to two threads'
+          Write-ReviewLog WARNING 'No signing, package publication, or release qualification is performed'
+      - name: Build existing bounded CI helper
+        timeout-minutes: 20
+        run: |
+          cargo build --release -p xtask --locked
+          if ($LASTEXITCODE -ne 0) { throw 'Unsigned review helper build failed' }
+          $ext = if ($IsWindows) { '.exe' } else { '' }
+          Copy-Item "target/release/xtask$ext" $env:CI_XTASK
+      - name: Hosted helper and source contracts
+        timeout-minutes: 3
+        run: |
+          & $env:CI_XTASK ci-guard-tests
+          if ($LASTEXITCODE -ne 0) { throw 'Process ownership contracts failed' }
+          & $env:CI_XTASK source-policy
+          if ($LASTEXITCODE -ne 0) { throw 'Source publication policy failed' }
+          & $env:CI_XTASK ci-frontend-tests
+          if ($LASTEXITCODE -ne 0) { throw 'Frontend environment contracts failed' }
+          cargo fmt --all --check
+          if ($LASTEXITCODE -ne 0) { throw 'Rust formatting failed' }
+          cargo metadata --locked --no-deps --format-version 1 > .ci-work/workspace.json
+          if ($LASTEXITCODE -ne 0) { throw 'Committed dependency lock mismatch' }
+      - name: Linux native prerequisites
+        if: matrix.os == 'linux'
+        timeout-minutes: 10
+        run: |
+          sudo apt-get update
+          if ($LASTEXITCODE -ne 0) { throw 'Linux package index update failed' }
+          sudo apt-get install -y build-essential pkg-config clang libclang-dev unzip nasm cmake ninja-build autoconf autoconf-archive automake libtool libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libfuse2 libarchive-tools gdb dbus-daemon xvfb xdotool wmctrl openbox fonts-dejavu-core fonts-noto-core fonts-noto-cjk
+          if ($LASTEXITCODE -ne 0) { throw 'Linux native prerequisites failed' }
+      - name: Restore verified native dependency cache without saving it
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ci-work/native/binary-cache
+          key: native-${{ matrix.id }}-${{ matrix.runner }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'ci/native-lock.json', 'ci/ports/**', 'ci/triplets/*.cmake', 'xtask/src/ci_native*.rs') }}
+      - name: Verified native dependencies and runtime
+        run: |
+          & $env:CI_XTASK ci-native --target-id '${{ matrix.id }}'
+          if ($LASTEXITCODE -ne 0) { throw 'Native dependency provisioning failed' }
+          & $env:CI_XTASK generate-icons --output crates/desktop/icons
+          if ($LASTEXITCODE -ne 0) { throw 'Approved native icon generation failed' }
+      - name: Native analysis and same-target media adapter
+        timeout-minutes: 55
+        run: |
+          $guardArgs = @('clippy','--locked','-vv','-p','nvsf-core','-p','nvsf-app','-p','nvsf-media-native','-p','nvsf-cli','-p','xtask','--','-D','warnings')
+          & $env:CI_XTASK ci-guard --name pr-clippy --wall-seconds 1200 --idle-seconds 180 --executable cargo -- @guardArgs
+          if ($LASTEXITCODE -ne 0) { throw 'Native Rust analysis failed' }
+          $guardArgs = @('build','--locked','--release','--target','${{ matrix.target }}','-p','nvsf-media-native')
+          & $env:CI_XTASK ci-guard --name pr-media-adapter --wall-seconds 1800 --idle-seconds 360 --executable cargo -- @guardArgs
+          if ($LASTEXITCODE -ne 0) { throw 'Native media adapter build failed' }
+          & $env:CI_XTASK ci-native --target-id '${{ matrix.id }}' --stage-media-adapter
+          if ($LASTEXITCODE -ne 0) { throw 'Native media adapter staging failed' }
+      - name: CLI and pinned frontend tools
+        timeout-minutes: 55
+        run: |
+          $guardArgs = @('build','--locked','--release','-p','nvsf-cli','-p','xtask')
+          & $env:CI_XTASK ci-guard --name pr-cli --wall-seconds 1800 --idle-seconds 360 --executable cargo -- @guardArgs
+          if ($LASTEXITCODE -ne 0) { throw 'CLI release build failed' }
+          $guardArgs = @('install','trunk','--version','0.22.1','--locked','--config','profile.release.lto="off"','--config','profile.release.codegen-units=16','--root','.ci-work/tools')
+          & $env:CI_XTASK ci-guard --name pr-trunk --wall-seconds 1200 --idle-seconds 180 --executable cargo -- @guardArgs
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned Trunk installation failed' }
+          "$env:GITHUB_WORKSPACE/.ci-work/tools/bin" >> $env:GITHUB_PATH
+      - name: Native Windows ARM frontend helpers
+        if: matrix.id == 'windows-arm64'
+        timeout-minutes: 30
+        run: |
+          & $env:CI_XTASK frontend-tools
+          if ($LASTEXITCODE -ne 0) { throw 'Windows ARM frontend helpers failed' }
+      - name: Unsigned WebAssembly and desktop GUI builds
+        timeout-minutes: 55
+        run: |
+          & $env:CI_XTASK ci-frontend --e2e
+          if ($LASTEXITCODE -ne 0) { throw 'WebAssembly frontend build failed' }
+          $guardArgs = @('build','--locked','--release','--timings','-vv','-p','nvsf-desktop','--features','e2e')
+          & $env:CI_XTASK ci-guard --name pr-desktop --wall-seconds 1800 --idle-seconds 360 --executable cargo -- @guardArgs
+          if ($LASTEXITCODE -ne 0) { throw 'Unsigned desktop build failed' }
+          $ext = if ($IsWindows) { '.exe' } else { '' }
+          New-Item -ItemType Directory -Force -Path .ci-work/e2e | Out-Null
+          Copy-Item "target/release/numera-video-sub-finder$ext" '.ci-work/e2e/'
+          Copy-Item "target/release/nvsf$ext" '.ci-work/e2e/'
+          Copy-Item '.ci-work/runtimes' '.ci-work/e2e/runtimes' -Recurse
+          Copy-Item '.ci-work/runtimes' 'target/release/runtimes' -Recurse
+          if ($IsWindows) {
+            Get-ChildItem '.ci-work/runtimes' -Filter '*.dll' | Copy-Item -Destination '.ci-work/e2e/'
+            Get-ChildItem '.ci-work/runtimes' -Filter '*.dll' | Copy-Item -Destination 'target/release/'
+          }
+      - name: Every existing Rust suite with nonzero evidence
+        timeout-minutes: 45
+        run: |
+          & $env:CI_XTASK ci-tests --target-id '${{ matrix.id }}'
+          if ($LASTEXITCODE -ne 0) { throw 'Required Rust suites failed' }
+      - name: Real native OCR fixture and CLI smoke
+        timeout-minutes: 30
+        run: |
+          $ext = if ($IsWindows) { '.exe' } else { '' }
+          $xtask = Join-Path $env:GITHUB_WORKSPACE "target/release/xtask$ext"
+          $guardArgs = @('runtime-models','--data-root','.ci-work/data')
+          & $env:CI_XTASK ci-guard --name pr-models --wall-seconds 1200 --idle-seconds 240 --executable $xtask -- @guardArgs
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned model provisioning failed' }
+          $ffmpeg = "$env:GITHUB_WORKSPACE/.ci-work/native/installed/${{ matrix.triplet }}/tools/ffmpeg/ffmpeg$ext"
+          $guardArgs = @('fixtures','--ffmpeg',$ffmpeg,'--output','.ci-work/fixtures')
+          & $env:CI_XTASK ci-guard --name pr-fixtures --wall-seconds 120 --idle-seconds 60 --executable $xtask -- @guardArgs
+          if ($LASTEXITCODE -ne 0) { throw 'Native fixture generation failed' }
+          $guardArgs = @('smoke','--cli',"target/release/nvsf$ext",'--fixture-dir','.ci-work/fixtures','--data-root','.ci-work/data')
+          & $env:CI_XTASK ci-guard --name pr-cli-smoke --wall-seconds 210 --idle-seconds 90 --executable $xtask -- @guardArgs
+          if ($LASTEXITCODE -ne 0) { throw 'Native OCR CLI smoke failed' }
+      - name: Real instrumented desktop GUI acceptance
+        timeout-minutes: 5
+        run: |
+          $ext = if ($IsWindows) { '.exe' } else { '' }
+          $xtask = Join-Path $env:GITHUB_WORKSPACE "target/release/xtask$ext"
+          $guiArgs = @('gui','--gui',".ci-work/e2e/numera-video-sub-finder$ext",'--fixture-dir','.ci-work/fixtures','--data-root','.ci-work/data','--output','.ci-work/gui-evidence')
+          if ($IsLinux) {
+            $guardArgs = @('-a','-s','-screen 0 1600x1000x24','dbus-run-session','--',$xtask) + $guiArgs
+            & $env:CI_XTASK ci-guard --name pr-gui --wall-seconds 270 --idle-seconds 150 --executable xvfb-run -- @guardArgs
+          } else {
+            & $env:CI_XTASK ci-guard --name pr-gui --wall-seconds 270 --idle-seconds 150 --executable $xtask -- @guiArgs
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'Instrumented GUI acceptance failed' }
+      - name: Record unsigned review scope and source
+        if: always()
+        env:
+          REVIEW_STATE: ${{ job.status }}
+        run: |
+          $stamp = [DateTime]::UtcNow.ToString('yyyy-MM-dd HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture)
+          $destination = ".ci-work/pr-review/${{ matrix.id }}"
+          New-Item -ItemType Directory -Force -Path $destination | Out-Null
+          $passed = $env:REVIEW_STATE -ceq 'success'
+          $record = [ordered]@{
+            schema = 1; source_sha = $env:GITHUB_SHA; target = '${{ matrix.id }}'
+            run_id = $env:GITHUB_RUN_ID; run_attempt = $env:GITHUB_RUN_ATTEMPT
+            passed = $passed; unsigned_review = $true; release_qualified = $false
+            scope = @('native adapter','Rust contract suites','WASM build','desktop build','native OCR smoke','instrumented GUI')
+          }
+          $record | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath "$destination/review.json" -Encoding utf8NoBOM
+          $suites = '.ci-work/packages/reports/${{ matrix.id }}-suites.json'
+          if (Test-Path -LiteralPath $suites) { Copy-Item -LiteralPath $suites -Destination "$destination/suites.json" }
+          if (Test-Path -LiteralPath '.ci-work/gui-evidence') {
+            Copy-Item -LiteralPath '.ci-work/gui-evidence' -Destination "$destination/gui" -Recurse
+          }
+          Write-Host "[$stamp UTC] [INFO] [PR-REVIEW] Recorded unsigned scope and source; producer success=$passed"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: unsigned-review-${{ matrix.id }}-${{ github.sha }}
+          path: .ci-work/pr-review/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: unsigned-diagnostics-${{ matrix.id }}-${{ github.sha }}
+          path: |
+            .ci-work/logs/
+            .ci-work/captures/
+          if-no-files-found: warn
+          retention-days: 7
+  required:
+    if: always()
+    needs: [inventory, native]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: unsigned-review-*-${{ github.sha }}
+          path: .ci-work/unsigned-review
+          merge-multiple: true
+      - name: Require four exact-source unsigned review results
+        env:
+          INVENTORY: ${{ needs.inventory.result }}
+          NATIVE: ${{ needs.native.result }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          log() { printf '[%s] [%s] [PR-REVIEW] %s\n' "$(date -u '+%Y-%m-%d %H:%M:%S UTC')" "$1" "$2"; }
+          trap 'log ERROR "Unsigned review failed or lacks exact-source evidence"' ERR
+          test "$INVENTORY" = success
+          test "$NATIVE" = success
+          for target in linux-x64 linux-arm64 windows-x64 windows-arm64; do
+            directory=".ci-work/unsigned-review/$target"
+            jq -e --arg sha "$GITHUB_SHA" --arg target "$target" '.source_sha==$sha and .target==$target and .passed==true and .unsigned_review==true and .release_qualified==false' "$directory/review.json" >/dev/null
+            for report in "$directory/suites.json" "$directory/gui/gui-report.json"; do
+              jq -e --arg sha "$GITHUB_SHA" --arg target "$target" '.source_sha==$sha and .target==$target and .passed==true and .tests>0 and .failed==0 and .skipped==0' "$report" >/dev/null
+            done
+            log DEBUG "Validated source-bound Rust and GUI receipts for $target"
+          done
+          log WARNING 'Signing, packages, physical GPU, corpus accuracy and full release qualification remain outside this review'
+          log INFO 'All four unsigned source-review targets passed'
+          printf '## Unsigned PR review\n\nAll four native targets passed on `%s`. This run does not publish Final verification statuses or qualify a release.\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"

@@ -1,5 +1,11 @@
 # CI matrix and evidence
 
+## Candidate review and final verification
+
+`verify.yml` remains a manual entry point. Selecting `main` runs the existing signed final verification and publishes its 14 exact-source statuses. Selecting a candidate branch runs the explicitly named unsigned review workflow, which has read-only repository/artifact permissions, no protected environment, no inherited secrets, no cache writes and no release publication. Its four Windows/Linux x64/ARM64 targets compile and test the native adapter, application, CLI, desktop and WASM frontend, then execute pinned-model CLI and instrumented GUI smoke. All four source-bound report sets are required. These check runs describe candidate review only; they do not substitute for final verification or qualification.
+
+The main aggregate ignores the off-main routing placeholder only when that exact job is skipped. A running or successful unexpected review job is not silently excluded from the existing 13-child count. Release metadata must name a successful manual `verify.yml` run from `main`; successful unsigned branch metadata is rejected.
+
 Exact-SHA checkpoints retain their original target counts; they are historical results, not the current matrix.
 
 Current Loom evidence derives its version from the actual locked Cargo dependency identity, binds the unchanged lockfile, and retains the bounded query and both cleanup receipts. The corrected runner passed [Final verification 122](https://github.com/KiaroSama/Numera-Video-Sub-Finder/actions/runs/45508153471) at [a31d50f](https://github.com/KiaroSama/Numera-Video-Sub-Finder/commit/a31d50f17e6faf5314194b9e5b052410e2e87ec0). The inspected [run 125 Loom job](https://github.com/KiaroSama/Numera-Video-Sub-Finder/actions/runs/45681778008/job/139443911187) at [929db1e](https://github.com/KiaroSama/Numera-Video-Sub-Finder/commit/929db1ecf2ad7ca91d186684125979a8fe66d28a) records Loom 0.7.3, 191 model executions, one passing test, zero failures/skips and verified cleanup. Its scope remains the production close-request lease. The older Loom 0.7.2 paragraphs below are historical; [testing.md](testing.md#loom-dependency-identity-in-evidence) records the run 121 metadata mismatch and its correction.

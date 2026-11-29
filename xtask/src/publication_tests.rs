@@ -8,6 +8,7 @@ fn verified_run() -> Value {
     json!({
         "id": 42,
         "head_sha": SOURCE,
+        "head_branch": "main",
         "repository": {"full_name": REPO},
         "head_repository": {"full_name": REPO},
         "path": ".github/workflows/verify.yml",
@@ -99,6 +100,8 @@ fn failed_missing_stale_and_foreign_verification_runs_are_rejected() {
     assert!(verify_run(&Value::Null, SOURCE, REPO).is_err());
     for (field, value) in [
         ("head_sha", json!("f".repeat(40))),
+        ("head_branch", json!("fix/unsigned-candidate")),
+        ("head_branch", Value::Null),
         ("repository", json!({"full_name": "other/repository"})),
         ("head_repository", json!({"full_name": "other/repository"})),
         ("path", json!(".github/workflows/gitleaks.yml")),
@@ -239,5 +242,101 @@ esac
         let recorded = fs::read_to_string(calls).expect("read operation recording");
         assert_eq!(recorded.contains("release upload"), accepted, "{recorded}");
         assert_eq!(recorded.contains("release edit"), accepted, "{recorded}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn main_aggregate_ignores_only_the_skipped_unsigned_routing_job() {
+    use base64::Engine;
+    use std::{fs, os::unix::fs::PermissionsExt, process::Command};
+
+    let workflow = include_str!("../../.github/workflows/verify.yml");
+    let script = workflow
+        .split_once("      - name: Require every exact-source verification lane\n")
+        .expect("main aggregate")
+        .1
+        .split_once("        run: |\n")
+        .expect("aggregate shell")
+        .1
+        .lines()
+        .map(|line| line.strip_prefix("          ").unwrap_or(line))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let root = tempfile::tempdir().expect("aggregate fixture");
+    let bin = root.path().join("bin");
+    fs::create_dir(&bin).expect("stub directory");
+    let gh = bin.join("gh");
+    fs::write(
+        &gh,
+        r#"#!/usr/bin/env bash
+set -euo pipefail
+log() { printf '[%s] [%s] [VERIFY-TEST] %s\n' "$(date -u '+%Y-%m-%d %H:%M:%S UTC')" "$1" "$2" >&2; }
+log DEBUG 'Recording an aggregate metadata or status operation'
+case "$*" in
+  *'/jobs '*) cat "$JOBS_FILE" ;;
+  *'/statuses/'*) printf '%s\n' "$*" >> "$STATUS_CALLS"; log INFO 'Recorded commit status' ;;
+  *'/actions/runs/'*) printf '{"head_sha":"%s","html_url":"https://example.test/run"}\n' "$SOURCE_SHA" ;;
+  *) log ERROR 'Unexpected aggregate operation'; exit 41 ;;
+esac
+"#,
+    )
+    .expect("write recording CLI");
+    fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).expect("executable stub");
+    let path = std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(
+        &std::env::var_os("PATH").expect("runner PATH"),
+    )))
+    .expect("fixture PATH");
+    for (name, conclusion, child_count, accepted) in [
+        ("unsigned-review", "skipped", 13, true),
+        ("unsigned-review", "success", 13, false),
+        ("unsigned-review", "failure", 13, false),
+        ("unsigned-review-other", "skipped", 13, false),
+        ("unsigned-review", "skipped", 12, false),
+    ] {
+        let mut jobs: Vec<_> = (0..child_count)
+            .map(|index| {
+                json!({"name": format!("native / fixture-{index}"), "conclusion": "success", "html_url": "https://example.test/job"})
+            })
+            .collect();
+        jobs.push(json!({"name": name, "conclusion": conclusion, "html_url": "https://example.test/review"}));
+        jobs.push(json!({"name": "required", "conclusion": null, "html_url": "https://example.test/required"}));
+        let encoded = jobs
+            .iter()
+            .map(|job| base64::engine::general_purpose::STANDARD.encode(job.to_string()))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let jobs_file = root.path().join("jobs.txt");
+        let calls = root.path().join("statuses.txt");
+        fs::write(&jobs_file, encoded).expect("write jobs");
+        fs::write(&calls, "").expect("clear statuses");
+        let result = Command::new("bash")
+            .args(["-c", &script])
+            .current_dir(root.path())
+            .env("PATH", &path)
+            .env("JOBS_FILE", &jobs_file)
+            .env("STATUS_CALLS", &calls)
+            .env("SOURCE_SHA", SOURCE)
+            .env("REPO", REPO)
+            .env("RUN_ID", "42")
+            .envs([
+                ("ANNOUNCE", "success"),
+                ("NATIVE", "success"),
+                ("PORTABLE", "success"),
+                ("DEPENDENCIES", "success"),
+                ("SOURCE_ANALYSIS", "success"),
+            ])
+            .output()
+            .expect("execute production aggregate script");
+        assert_eq!(
+            result.status.success(),
+            accepted,
+            "{name}/{conclusion}/{child_count}: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let statuses = fs::read_to_string(&calls).expect("read recorded statuses");
+        let final_status = statuses.lines().last().expect("final status exists");
+        assert!(final_status.contains("context=Final verification / required"));
+        assert_eq!(final_status.contains("state=success"), accepted);
     }
 }
