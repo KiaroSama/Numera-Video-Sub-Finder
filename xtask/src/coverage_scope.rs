@@ -38,6 +38,7 @@ pub fn counts(files: &LineMap) -> Counts {
                 "/extraction_checkpoint.rs",
                 "/extraction_identity.rs",
                 "/extraction_timeline.rs",
+                "/preprocessing.rs",
                 "/resume.rs",
                 "/queue.rs",
             ]

@@ -209,6 +209,7 @@ mod tests {
             "extraction_checkpoint.rs",
             "extraction_identity.rs",
             "extraction_timeline.rs",
+            "preprocessing.rs",
         ] {
             let noncritical_hits = (1..=9)
                 .map(|line| format!("DA:{line},1\n"))

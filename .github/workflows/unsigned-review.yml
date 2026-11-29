@@ -491,7 +491,7 @@ jobs:
               jq -e --arg theme "$theme" '.requestedTheme==$theme and .theme==$theme and .savedTheme==$theme and .settled==true and .settle_wait_succeeded==true and .background==.expectedBackground and .text==.expectedText' "$directory/gui/visual-$theme-observation.json" >/dev/null
             done
             if test "$target" = linux-x64; then
-              jq -e --arg sha "$GITHUB_SHA" '.schema==1 and .source_sha==$sha and .passed==true and .lines>0 and .measured.critical_lines>0 and (.files["crates/app/src/extraction_timeline.rs"]|length)>0 and .coverage>=0.80 and .critical_coverage>=0.90 and .full_product_qualified==false and .scope=="native-owned-source-with-reviewed-external-boundaries" and (.exclusions|length)==16' "$directory/coverage.json" >/dev/null
+              jq -e --arg sha "$GITHUB_SHA" '.schema==1 and .source_sha==$sha and .passed==true and .lines>0 and .measured.critical_lines>0 and (.files["crates/app/src/extraction_timeline.rs"]|length)>0 and (.files["crates/app/src/preprocessing.rs"]|length)>0 and .coverage>=0.80 and .critical_coverage>=0.90 and .full_product_qualified==false and .scope=="native-owned-source-with-reviewed-external-boundaries" and (.exclusions|length)==16' "$directory/coverage.json" >/dev/null
               jq -e '.schema==1 and .approval=="D012" and (.exclusions|length)==16' "$directory/coverage-scope.json" >/dev/null
               jq -e --slurpfile scope "$directory/coverage-scope.json" '.exclusions==$scope[0].exclusions' "$directory/coverage.json" >/dev/null
               for kind in worker-faults maintenance standalone production; do
