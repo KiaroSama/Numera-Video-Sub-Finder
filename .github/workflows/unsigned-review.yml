@@ -373,6 +373,7 @@ jobs:
           }
           try {
             $destination = '.ci-work/pr-diagnostics/${{ matrix.id }}'
+            $diagnosticRoot = Join-Path $env:GITHUB_WORKSPACE '.ci-work'
             New-Item -ItemType Directory -Force -Path $destination | Out-Null
             $remaining = [long]16MB
             $count = 0
@@ -383,7 +384,13 @@ jobs:
                 if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
                 $take = [long][Math]::Min([long]1MB, [Math]::Min($file.Length, $remaining))
                 if ($take -le 0) { continue }
-                $output = Join-Path $destination ([IO.Path]::GetRelativePath($env:GITHUB_WORKSPACE, $file.FullName))
+                # Preserve provenance below .ci-work without nesting a hidden root in the artifact.
+                $relative = [IO.Path]::GetRelativePath($diagnosticRoot, $file.FullName)
+                if ([IO.Path]::IsPathRooted($relative) -or $relative -match '(^|[\\/])\.') {
+                  Write-ReviewLog WARNING 'Skipped hidden or out-of-root diagnostic path'
+                  continue
+                }
+                $output = Join-Path $destination $relative
                 [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($output)) | Out-Null
                 $source = [IO.File]::OpenRead($file.FullName)
                 try {
@@ -408,6 +415,7 @@ jobs:
         with:
           name: unsigned-diagnostics-${{ matrix.id }}-${{ github.sha }}
           path: .ci-work/pr-diagnostics/
+          include-hidden-files: false
           if-no-files-found: warn
           retention-days: 7
   required:

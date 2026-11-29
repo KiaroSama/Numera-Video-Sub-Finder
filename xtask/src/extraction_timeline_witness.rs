@@ -23,8 +23,9 @@ pub fn generate(ffmpeg: &Path, root: &Path) -> Result<()> {
             "select=eq(n\\,0)+eq(n\\,2)+eq(n\\,3)",
             "-fps_mode",
             "vfr",
-            "-r",
-            "10",
+            // Preserve the 10 fps source clock without requesting constant-rate output.
+            "-enc_time_base:v",
+            "1:10",
             "-c:v",
             "mpeg4",
             "-g",
