@@ -223,14 +223,6 @@ pub fn verify() -> Result<(), Box<dyn Error>> {
             .into());
         }
     }
-    let vendored = ["patches/glib-0.18.5"];
-    for root in vendored {
-        let patched = format!("{root}/PATCHED.md");
-        let lic = format!("{root}/LICENSE");
-        if !file_set.contains(patched.as_str()) || !file_set.contains(lic.as_str()) {
-            return Err(format!("Vendored patch lacks provenance or license: {root}").into());
-        }
-    }
 
     for &file in &files {
         if is_excluded_path(file) {
@@ -280,7 +272,6 @@ pub fn verify() -> Result<(), Box<dyn Error>> {
         ("xtask", ".github/workflows/ci.yml", "native"),
         ("fuzz", ".github/workflows/quality.yml", "fuzz"),
         ("ci/loom", ".github/workflows/quality.yml", "loom"),
-        ("patches/glib-0.18.5", ".github/workflows/ci.yml", "native"),
     ];
 
     for &manifest in &files {

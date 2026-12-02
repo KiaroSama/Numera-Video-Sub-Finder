@@ -38,12 +38,14 @@ The four native 64-bit targets are Windows x64, Windows ARM64, Linux x64 and Lin
 
 The 0.x series increments the minor version. The badges above update from [GitHub Tags](https://github.com/KiaroSama/Numera-Video-Sub-Finder/tags) and [GitHub Releases](https://github.com/KiaroSama/Numera-Video-Sub-Finder/releases) as tags and releases are published. The tag badge includes development releases; the explicitly labelled stable-release badge excludes prereleases. Different values therefore identify different release channels, without maintaining a duplicate version literal. The verification badge is scoped to `main`; inspect the linked run's source SHA before treating it as evidence for a newer commit.
 
-### What's new in v0.8.0
+### What's new in v0.9.0
 
-- The preview plays supported media through the system webview and falls back to decoded frames when needed. Hover over the timeline for a timestamp and thumbnail. Audio starts muted; press `M` to toggle it. The speed menu accepts custom values from 0.1× to 10×.
-- The right-hand toolbar has Select (`V`), Hand (`H`), Zoom (`Z`) and Reset View (`Ctrl+0`). In Zoom, drag right to enlarge the frame or left to shrink it. In Hand, drag to pan a zoomed frame. Shortcuts use physical key positions so switching keyboard layout does not move them.
-- Closing with a raw video and no saved project now prompts you even before you change a setting. The Windows MSI registers `.nvsf` projects with the app icon and includes `uninstall.exe`.
-- The [agent plugins](docs/installation.md#agent-plugins) cover Claude Code, Codex, Cursor, Antigravity and Agent Plugins 1.0 hosts. They use the local v0.8.0 CLI without an MCP server.
+- Studio v4 moves the tools to a resizable rail left of the preview. Use Region (`R`) to draw and Select (`V`) to move or resize. Hold Shift while resizing to keep the aspect ratio, or Alt to keep the center fixed.
+- Use Fit (`Ctrl+0`) to reset the view. Zoom (`Z`) runs from 1% to 10000%; drag right to zoom in or left to zoom out. Hand (`H`) pans the zoomed frame. The playback speed menu uses a slider from 0.1× to 10× and has preset buttons. Audio starts muted; press `M` to toggle it.
+- Choose **View > Show Rulers** (`Ctrl+R`) to use px, mm, cm, in, pt, pc or %. Drag from either ruler to place a guide; choose **View > Clear guides** to remove the guides. **Help > Donate** lists the same addresses as [Donate](#donate).
+- The Premiere-style OCR timeline limits extraction to the spans you mark. **Invert colors** changes the OCR input for a span without editing the video. The CLI takes repeatable `--segment START_MS:END_MS:ocr|invert|skip` flags for the same workflow.
+- FFmpeg tries hardware decoding where supported and falls back to multithreaded CPU decoding. Set `NVSF_DISABLE_HWDECODE=1` to use CPU decoding from the start. This setting does not change the OCR device.
+- The [agent plugins](docs/installation.md#agent-plugins) cover Claude Code, Codex, Cursor, Antigravity and Agent Plugins 1.0 hosts. They use the local v0.9.0 CLI without an MCP server.
 
 GitHub Actions signs Windows binaries and updater artifacts only in the protected `numera-signing` deployment environment. The release workflow publishes artifacts from the exact verified commit.
 

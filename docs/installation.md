@@ -127,13 +127,19 @@ CLI extraction, benchmark, resume and batch return 2 when completed output conta
 
 SRT, VTT and ASS keep distinct tracks separate. For multiple tracks, the chosen output contains the lowest-numbered primary track, with `.track-<id>.<format>` files for every track; it does not silently combine bilingual tracks. JSON retains the complete project. ASS represents time in centiseconds, enclosing millisecond intervals with at most 9 ms expansion at each edge so a short cue is never silently erased.
 
-Press `Z` and drag right to zoom in or left to zoom out. Press `H` to drag and pan, `V` to return to region editing, or `Ctrl+0` to restore 100% fit. These shortcuts follow physical key positions across keyboard layouts. Hover over the timeline for a timestamp and, when available, a thumbnail. Audio starts muted (`M` toggles it); use the speed menu to set a custom rate from 0.1× to 10×. In Review, expand Compare original and selected-frame crops and load the content-verified original extraction crop. The candidate shows the unmasked track region at the current source time. If the original crop is missing, the app reports it instead of labeling a new decode as original.
+Drag the right edge of the left tool rail to show tool names. Use Region (`R`) to draw, then Select (`V`) to move or resize a region. Hold Shift to resize without changing the aspect ratio, or Alt to resize around the center. In Zoom (`Z`), drag right or left to adjust the view between 1% and 10000%. Use Hand (`H`) to pan and `Ctrl+0` to fit the frame. These shortcuts use physical key positions across keyboard layouts.
+
+Choose **View > Show Rulers** (`Ctrl+R`) and click the unit button to cycle through px, mm, cm, in, pt, pc and %. Drag from the top or left ruler to place a guide. Choose **View > Clear guides** to remove them. **Help > Donate** lists the project’s wallet addresses.
+
+Hover over the playback timeline for a timestamp and, when available, a thumbnail. Audio starts muted (`M` toggles it). Open the speed menu to use the slider from 0.1× to 10× or pick a preset. On the Premiere-style OCR timeline, mark the spans to process and enable **Invert colors** for any span that needs it. On the CLI, repeat `--segment START_MS:END_MS:ocr|invert|skip` for each span. FFmpeg uses hardware decoding where available and falls back to multithreaded CPU decoding. Set `NVSF_DISABLE_HWDECODE=1` to turn off hardware decoding without changing the OCR device.
+
+In Review, expand **Compare original and selected-frame crops** and load the original extraction crop. The candidate shows the unmasked track region at the current source time. If the original crop is missing, the app reports it.
 
 Use **Save** or **Save As** after loading a video to store its setup as a `.nvsf` project, even before it has cues. Reopen it to restore the source and settings. The app still reads `.nvsf.json` and `.json` projects. Review source frames and uncertain cues before exporting. Extraction checkpoints require the same source, configuration and selected resources. Unrelated language packs do not change that fingerprint. The app refuses checkpoints from incompatible older fingerprint schemes.
 
 ## Agent plugins
 
-Install `nvsf` v0.8.0 first and make it available on the agent host's `PATH`. These plugins share the same CLI skill; none needs an MCP server. Use a published tag or a checked-out source tree that contains the manifests.
+Install `nvsf` v0.9.0 first and make it available on the agent host's `PATH`. These plugins share the same CLI skill; none needs an MCP server. Use a published tag or a checked-out source tree that contains the manifests.
 
 | Host | Installation |
 | --- | --- |

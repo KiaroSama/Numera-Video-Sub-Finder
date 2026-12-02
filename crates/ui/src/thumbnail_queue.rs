@@ -32,8 +32,10 @@ impl ThumbnailQueue {
             return false;
         }
         self.desired = Some(at_ms);
-        self.pending = true;
-        true
+        self.pending = !self
+            .active
+            .is_some_and(|request| request.epoch == self.epoch && request.at_ms == at_ms);
+        self.pending
     }
 
     pub(crate) fn cached(&mut self, at_ms: u64) {
@@ -41,10 +43,14 @@ impl ThumbnailQueue {
         self.pending = false;
     }
 
-    pub(crate) fn leave(&mut self) {
-        self.epoch = self.epoch.wrapping_add(1);
+    pub(crate) fn hide(&mut self) {
         self.desired = None;
         self.pending = false;
+    }
+
+    pub(crate) fn leave(&mut self) {
+        self.epoch = self.epoch.wrapping_add(1);
+        self.hide();
         // The active request retains the shared worker slot until it completes.
     }
 
@@ -144,6 +150,19 @@ mod tests {
         assert!(queue.take_request().is_none());
         assert!(queue.request(250));
         assert!(queue.take_request().is_some());
+    }
+
+    #[test]
+    fn reentering_the_same_bucket_reuses_the_decode_already_in_flight() {
+        let mut queue = ThumbnailQueue::default();
+        assert!(queue.request(250));
+        let active = queue.take_request().unwrap();
+        assert!(queue.request(500));
+        queue.hide();
+        assert!(!queue.request(250));
+        assert!(queue.finish(active).current);
+        assert!(queue.take_request().is_none());
+        assert!(queue.request(250)); // A failed decode can still be retried on the next move.
     }
 
     #[test]

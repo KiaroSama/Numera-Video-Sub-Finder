@@ -113,13 +113,14 @@ pub fn verify(driver: &Driver, output: &Path) -> Result<()> {
 
     verify_menubar(driver, output)?;
     // 2. ROI live drag preview (.roi-draft), 8 resize handles, 4 separating guides, and Extract Undo/Redo.
+    driver.click("#tool-region")?;
     let drag_start = driver.script(
         "const f=document.querySelector('.frame');if(!f)return {err:'missing frame'};\
          const r=f.getBoundingClientRect();\
          const x1=r.left+r.width*0.18,y1=r.top+r.height*0.18,x2=r.left+r.width*0.48,y2=r.top+r.height*0.36;\
          const before=document.querySelectorAll('.roi:not(.excluded)').length;\
          f.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0,clientX:x1,clientY:y1}));\
-         window.dispatchEvent(new MouseEvent('mousemove',{bubbles:true,button:0,clientX:x2,clientY:y2}));\
+         window.dispatchEvent(new MouseEvent('mousemove',{bubbles:true,button:0,buttons:1,clientX:x2,clientY:y2}));\
          return {before,x2,y2};",
     )?;
     if drag_start.get("err").is_some() {
@@ -200,6 +201,7 @@ pub fn verify(driver: &Driver, output: &Path) -> Result<()> {
             "transport_verified": true,
             "transport": transport,
             "studio_v2": studio_v2,
+            "studio_v4": crate::gui_studio_v4::verify(driver)?,
             "shortcuts_modal_verified": true
         }))?,
     )?;
@@ -222,10 +224,10 @@ fn verify_studio_v2(driver: &Driver) -> Result<serde_json::Value> {
     let focus_escape = menu_key(driver, "Escape", false)?;
     driver.wait(normal, 5)?;
     driver.wait(r#"
-        const tools=document.querySelector('.stage-body > .preview-shell + #canvas-tools[aria-orientation=vertical]');
-        const frame=document.querySelector('.preview-viewport');
-        return !!tools && !!frame && tools.getBoundingClientRect().left>=frame.getBoundingClientRect().right-1
-            && ['tool-select','tool-hand','zoom-tool-toggle','tool-reset-view'].every(id=>tools.querySelector('#'+id));
+        const shell=document.querySelector('.stage-body > #canvas-tools[aria-orientation=vertical] + .preview-shell');
+        const tools=shell?.previousElementSibling, viewport=shell?.querySelector('.preview-viewport');
+        return !!viewport && tools.getBoundingClientRect().right<=viewport.getBoundingClientRect().left+1
+            && ['tool-select','tool-region','tool-hand','zoom-tool-toggle','tool-reset-view','canvas-tools-resize'].every(id=>tools.querySelector('#'+id));
     "#, 5)?;
     let zoom_key = physical_key(driver, "ظ", "KeyZ")?;
     driver.wait("return document.querySelector('#zoom-tool-toggle')?.getAttribute('aria-pressed')==='true';", 5)?;
@@ -334,19 +336,15 @@ fn verify_transport_controls(driver: &Driver) -> Result<()> {
     physical_key(driver, "m", "KeyM")?;
     audio(false)?;
     driver.wait("const b=document.querySelector('#playback-rate')?.getBoundingClientRect();return b?.width>0&&b.width<140;", 5)?;
-    for (input, expected) in [
-        ("2.75", "2.75×"),
-        ("0.01", "0.1×"),
-        ("20", "10×"),
-        ("1", "1×"),
-    ] {
-        driver.click("#playback-rate")?;
-        driver.wait(
-            "return !!document.querySelector('#speed-popover')?.getClientRects().length;",
-            5,
-        )?;
-        driver.script(&format!("const i=document.querySelector('#playback-rate-input');i.value='{input}';i.dispatchEvent(new Event('input',{{bubbles:true}}));return true;"))?;
-        driver.click("#playback-rate-apply")?;
+    driver.click("#playback-rate")?;
+    driver.wait("const s=document.querySelector('#speed-popover #playback-rate-slider');return s?.type==='range'&&Number(s.min)===0.1&&Number(s.max)===10&&Number(s.step)===0.05;", 5)?;
+    driver.script("const s=document.querySelector('#playback-rate-slider');s.value='2.75';s.dispatchEvent(new Event('input',{bubbles:true}));return true;")?;
+    driver.wait("return document.querySelector('#playback-rate-value')?.textContent.trim()==='2.75×'&&document.querySelector('#playback-rate')?.textContent.trim()==='2.75×';", 5)?;
+    for (index, expected) in ["0.25×", "10×", "1×"].into_iter().enumerate() {
+        if index > 0 {
+            driver.click("#playback-rate")?;
+        }
+        driver.script(&format!("const p=[...document.querySelectorAll('#speed-popover .speed-presets button')].find(b=>b.textContent.trim()==={});if(!p)throw new Error('Missing playback preset');p.click();return true;", serde_json::to_string(expected)?))?;
         driver.wait(&format!("return !document.querySelector('#speed-popover') && document.querySelector('#playback-rate')?.textContent.trim()==='{expected}';"), 5)?;
     }
     driver.script(r#"

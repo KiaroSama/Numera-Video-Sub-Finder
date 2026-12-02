@@ -397,7 +397,7 @@ pub fn frontend_tools() -> Result<()> {
             "install",
             "wasm-bindgen-cli",
             "--version",
-            "0.2.129",
+            "0.2.130",
             "--locked",
             "--bin",
             "wasm-bindgen",
@@ -419,7 +419,7 @@ pub fn frontend_tools() -> Result<()> {
         &["--version"],
         Some(&bindgen_ver),
     )?;
-    if std::fs::read_to_string(&bindgen_ver)?.trim() != "wasm-bindgen 0.2.129" {
+    if std::fs::read_to_string(&bindgen_ver)?.trim() != "wasm-bindgen 0.2.130" {
         return Err("Native wasm-bindgen version mismatch.".into());
     }
 

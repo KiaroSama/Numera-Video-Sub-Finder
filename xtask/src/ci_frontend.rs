@@ -19,7 +19,7 @@ const STATIC_SCRUB_KEYS: &[&str] = &[
     "TRUNK_TOOLS_WASM_OPT",
 ];
 
-const WIN_ARM64_WASM_BINDGEN: &str = "0.2.129";
+const WIN_ARM64_WASM_BINDGEN: &str = "0.2.130";
 const WIN_ARM64_WASM_OPT: &str = "version_133";
 
 /// Computes the exact environment variable keys to remove and set on the child
@@ -177,7 +177,7 @@ pub(crate) fn contracts() -> Result<()> {
                     BTreeMap::from([
                         (
                             "TRUNK_TOOLS_WASM_BINDGEN".to_owned(),
-                            OsString::from("0.2.129"),
+                            OsString::from("0.2.130"),
                         ),
                         (
                             "TRUNK_TOOLS_WASM_OPT".to_owned(),
@@ -257,7 +257,7 @@ mod tests {
         assert_eq!(
             set_arm,
             vec![
-                ("TRUNK_TOOLS_WASM_BINDGEN", "0.2.129"),
+                ("TRUNK_TOOLS_WASM_BINDGEN", "0.2.130"),
                 ("TRUNK_TOOLS_WASM_OPT", "version_133"),
             ]
         );

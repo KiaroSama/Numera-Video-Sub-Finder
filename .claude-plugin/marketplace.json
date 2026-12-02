@@ -9,7 +9,7 @@
   "plugins": [
     {
       "name": "numera-video-sub-finder",
-      "version": "0.8.0",
+      "version": "0.9.0",
       "license": "GPL-3.0-or-later",
       "description": "Extract burned-in subtitles locally, resume batches, and review or export subtitle projects with the nvsf CLI.",
       "author": {

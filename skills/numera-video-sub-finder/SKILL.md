@@ -1,12 +1,12 @@
 ---
 name: numera-video-sub-finder
 description: Use when extracting burned-in subtitles with the nvsf CLI, previewing subtitle regions, running or resuming a queue, reviewing .nvsf projects, exporting subtitles, or checking local OCR resources.
-compatibility: Requires nvsf CLI v0.8.0 on 64-bit Windows or Linux. Extraction and review run locally. Provisioning and update commands can use the network.
+compatibility: Requires nvsf CLI v0.9.0 on 64-bit Windows or Linux. Extraction and review run locally. Provisioning and update commands can use the network.
 ---
 
 # Numera Video Sub Finder CLI
 
-Use `nvsf` v0.8.0 for local, non-interactive video subtitle extraction, cue review, and batch or bulk processing. Every subcommand writes structured JSON to stdout (or plain confirmation text for legacy maintenance commands) and sends progress lines to stderr.
+Use `nvsf` v0.9.0 for local, non-interactive video subtitle extraction, cue review, and batch or bulk processing. Every subcommand writes structured JSON to stdout (or plain confirmation text for legacy maintenance commands) and sends progress lines to stderr.
 
 Install the plugin in Claude Code, Codex, Cursor, Antigravity or an Agent Plugins 1.0 host using the [installation guide](../../docs/installation.md#agent-plugins). The host runs the local CLI; no MCP server is required.
 
@@ -80,6 +80,8 @@ Pass `--data-root <DIR>` before any subcommand to isolate models, projects, queu
    ```sh
    nvsf resume out.nvsf.json
    ```
+
+For a Premiere-style OCR timeline, pass `--segment START_MS:END_MS:ocr|invert|skip` once per span, in chronological order without overlap. Gaps are skipped. Use `invert` for spans that need inverted colors during OCR; the source video is unchanged. `extract`, `benchmark`, `bulk`, and `queue add` accept these flags.
 
 ### 3. Concurrent multi-video extraction
 

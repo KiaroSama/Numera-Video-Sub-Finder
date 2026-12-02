@@ -1,5 +1,6 @@
 use crate::{
     helpers,
+    player_media::ScrubPreview,
     state::Ui,
     timeline_edit::{self, DragKind},
     timeline_gestures::{Div, Gestures, editable, seekable},
@@ -105,6 +106,20 @@ pub(crate) fn TimelineEditor(ui: Ui) -> impl IntoView {
     let zoom = RwSignal::new(1u32);
     let scroller = NodeRef::<html::Div>::new();
     let bounds = NodeRef::<html::Div>::new();
+    let hover = ScrubPreview::new(ui);
+    let move_hover = move |event: web_sys::PointerEvent| {
+        if event.pointer_type() == "touch" || event.buttons() != 0 {
+            hover.leave();
+        } else if let Some((bounds, scroller)) =
+            bounds.get_untracked().zip(scroller.get_untracked())
+        {
+            let x = f64::from(event.client_x());
+            let ruler = bounds.get_bounding_client_rect();
+            let visible = scroller.get_bounding_client_rect();
+            hover.move_at_fraction(ui, (x - ruler.left()) / ruler.width());
+            hover.position_at((x - visible.left()) / visible.width());
+        }
+    };
     let gestures = Gestures::new(ui, bounds, scroller, selected, razor, snap);
     Effect::new(move |_| {
         ui.studio.source_generation.get();
@@ -272,26 +287,25 @@ pub(crate) fn TimelineEditor(ui: Ui) -> impl IntoView {
         <section class="ocr-timeline" id="ocr-timeline-editor" aria-label="OCR editing timeline" dir="ltr"
             class:razor=move ||razor.get() class:dragging=move ||gestures.active() on:keydown=keyboard>
             <div class="ocr-timeline-heading">
-                <div class="ocr-sequence-title"><strong>"OCR timeline"</strong>
-                    <output class="mono" aria-label="Timeline playhead">{move ||helpers::time_label(ui.time.get())}</output>
-                </div>
+                <div class="ocr-sequence-title"><strong>"OCR timeline"</strong></div>
                 <span class="ocr-sequence-status">{move ||if ui.config.with(|c|c.timeline.is_empty()) {
                     "Whole extraction range"
                 } else { "Gaps are skipped" }}</span>
             </div>
             <div class="ocr-timeline-toolbar">
                 <div class="ocr-edit-tools" role="group" aria-label="Timeline tools">
-                    <button type="button" id="timeline-select-tool" title="Selection tool (V)" disabled=disabled
+                    <button type="button" id="timeline-select-tool" data-timeline-tool="select" title="Selection tool (V)" disabled=disabled
                         aria-pressed=move ||(!razor.get()).to_string() on:click=move |_|{gestures.cancel();razor.set(false);}>
                         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 2 12 9-6 1-3 6Z"/></svg><span>"Select"</span><kbd>"V"</kbd>
                     </button>
-                    <button type="button" id="timeline-razor-tool" title="Razor tool (C): click an OCR clip to split it" disabled=disabled
+                    <button type="button" id="timeline-razor-tool" data-timeline-tool="razor" title="Razor tool (C): click an OCR clip to split it" disabled=disabled
                         aria-pressed=move ||razor.get().to_string() on:click=move |_|{gestures.cancel();razor.set(true);}>
                         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m3 12 9-9 5 5-9 9-5-1Zm5-1 3-3m-5 7 9-9"/></svg><span>"Razor"</span><kbd>"C"</kbd>
                     </button>
                     <button type="button" id="timeline-snap" title="Snap clip edges to the playhead" disabled=disabled
                         aria-pressed=move ||snap.get().to_string() on:click=move |_|snap.update(|value|*value=!*value)>"Snap"</button>
                 </div>
+                <output class="tl-timecode mono" aria-label="Timeline playhead">{move ||helpers::time_label(ui.time.get())}</output>
                 <div class="ocr-timeline-zoom" role="group" aria-label="Timeline zoom">
                     <button type="button" aria-label="Zoom timeline out" title="Zoom out (-)" disabled=move ||zoom.get()==1
                         on:click=move |_|{gestures.cancel();zoom_to(zoom,scroller,(zoom.get_untracked()/2).max(1));}>"−"</button>
@@ -306,7 +320,7 @@ pub(crate) fn TimelineEditor(ui: Ui) -> impl IntoView {
                     </button>
                 </div>
             </div>
-            <div class="ocr-timeline-workbench">
+            <div class="ocr-timeline-workbench" id="ocr-timeline">
                 <div class="ocr-track-headers" aria-hidden="true">
                     <div class="ocr-ruler-header">"SOURCE"</div>
                     <div class="ocr-track-header"><b>"V1"</b><span>"Video"</span><small>"Source"</small></div>
@@ -319,7 +333,9 @@ pub(crate) fn TimelineEditor(ui: Ui) -> impl IntoView {
                             aria-valuemin="0" aria-valuemax=move ||ui.duration().unwrap_or(0).saturating_sub(1).to_string()
                             aria-valuenow=move ||ui.time.get().to_string() aria-valuetext=move ||helpers::time_label(ui.time.get())
                             style=move ||format!("--ruler-step:{}%",step.get() as f64/ui.duration().unwrap_or(1).max(1) as f64*100.0)
-                            on:mousedown=move |event|gestures.begin_playhead(event) on:keydown=ruler_keyboard>
+                            on:mousedown=move |event|{hover.leave();gestures.begin_playhead(event);}
+                            on:pointerdown:undelegated=move |event|{hover.leave();gestures.begin_pointer_playhead(event);}
+                            on:pointermove=move_hover on:pointerleave=move |_|hover.leave() on:keydown=ruler_keyboard>
                             <For each=move ||{
                                 let duration=ui.duration().unwrap_or(0);
                                 let step=step.get().max(1);
@@ -362,7 +378,7 @@ pub(crate) fn TimelineEditor(ui: Ui) -> impl IntoView {
                                             if segment.enabled {"OCR enabled"}else{"Skipped"},if segment.invert {", inverted colors"}else{""})
                                     };
                                     view!{
-                                        <div class="ocr-timeline-clip" class:selected=move ||selected.get()==Some(index)
+                                        <div class="ocr-timeline-clip tl-clip" class:selected=move ||selected.get()==Some(index)
                                             class:inverted=move ||displayed().invert class:skipped=move ||!displayed().enabled
                                             style=move ||{let segment=displayed();span_style(segment.start_ms,segment.end_ms,ui.duration().unwrap_or(0))}>
                                             <button type="button" class="ocr-timeline-segment" class:inverted=move ||displayed().invert class:skipped=move ||!displayed().enabled
@@ -381,13 +397,17 @@ pub(crate) fn TimelineEditor(ui: Ui) -> impl IntoView {
                                     }
                                 }/>
                         </div>
-                        <div class="ocr-timeline-playhead" aria-hidden="true"
-                            style:left=move ||format!("{}%",ui.time.get().min(ui.duration().unwrap_or(1)) as f64/ui.duration().unwrap_or(1).max(1) as f64*100.0)>
-                            <button type="button" class="ocr-playhead-handle" title="Drag the playhead" tabindex="-1"
-                                on:mousedown=move |event|gestures.begin_playhead(event)></button>
+                        <div class="ocr-timeline-playhead tl-playhead" aria-hidden="true"
+                            style:left=move ||format!("clamp(1px, {}%, calc(100% - 1px))",ui.time.get().min(ui.duration().unwrap_or(1)) as f64/ui.duration().unwrap_or(1).max(1) as f64*100.0)>
+                            <span class="tl-cti-line"></span>
+                            <button type="button" class="ocr-playhead-handle tl-cti-cap" title="Drag the playhead" tabindex="-1"
+                                on:mousedown=move |event|{hover.leave();gestures.begin_playhead(event);}
+                                on:pointerdown:undelegated=move |event|{hover.leave();gestures.begin_pointer_playhead(event);}
+                                on:pointermove=move_hover on:pointerleave=move |_|hover.leave()></button>
                         </div>
                     </div>
                 </div>
+                <div class="tl-hover-layer">{hover.view(false)}</div>
             </div>
             <div class="ocr-timeline-actions">
                 <span class="ocr-io-marks mono" title="Draft marks for the next OCR clip">

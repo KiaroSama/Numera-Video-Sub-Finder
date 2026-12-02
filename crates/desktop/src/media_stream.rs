@@ -10,7 +10,7 @@ use std::{
 };
 use tauri::http::{Method, Request, Response, StatusCode, header, response::Builder};
 
-const CHUNK_LIMIT: u64 = 2 * 1024 * 1024;
+const CHUNK_LIMIT: u64 = 4 * 1024 * 1024;
 
 pub(crate) fn handle(host: &Host, request: Request<Vec<u8>>) -> Response<Vec<u8>> {
     stream(host, &request).unwrap_or_else(|_| unavailable(StatusCode::INTERNAL_SERVER_ERROR))
@@ -20,7 +20,9 @@ fn stream(host: &Host, request: &Request<Vec<u8>>) -> io::Result<Response<Vec<u8
     let head = request.method() == Method::HEAD;
     if !head && request.method() != Method::GET {
         return finish(
-            response(StatusCode::METHOD_NOT_ALLOWED).header(header::ALLOW, "GET, HEAD"),
+            response(StatusCode::METHOD_NOT_ALLOWED)
+                .header(header::ALLOW, "GET, HEAD")
+                .header(header::CACHE_CONTROL, "no-store"),
             Vec::new(),
         );
     }
@@ -31,7 +33,12 @@ fn stream(host: &Host, request: &Request<Vec<u8>>) -> io::Result<Response<Vec<u8
     };
     let builder = response(StatusCode::OK).header(header::CONTENT_TYPE, mime);
     if head {
-        return finish(builder.header(header::CONTENT_LENGTH, total), Vec::new());
+        return finish(
+            builder
+                .header(header::CACHE_CONTROL, "private, max-age=300")
+                .header(header::CONTENT_LENGTH, total),
+            Vec::new(),
+        );
     }
     let all = request.headers().get_all(header::RANGE);
     let mut headers = all.iter();
@@ -56,6 +63,7 @@ fn stream(host: &Host, request: &Request<Vec<u8>>) -> io::Result<Response<Vec<u8
         return finish(
             builder
                 .status(StatusCode::RANGE_NOT_SATISFIABLE)
+                .header(header::CACHE_CONTROL, "no-store")
                 .header(header::CONTENT_RANGE, format!("bytes */{total}")),
             Vec::new(),
         );
@@ -64,7 +72,12 @@ fn stream(host: &Host, request: &Request<Vec<u8>>) -> io::Result<Response<Vec<u8
     };
     let mut body = vec![0; length as usize];
     file.read_exact(&mut body)?;
-    finish(builder.header(header::CONTENT_LENGTH, length), body)
+    finish(
+        builder
+            .header(header::CACHE_CONTROL, "private, max-age=300")
+            .header(header::CONTENT_LENGTH, length),
+        body,
+    )
 }
 
 fn finish(builder: Builder, body: Vec<u8>) -> io::Result<Response<Vec<u8>>> {
@@ -75,12 +88,12 @@ fn response(status: StatusCode) -> Builder {
     Response::builder()
         .status(status)
         .header(header::ACCEPT_RANGES, "bytes")
-        .header(header::CACHE_CONTROL, "no-store")
         .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
 }
 
 pub(crate) fn unavailable(status: StatusCode) -> Response<Vec<u8>> {
     response(status)
+        .header(header::CACHE_CONTROL, "no-store")
         .body(Vec::new())
         .unwrap_or_else(|_| Response::new(Vec::new()))
 }
@@ -238,11 +251,26 @@ mod tests {
         assert_eq!(partial.status(), 206);
         assert_eq!(partial.headers()[header::CONTENT_RANGE], "bytes 2-4/10");
         assert_eq!(partial.headers()[header::CONTENT_LENGTH], "3");
+        assert_eq!(
+            partial.headers()[header::CACHE_CONTROL],
+            "private, max-age=300"
+        );
+        assert_eq!(
+            partial
+                .headers()
+                .get_all(header::CACHE_CONTROL)
+                .iter()
+                .count(),
+            1
+        );
         assert_eq!(partial.body().as_slice(), b"345");
         let invalid = request(Method::GET, "/granted", "bytes=10-");
         assert_eq!(invalid.status(), 416);
         assert_eq!(invalid.headers()[header::CONTENT_RANGE], "bytes */10");
-        assert_eq!(request(Method::GET, "/unknown", "").status(), 404);
+        assert_eq!(invalid.headers()[header::CACHE_CONTROL], "no-store");
+        let missing = request(Method::GET, "/unknown", "");
+        assert_eq!(missing.status(), 404);
+        assert_eq!(missing.headers()[header::CACHE_CONTROL], "no-store");
         let full = request(Method::GET, "/granted", "");
         assert_eq!(full.status(), 200);
         assert_eq!(full.body().as_slice(), b"1234567890");

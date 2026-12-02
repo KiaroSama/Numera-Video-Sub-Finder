@@ -22,9 +22,15 @@ Cue IDs are unique within a project. Original OCR is kept separately from edited
 
 Native close and application exit use the same host-owned handshake: freeze WebView input, acknowledge actual Rust UI dirty/draft/revision/busy state, obtain discard consent when needed, recheck that state and then perform bounded shutdown. Missing or changed acknowledgements preserve the open workspace. Completed extraction projects wait in UI state until a deferred close returns control; global save/undo cannot mutate the review while consent is pending.
 
+## Studio v4
+
+The Leptos preview keeps the resizable left rail, playback rate and rulers in UI state. Select moves or resizes existing regions; Region creates them. The canvas converts pointer positions to normalized source coordinates, so fitting, zooming from 1% to 10000%, panning and changing ruler units do not change a region. Shift locks the aspect ratio when resizing; Alt keeps the center fixed. The seven ruler units and user guides affect the preview only. The speed slider controls playback, and **Help > Donate** opens a separate dialog.
+
+The Premiere-style timeline edits OCR spans on the source clock. The GUI and CLI use the same checked segment contract for OCR, inverted OCR and skipped spans. Inversion changes the pixels sent to OCR without altering source media. The preview can show that inversion separately from the stored frame.
+
 ## Native admission and maintenance
 
-The app/CLI/desktop do not startup-link FFmpeg. `MediaRuntime` loads only the selected explicit native root and retains the library across callbacks. Requests/metadata use bounded JSON; RGB descriptors are borrowed synchronously and copied before return. ABI version/layout/pointer width/architecture/library majors are checked before frame delivery; panics never unwind across C. Every media caller receives its existing `Paths`, including worker, preview, region suggestions and re-OCR.
+The app/CLI/desktop do not startup-link FFmpeg. `MediaRuntime` loads only the selected explicit native root and retains the library across callbacks. Requests/metadata use bounded JSON; RGB descriptors are borrowed synchronously and copied before return. ABI version/layout/pointer width/architecture/library majors are checked before frame delivery; panics never unwind across C. Every media caller receives its existing `Paths`, including worker, preview, region suggestions and re-OCR. FFmpeg tries D3D11VA then CUDA on Windows and CUDA then VAAPI on Linux. If hardware decoding is unavailable or cannot start, FFmpeg uses multithreaded CPU decoding. `NVSF_DISABLE_HWDECODE=1` bypasses hardware decoding. The OCR execution-provider policy is separate.
 
 Bundled, authenticated managed and explicit runtime roots share that path contract. Managed packs require project signature, exact version/target, complete bounded inventory, hashes and native API checks before atomic selection; corrupt selection leaves diagnostics/repair reachable. Tesseract/ORT API-version health is not model/operator/provider qualification. Native package provenance binds the final relocated adapter/closure to source SHA and lockfile. System PATH executables are not native-library admission.
 

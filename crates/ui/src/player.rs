@@ -1,14 +1,13 @@
 use crate::{
-    helpers, ipc,
+    helpers,
     player_media::{self, ScrubPreview},
     roi_editor::RoiCanvas,
     state::Ui,
-    studio_state::{CanvasTool, PLAYBACK_RATES, format_playback_rate},
+    studio_state::{CanvasTool, format_playback_rate},
     zoom_tool,
 };
 use leptos::{ev, prelude::*};
 use wasm_bindgen::JsCast;
-use wasm_bindgen_futures::{JsFuture, spawn_local};
 
 fn now_ms() -> Option<u64> {
     web_sys::window()
@@ -171,170 +170,14 @@ impl Ui {
     }
 
     pub(crate) fn change_zoom(self, delta: i8) {
-        let current = self.studio.zoom.get_untracked();
-        self.studio.roi_drag.set(None);
-        self.studio.zoom.set(zoom_tool::next_zoom(current, delta));
-    }
-
-    pub(crate) fn seek(self, time: u64) {
-        if self.closing.get_untracked()
-            || (self.route.get_untracked() == "Review" && !self.review_source_linked())
-        {
-            return;
-        }
-        let Some(source) = self.source.get_untracked() else {
-            return;
-        };
-        let time = source
-            .media
-            .duration_ms
-            .map_or(time, |duration| time.min(duration.saturating_sub(1)));
-        player_media::pause(self);
-        self.time.set(time);
-        self.studio.playing.set(false);
-        self.studio.scrubbing.set(false);
-        self.studio
-            .transport
-            .update(|transport| transport.seek(time));
-        self.pump_preview();
-    }
-
-    pub(crate) fn scrub(self, time: u64) {
-        if !self.preview_controls_available() {
-            return;
-        }
-        let time = self
-            .duration()
-            .map_or(time, |duration| time.min(duration.saturating_sub(1)));
-        player_media::pause(self);
-        self.studio.playing.set(false);
-        self.studio.scrubbing.set(true);
-        self.time.set(time);
-        if self.studio.native_video_ready.get_untracked()
-            && let Some(video) = player_media::active_video(self)
-        {
-            video.set_current_time(time as f64 / 1000.0);
-            self.studio
-                .transport
-                .update(|transport| transport.follow_native(time));
+        if delta == 0 {
+            self.studio.fit_view();
         } else {
+            let current = self.studio.zoom.get_untracked();
             self.studio
-                .transport
-                .update(|transport| transport.scrub(time));
-            self.pump_preview();
+                .set_zoom_percent(zoom_tool::next_zoom(current, delta));
         }
     }
-
-    fn pump_preview(self) {
-        if self.closing.get_untracked()
-            || self.preview_busy.get_untracked()
-            || self.studio.initial.get_untracked()
-        {
-            return;
-        }
-        let Some(source) = self.source.get_untracked() else {
-            return;
-        };
-        if self.route.get_untracked() == "Review" && !self.review_source_linked() {
-            return;
-        }
-        let Some(request) = self
-            .studio
-            .transport
-            .try_update(|transport| transport.take_request(&source.token))
-            .flatten()
-        else {
-            return;
-        };
-        self.preview_busy.set(true);
-        self.preview_generation
-            .update(|generation| *generation += 1);
-        let generation = self.preview_generation.get_untracked();
-        spawn_local(async move {
-            let preview =
-                ipc::preview(&request.source, request.at_ms, request.step, request.fast()).await;
-            let preview = match preview {
-                Ok(frame) => decode_frame(frame).await,
-                Err(error) => Err(error),
-            };
-            if self.preview_url.is_disposed() {
-                if let Ok((frame, _)) = preview {
-                    let _ = web_sys::Url::revoke_object_url(&frame.url);
-                }
-                return;
-            }
-            let token = self
-                .source
-                .with_untracked(|source| source.as_ref().map(|source| source.token.clone()));
-            let token = (self.preview_generation.get_untracked() == generation)
-                .then_some(token)
-                .flatten();
-            let completion = self
-                .studio
-                .transport
-                .try_update(|transport| {
-                    transport.finish(
-                        &request,
-                        token.as_deref(),
-                        preview.as_ref().ok().map(|(frame, _)| frame.time_ms),
-                    )
-                })
-                .unwrap_or_default();
-            match preview {
-                Ok((frame, decoded)) if completion.publish => {
-                    let old = self.preview_url.get_untracked();
-                    self.preview_url.set(frame.url);
-                    // Keep the decoded image alive until the reactive src update paints.
-                    request_animation_frame(move || drop(decoded));
-                    self.studio.frame_duration.set(Some(frame.duration_ms));
-                    if !self.studio.playing.get_untracked()
-                        && !self.studio.scrubbing.get_untracked()
-                    {
-                        self.time.set(frame.time_ms);
-                    }
-                    if !old.is_empty() {
-                        let _ = web_sys::Url::revoke_object_url(&old);
-                    }
-                }
-                Ok((frame, _)) => {
-                    let _ = web_sys::Url::revoke_object_url(&frame.url);
-                }
-                Err(error) if completion.current => {
-                    self.studio.playing.set(false);
-                    self.studio
-                        .transport
-                        .update(|transport| transport.stop_clock());
-                    self.error.set(Some(error));
-                }
-                Err(_) => {}
-            }
-            if completion.released {
-                self.preview_busy.set(false);
-                if self.studio.initial.get_untracked() {
-                    self.request_initial_frame();
-                } else if self
-                    .studio
-                    .transport
-                    .with_untracked(|transport| transport.has_pending())
-                {
-                    self.pump_preview();
-                }
-            }
-        });
-    }
-}
-
-async fn decode_frame(
-    frame: ipc::SourceFrame,
-) -> Result<(ipc::SourceFrame, web_sys::HtmlImageElement), String> {
-    if let Ok(image) = web_sys::HtmlImageElement::new() {
-        image.set_src(&frame.url);
-        if JsFuture::from(image.decode()).await.is_ok() {
-            return Ok((frame, image));
-        }
-    }
-    let _ = web_sys::Url::revoke_object_url(&frame.url);
-    Err("Could not decode the preview image".into())
 }
 
 type FrameRequest = StoredValue<Option<AnimationFrameRequestHandle>>;
@@ -510,6 +353,7 @@ pub(crate) fn Preview(ui: Ui, #[prop(optional)] editor: bool) -> impl IntoView {
     let viewport = NodeRef::<leptos::html::Div>::new();
     let (begin_pan, panning) = enable_pan(ui, viewport);
     let timeline = NodeRef::<leptos::html::Input>::new();
+    let zoom_presets = || zoom_tool::PRESETS.into_iter().chain([3200, zoom_tool::MAX]);
     let hover = ScrubPreview::new(ui);
     let pan = move |x: i32, y: i32| {
         ui.studio.roi_drag.set(None);
@@ -518,14 +362,6 @@ pub(crate) fn Preview(ui: Ui, #[prop(optional)] editor: bool) -> impl IntoView {
             element.set_scroll_top(element.scroll_top().saturating_add(y));
         }
     };
-    Effect::new(move |_| {
-        if ui.studio.zoom.get() == 100
-            && let Some(element) = viewport.get()
-        {
-            element.set_scroll_left(0);
-            element.set_scroll_top(0);
-        }
-    });
     let timeline_style = move || {
         let duration = ui.duration().unwrap_or(60_000).max(1);
         let percent = |position: u64| position.min(duration) as f64 / duration as f64 * 100.0;
@@ -548,7 +384,8 @@ pub(crate) fn Preview(ui: Ui, #[prop(optional)] editor: bool) -> impl IntoView {
     };
     let disabled = move || !ui.preview_controls_available();
     let stage = view! {
-        <div class="preview-shell" dir="ltr" aria-busy=move ||if ui.preview_busy.get()||ui.studio.initial.get(){"true"}else{"false"}
+        <div class="preview-shell" class:has-rulers=move ||editor&&ui.studio.show_rulers.get()
+            dir="ltr" aria-busy=move ||if ui.preview_busy.get()||ui.studio.initial.get(){"true"}else{"false"}
             data-native-video=move ||ui.studio.native_video_ready.get().to_string()
             data-displayed-time-ms=move || ui.studio.transport.with(|transport| transport.displayed()).map(|time| time.to_string())
             data-frame-duration-ms=move || ui.studio.frame_duration.get().map(|duration| duration.to_string())>
@@ -559,11 +396,12 @@ pub(crate) fn Preview(ui: Ui, #[prop(optional)] editor: bool) -> impl IntoView {
                 </div>
             }>
                 <div class="preview-viewport" class:zoomed={move || ui.studio.zoom.get() > 100} class:panning=move ||panning.get() node_ref=viewport tabindex="0" role="region" aria-label="Source frame viewport"
-                    on:wheel=move |e|zoom_tool::wheel(ui,viewport,e) on:mousedown=begin_pan
+                    on:wheel:undelegated=move |e|zoom_tool::wheel(ui,viewport,e) on:mousedown=begin_pan
                     on:auxclick={move |e| if e.button()==1 && ui.studio.zoom.get_untracked()>100 { e.prevent_default(); }}>
                     <RoiCanvas ui editor viewport panning/>
                 </div>
             </Show>
+            {editor.then(||view! { <crate::rulers::Rulers ui viewport/> })}
             <Show when=move ||!ui.studio.loading_video.get() && (ui.studio.initial.get() || ui.preview_busy.get() && !ui.studio.playing.get() && !ui.studio.scrubbing.get())>
                 <span class="preview-loading" role="status">"Decoding frame…"</span>
             </Show>
@@ -573,7 +411,7 @@ pub(crate) fn Preview(ui: Ui, #[prop(optional)] editor: bool) -> impl IntoView {
     view! {
         {if editor {view! {
             <crate::extract::VideoStage>
-                <div class="stage-body">{stage}<CanvasTools ui/></div>
+                <div class="stage-body"><crate::canvas_tools::CanvasTools ui/>{stage}</div>
             </crate::extract::VideoStage>
         }.into_any()} else {stage.into_any()}}
         {editor.then(||view! {
@@ -628,18 +466,27 @@ pub(crate) fn Preview(ui: Ui, #[prop(optional)] editor: bool) -> impl IntoView {
         {editor.then(||view! { <crate::timeline_editor::TimelineEditor ui/> })}
         <div class="stage-options">
         <div class="button-row preview-controls" role="group" aria-label="Preview navigation">
-            <label>"Zoom"<select aria-label="Preview zoom" prop:value=move ||ui.studio.zoom.get().to_string() on:change=move |e| {
-                if let Ok(value)=event_target_value(&e).parse::<u32>() && (100..=800).contains(&value) {
-                    ui.studio.roi_drag.set(None);ui.studio.zoom.set(value);
-                }
-            }><option value="100">"Fit · 100%"</option><option value="150">"150%"</option><option value="200">"200%"</option><option value="300">"300%"</option><option value="400">"400%"</option>
-            {move || {
-                let value = ui.studio.zoom.get();
-                (!zoom_tool::PRESETS.contains(&value)).then(||view! {
-                    <option value=value.to_string() selected=true>{format!("{value}%")}</option>
-                })
-            }}
-            </select></label>
+            <label>"Zoom"<span class="preview-zoom-control"><select id={editor.then_some("preview-zoom")} aria-label="Preview zoom"
+                title=move || if ui.studio.fit_mode.get() { "Fit · 100%".to_owned() } else { format!("{}%", ui.studio.zoom.get()) }
+                on:change=move |e| match event_target_value(&e).as_str() {
+                    "fit" => ui.studio.fit_view(),
+                    value => if let Ok(value) = value.parse::<u32>() && (zoom_tool::MIN..=zoom_tool::MAX).contains(&value) {
+                        ui.studio.set_zoom_percent(value);
+                    },
+                }>
+                <option value="fit" prop:selected=move ||ui.studio.fit_mode.get()>"Fit"</option>
+                {zoom_presets().map(|value| view! {
+                    <option value=value.to_string() prop:selected=move ||!ui.studio.fit_mode.get() && ui.studio.zoom.get() == value>{format!("{value}%")}</option>
+                }).collect_view()}
+                {move || {
+                    let value = ui.studio.zoom.get();
+                    (!ui.studio.fit_mode.get() && !zoom_presets().any(|preset| preset == value)).then(||view! {
+                        <option value=value.to_string() selected=true>{format!("{value}%")}</option>
+                    })
+                }}
+            </select>
+            <span class="preview-zoom-value mono" aria-hidden="true">{move || if ui.studio.fit_mode.get() { "Fit · 100%".to_owned() } else { format!("{}%", ui.studio.zoom.get()) }}</span>
+            </span></label>
             <button aria-label="Pan preview left" disabled=move ||ui.studio.zoom.get()==100 on:click=move |_|pan(-120,0)>"Left"</button>
             <button aria-label="Pan preview right" disabled=move ||ui.studio.zoom.get()==100 on:click=move |_|pan(120,0)>"Right"</button>
             <button aria-label="Pan preview up" disabled=move ||ui.studio.zoom.get()==100 on:click=move |_|pan(0,-120)>"Up"</button>
@@ -659,62 +506,19 @@ pub(crate) fn Preview(ui: Ui, #[prop(optional)] editor: bool) -> impl IntoView {
 }
 
 #[component]
-fn CanvasTools(ui: Ui) -> impl IntoView {
-    const BUTTONS: [&str; 4] = [
-        "tool-select",
-        "tool-hand",
-        "zoom-tool-toggle",
-        "tool-reset-view",
-    ];
-    let active = RwSignal::new(0);
-    let move_focus = move |e: web_sys::KeyboardEvent| {
-        let index = match e.key().as_str() {
-            "ArrowUp" => (active.get_untracked() + BUTTONS.len() - 1) % BUTTONS.len(),
-            "ArrowDown" => (active.get_untracked() + 1) % BUTTONS.len(),
-            "Home" => 0,
-            "End" => BUTTONS.len() - 1,
-            _ => return,
-        };
-        e.prevent_default();
-        e.stop_propagation();
-        crate::menubar::focus(&format!("#{}", BUTTONS[index]));
-    };
-    view! {
-        <div id="canvas-tools" class="canvas-tools" role="toolbar" aria-orientation="vertical" aria-label="Canvas tools" on:keydown=move_focus>
-            {[
-                ("tool-select", "Select / Subtitle region tool (V)", CanvasTool::Select, "M4 3v15l4-4 4 7 3-2-4-7h6Z"),
-                ("tool-hand", "Hand tool: drag to pan zoomed video (H)", CanvasTool::Hand, "M8 13V6a1.5 1.5 0 0 1 3 0v6-8a1.5 1.5 0 0 1 3 0v8-6a1.5 1.5 0 0 1 3 0v6-3a1.5 1.5 0 0 1 3 0v6a6 6 0 0 1-6 6h-1a5 5 0 0 1-4-2l-5-5a1.5 1.5 0 0 1 2-2Z"),
-                ("zoom-tool-toggle", "Zoom tool: drag right to zoom in, left to zoom out (Z)", CanvasTool::Zoom, "M15.5 15.5 21 21M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0Z"),
-            ].into_iter().enumerate().map(|(index, (id, title, tool, path))|view! {
-                <button id=id type="button" title=title aria-label=title aria-pressed=move ||(ui.studio.tool.get() == tool).to_string()
-                    tabindex=move ||if active.get() == index {0} else {-1}
-                    on:focus=move |_|active.set(index) on:click=move |_|match tool {
-                        CanvasTool::Select => ui.set_tool(tool),
-                        CanvasTool::Hand => ui.toggle_hand_tool(),
-                        CanvasTool::Zoom => ui.toggle_zoom_tool(),
-                    }>
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d=path/></svg>
-                </button>
-            }).collect_view()}
-            <span class="tool-sep" role="separator" aria-orientation="horizontal"></span>
-            <button id="tool-reset-view" type="button" title="Reset zoom & view (Ctrl+0)" aria-label="Reset zoom and view"
-                tabindex=move ||if active.get() == 3 {0} else {-1}
-                on:focus=move |_|active.set(3) on:click=move |_|ui.change_zoom(0)>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
-                    <path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6M8 9h8v6H8Z"/>
-                </svg>
-            </button>
-        </div>
-    }
-}
-
-#[component]
 fn PlaybackSpeed(ui: Ui, editor: bool) -> impl IntoView {
+    const PRESETS: [f64; 9] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 4.0, 10.0];
     let open = RwSignal::new(false);
-    let invalid = RwSignal::new(false);
     let trigger = NodeRef::<leptos::html::Button>::new();
     let control = NodeRef::<leptos::html::Div>::new();
-    let input = NodeRef::<leptos::html::Input>::new();
+    let slider = NodeRef::<leptos::html::Input>::new();
+    Effect::new(move |_| {
+        if open.get()
+            && let Some(slider) = slider.get()
+        {
+            let _ = slider.focus();
+        }
+    });
     let close = move || {
         open.set(false);
         if let Some(trigger) = trigger.get_untracked() {
@@ -749,34 +553,31 @@ fn PlaybackSpeed(ui: Ui, editor: bool) -> impl IntoView {
         }>
             <button id={editor.then_some("playback-rate")} type="button" class="speed-trigger" aria-haspopup="dialog"
                 node_ref=trigger aria-controls={editor.then_some("speed-popover")} aria-expanded=move ||open.get().to_string()
-                title="Playback speed (0.1× – 10×)" aria-label=move ||format!("Playback speed: {}",format_playback_rate(ui.studio.playback_rate.get()))
-                disabled=move ||!ui.preview_controls_available()
-                on:click=move |_|{invalid.set(false);open.update(|value|*value=!*value);}>
+                title="Playback speed (0.1× to 10×)" aria-label=move ||format!("Playback speed: {}",format_playback_rate(ui.studio.playback_rate.get()))
+                disabled=move ||!ui.preview_controls_available() on:click=move |_|open.update(|value|*value=!*value)>
                 {move ||format_playback_rate(ui.studio.playback_rate.get())}
             </button>
             <Show when=move ||open.get()>
                 <div id={editor.then_some("speed-popover")} class="speed-popover" role="dialog" aria-label="Playback speed">
+                    <div class="speed-heading"><strong>"Playback speed"</strong>
+                        <span id={editor.then_some("playback-rate-value")} class="mono">{move ||format_playback_rate(ui.studio.playback_rate.get())}</span>
+                    </div>
+                    <input id={editor.then_some("playback-rate-slider")} class="speed-slider" type="range" min="0.1" max="10" step="0.05"
+                        node_ref=slider aria-label="Playback speed slider" aria-valuetext=move ||format_playback_rate(ui.studio.playback_rate.get())
+                        prop:value=move ||format!("{:.2}",ui.studio.playback_rate.get())
+                        style=move ||format!("--speed-pct:{}%",(ui.studio.playback_rate.get()-0.1)/9.9*100.0)
+                        on:input=move |event|if let Ok(rate)=event_target_value(&event).parse() { ui.set_playback_rate(rate); }/>
+                    <div class="speed-ticks mono" aria-hidden="true">
+                        {[0.1, 1.0, 2.0, 5.0, 10.0].into_iter().map(|rate| view! {
+                            <span style:left=format!("{}%",(rate-0.1)/9.9*100.0)>{format_playback_rate(rate)}</span>
+                        }).collect_view()}
+                    </div>
                     <div class="speed-presets" role="group" aria-label="Preset speeds">
-                        {PLAYBACK_RATES.into_iter().map(|rate|view! {
+                        {PRESETS.into_iter().map(|rate|view! {
                             <button type="button" aria-pressed=move ||(ui.studio.playback_rate.get() == rate).to_string()
                                 on:click=move |_|{ui.set_playback_rate(rate);close();}>{format_playback_rate(rate)}</button>
                         }).collect_view()}
                     </div>
-                    <form class="speed-custom" novalidate on:submit=move |e| {
-                        e.prevent_default();
-                        if let Some(input) = input.get_untracked() && let Ok(rate) = input.value().parse::<f64>() && rate.is_finite() {
-                            ui.set_playback_rate(rate);
-                            close();
-                        } else {
-                            invalid.set(true);
-                        }
-                    }>
-                        <input id={editor.then_some("playback-rate-input")} node_ref=input type="number" min="0.1" max="10" step="0.01"
-                            aria-label="Custom playback speed" aria-invalid=move ||invalid.get().to_string()
-                            prop:value=move ||ui.studio.playback_rate.get().to_string() on:input=move |_|invalid.set(false)/>
-                        <button id={editor.then_some("playback-rate-apply")} type="submit">"Apply"</button>
-                    </form>
-                    <Show when=move ||invalid.get()><p role="alert">"Enter a numeric playback speed."</p></Show>
                 </div>
             </Show>
         </div>

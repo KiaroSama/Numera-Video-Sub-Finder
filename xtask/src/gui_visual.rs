@@ -182,7 +182,8 @@ pub fn preview_navigation(driver: &Driver, output: &Path) -> Result<()> {
     driver.wait(&format!("const f=document.querySelector('.frame');return Math.abs(f?.getBoundingClientRect().width/{fitted_width}-4)<0.05;"), 5)?;
     driver.click("button[aria-label='Pan preview right']")?;
     driver.click("button[aria-label='Pan preview down']")?;
-    let observation = driver.script("const v=document.querySelector('.preview-viewport'),f=document.querySelector('.frame'),r=f.getBoundingClientRect();const before=document.querySelectorAll('.roi.excluded').length;const toggle=document.querySelector('.draw-mode input');toggle.click();const x=Math.round(r.left+r.width*.25),y=Math.round(r.top+r.height*.25),x2=Math.round(r.left+r.width*.5),y2=Math.round(r.top+r.height*.5);f.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0,clientX:x,clientY:y}));f.dispatchEvent(new MouseEvent('mouseup',{bubbles:true,button:0,clientX:x2,clientY:y2}));toggle.click();return {left:v.scrollLeft,top:v.scrollTop,before,width:r.width,height:r.height};")?;
+    driver.click("#tool-region")?;
+    let observation = driver.script("const v=document.querySelector('.preview-viewport'),f=document.querySelector('.frame'),r=f.getBoundingClientRect();const before=document.querySelectorAll('.roi.excluded').length;const toggle=document.querySelector('.draw-mode input');toggle.click();const x=Math.round(r.left+r.width*.25),y=Math.round(r.top+r.height*.25),x2=Math.round(r.left+r.width*.5),y2=Math.round(r.top+r.height*.5);f.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0,buttons:1,clientX:x,clientY:y}));window.dispatchEvent(new MouseEvent('mouseup',{bubbles:true,button:0,clientX:x2,clientY:y2}));toggle.click();return {left:v.scrollLeft,top:v.scrollTop,before,width:r.width,height:r.height};")?;
     driver.wait(
         "return document.querySelectorAll('.roi.excluded').length===1;",
         5,
@@ -204,6 +205,7 @@ pub fn preview_navigation(driver: &Driver, output: &Path) -> Result<()> {
         .into());
     }
     driver.click("button[aria-label='Remove exclusion 1']")?;
+    driver.click("#tool-select")?;
     driver.click("#tool-reset-view")?;
     driver.wait("const v=document.querySelector('.preview-viewport'),f=document.querySelector('.frame');if(!v||!f)return false;const r=f.getBoundingClientRect(),fit=Math.min(v.clientWidth,v.clientHeight*r.width/r.height);return Math.abs(r.width-fit)<2&&v.scrollLeft===0&&v.scrollTop===0&&document.querySelectorAll('.roi.excluded').length===0;", 5)?;
     std::fs::write(

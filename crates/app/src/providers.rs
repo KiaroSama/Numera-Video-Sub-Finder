@@ -3,7 +3,7 @@ use ort::{
     environment::Environment,
     session::{
         Session,
-        builder::{AutoDevicePolicy, SessionBuilder},
+        builder::{AutoDevicePolicy, GraphOptimizationLevel, SessionBuilder},
     },
 };
 use std::path::Path;
@@ -115,16 +115,22 @@ fn build(
     required: bool,
     profile: Option<&Path>,
 ) -> Result<Session> {
+    let available = std::thread::available_parallelism().map_or(1, |n| n.get());
     let mut builder = Session::builder(env)
         .map_err(|e| fail(e.to_string()))?
-        .with_intra_threads(threads)
+        .with_optimization_level(GraphOptimizationLevel::Level3)
+        .map_err(|e| fail(e.to_string()))?
+        .with_intra_threads(threads.clamp(1, available))
         .map_err(|e| fail(e.to_string()))?;
     match provider {
         "cpu" => builder = cpu(builder)?,
         #[cfg(feature = "cuda")]
         "cuda" => {
             builder = builder
-                .with_execution_providers([ort::ep::CUDA::default().build().error_on_failure()])
+                .with_execution_providers([ort::ep::CUDA::default()
+                    .with_conv_algorithm_search(ort::ep::cuda::ConvAlgorithmSearch::Heuristic)
+                    .build()
+                    .error_on_failure()])
                 .map_err(|e| AppError::Provider(e.to_string()))?;
         }
         #[cfg(feature = "directml")]

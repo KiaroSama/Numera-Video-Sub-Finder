@@ -35,10 +35,10 @@ jobs:
           foreach ($name in 'TMP','TEMP','TMPDIR') { "$name=$env:GITHUB_WORKSPACE/.ci-work/temp" >> $env:GITHUB_ENV }
       - name: Reviewed metadata audit tools
         run: |
-          $guardArgs = @('install','cargo-audit','--version','0.22.2','--locked','--root','.ci-work/tools')
+          $guardArgs = @('install','cargo-audit','--version','0.23.0','--locked','--root','.ci-work/tools')
           ./target/release/xtask ci-guard --name audit-install --wall-seconds 1200 --idle-seconds 180 --executable cargo -- @guardArgs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $guardArgs = @('install','cargo-deny','--version','0.20.2','--locked','--root','.ci-work/tools')
+          $guardArgs = @('install','cargo-deny','--version','0.22.2','--locked','--root','.ci-work/tools')
           ./target/release/xtask ci-guard --name deny-install --wall-seconds 1200 --idle-seconds 180 --executable cargo -- @guardArgs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "$env:GITHUB_WORKSPACE/.ci-work/tools/bin" >> $env:GITHUB_PATH

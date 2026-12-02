@@ -139,7 +139,7 @@ jobs:
           $guardArgs = @('build','--locked','--release','-p','nvsf-cli','-p','xtask')
           & $env:CI_XTASK ci-guard --name pr-cli --wall-seconds 1800 --idle-seconds 360 --executable cargo -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'CLI release build failed' }
-          $guardArgs = @('install','trunk','--version','0.22.1','--locked','--config','profile.release.lto="off"','--config','profile.release.codegen-units=16','--root','.ci-work/tools')
+          $guardArgs = @('install','trunk','--version','0.22.2','--locked','--config','profile.release.lto="off"','--config','profile.release.codegen-units=16','--root','.ci-work/tools')
           & $env:CI_XTASK ci-guard --name pr-trunk --wall-seconds 1200 --idle-seconds 180 --executable cargo -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'Pinned Trunk installation failed' }
           "$env:GITHUB_WORKSPACE/.ci-work/tools/bin" >> $env:GITHUB_PATH

@@ -3,7 +3,7 @@ description: Check local OCR runtime, models, language packs and GPU or CPU avai
 argument-hint: "[language] [video]"
 ---
 
-Requires nvsf CLI v0.8.0 on 64-bit Windows or Linux.
+Requires nvsf CLI v0.9.0 on 64-bit Windows or Linux.
 
 Use the `numera-video-sub-finder` skill for `$ARGUMENTS`. Confirm which data directory the CLI and desktop should use, then run `nvsf doctor --format json`, `nvsf dependencies`, `nvsf models list`, `nvsf models verify`, and `nvsf languages list`. For a given input, also run `nvsf probe <VIDEO>`.
 

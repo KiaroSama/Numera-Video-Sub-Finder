@@ -13,7 +13,11 @@ mod source_admission;
 mod source_admission_tests;
 
 #[cfg(target_arch = "wasm32")]
+mod canvas_tools;
+#[cfg(target_arch = "wasm32")]
 mod close_modal;
+#[cfg(any(target_arch = "wasm32", test))]
+mod donate_modal;
 #[cfg(any(target_arch = "wasm32", test))]
 mod hotkeys;
 #[cfg(target_arch = "wasm32")]
@@ -22,11 +26,13 @@ mod player;
 mod player_media;
 #[cfg(any(target_arch = "wasm32", test))]
 mod project_save;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod roi_editor;
 #[cfg(any(target_arch = "wasm32", test))]
 mod roi_geometry;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
+mod rulers;
+#[cfg(any(target_arch = "wasm32", test))]
 mod studio_state;
 #[cfg(any(target_arch = "wasm32", test))]
 mod thumbnail_queue;

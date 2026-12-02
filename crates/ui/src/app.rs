@@ -348,6 +348,7 @@ fn App(initial_theme: String) -> impl IntoView {
         </div>
         <crate::menubar::AboutModal visible=about/>
         <ShortcutsModal ui/>
+        <crate::donate_modal::DonateModal ui/>
         <CloseModal ui/>
         <Show when=move || ui.dragging.get()>
             <div class="drop-overlay" role="status" aria-live="polite">

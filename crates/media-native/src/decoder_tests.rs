@@ -1,6 +1,63 @@
-use super::{PreviewFrames, TimedFrame};
-use ffmpeg_next::util::frame::Video;
-use std::collections::VecDeque;
+use super::{Decoder, Hardware, PreviewFrames, TimedFrame, hardware_candidates};
+use ffmpeg_next::{
+    codec::Id,
+    ffi::{AVHWDeviceType::*, AVPixelFormat::AV_PIX_FMT_YUV444P},
+    util::frame::Video,
+};
+use std::{collections::VecDeque, ffi::OsStr, ptr};
+
+#[test]
+fn platform_probe_order_and_opt_out_do_not_depend_on_installed_drivers() {
+    #[cfg(windows)]
+    let expected = &[AV_HWDEVICE_TYPE_D3D11VA, AV_HWDEVICE_TYPE_CUDA][..];
+    #[cfg(target_os = "linux")]
+    let expected = &[AV_HWDEVICE_TYPE_CUDA, AV_HWDEVICE_TYPE_VAAPI][..];
+    #[cfg(not(any(windows, target_os = "linux")))]
+    let expected = &[][..];
+    assert_eq!(hardware_candidates(Id::H264, None), expected);
+    assert_eq!(
+        hardware_candidates(Id::H264, Some(OsStr::new("0"))),
+        expected
+    );
+    assert!(hardware_candidates(Id::H264, Some(OsStr::new("1"))).is_empty());
+    assert!(hardware_candidates(Id::RAWVIDEO, None).is_empty());
+}
+
+#[test]
+fn cpu_recovery_replays_a_seek_without_emitting_a_frame_twice() -> crate::Result<()> {
+    let path = std::env::temp_dir().join(format!("nvsf-cpu-recovery-{}.y4m", std::process::id()));
+    let mut bytes = b"YUV4MPEG2 W4 H2 F25:1 Ip A1:1 C444\n".to_vec();
+    for luma in [32, 64, 96, 128, 160] {
+        bytes.extend_from_slice(b"FRAME\n");
+        bytes.extend_from_slice(&[luma; 8]);
+        bytes.extend_from_slice(&[128; 16]);
+    }
+    std::fs::write(&path, bytes).map_err(|error| crate::fail(error.to_string()))?;
+    let result = (|| {
+        let mut decoder = Decoder::open(&path)?;
+        assert!(decoder.hardware.is_none());
+        decoder.preview(0, 2, 0)?;
+        decoder.seek(80)?;
+        assert_eq!(decoder.preview(81, 2, 0)?.time_ms, 80);
+        // Force the missing-device error on a real decoded frame without depending on a GPU.
+        decoder.hardware = Some(Hardware {
+            device: ptr::null_mut(),
+            format: AV_PIX_FMT_YUV444P,
+            software: Video::empty(),
+        });
+        assert_eq!(decoder.preview(119, 2, 0)?.time_ms, 80);
+        assert_eq!(decoder.preview(120, 2, 0)?.time_ms, 120);
+        assert_eq!(decoder.preview(121, 2, 0)?.time_ms, 120);
+        assert!(decoder.hardware.is_none());
+        let frame = decoder.preview(160, 2, 0)?;
+        let expected = Decoder::open(&path)?.preview(160, 0, 0)?;
+        assert_eq!(frame.time_ms, expected.time_ms);
+        assert_eq!(frame.image, expected.image);
+        Ok(())
+    })();
+    std::fs::remove_file(path).map_err(|error| crate::fail(error.to_string()))?;
+    result
+}
 
 fn source(times: &[(u64, u64)]) -> VecDeque<TimedFrame> {
     times

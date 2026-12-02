@@ -1,10 +1,14 @@
-const MIN: u32 = 100;
-const MAX: u32 = 800;
-pub(crate) const PRESETS: [u32; 5] = [100, 150, 200, 300, 400];
+pub(crate) const MIN: u32 = 1;
+pub(crate) const MAX: u32 = 10_000;
+#[cfg(target_arch = "wasm32")]
+pub(crate) const PRESETS: [u32; 11] = [1, 12, 25, 50, 100, 150, 200, 300, 400, 800, 1600];
+const LEVELS: [u32; 19] = [
+    1, 5, 10, 12, 25, 50, 75, 100, 150, 200, 300, 400, 600, 800, 1200, 1600, 3200, 6400, 10_000,
+];
 
 pub(crate) fn next_zoom(current: u32, steps: i8) -> u32 {
-    let levels = PRESETS.into_iter().chain([600, 800]);
-    let mut zoom = current;
+    let levels = LEVELS.into_iter();
+    let mut zoom = current.clamp(MIN, MAX);
     for _ in 0..steps.unsigned_abs() {
         zoom = if steps > 0 {
             levels.clone().find(|&level| level > zoom).unwrap_or(MAX)
@@ -12,7 +16,7 @@ pub(crate) fn next_zoom(current: u32, steps: i8) -> u32 {
             levels.clone().rfind(|&level| level < zoom).unwrap_or(MIN)
         };
     }
-    if steps == 0 { MIN } else { zoom }
+    if steps == 0 { 100 } else { zoom }
 }
 
 pub(crate) fn scrubby_zoom(start_zoom: u32, delta_x_px: f64) -> u32 {
@@ -20,9 +24,23 @@ pub(crate) fn scrubby_zoom(start_zoom: u32, delta_x_px: f64) -> u32 {
     if start_zoom == 0 {
         return MIN;
     }
-    (f64::from(start_zoom) * (delta * 0.006).exp())
+    (f64::from(start_zoom) * (delta * 0.0065).exp())
         .round()
         .clamp(f64::from(MIN), f64::from(MAX)) as u32
+}
+
+fn wheel_zoom(current: u32, delta: f64) -> u32 {
+    if !delta.is_finite() || delta == 0.0 {
+        return current;
+    }
+    let start = f64::from(current);
+    let scaled = (start * (-delta.clamp(-100.0, 100.0) * 0.002).exp()).round();
+    let target = if delta < 0.0 {
+        scaled.max(start + 1.0)
+    } else {
+        scaled.min(start - 1.0)
+    };
+    target.clamp(f64::from(MIN), f64::from(MAX)) as u32
 }
 
 fn anchored_scroll(point: f64, at: f64, frame: f64, viewport: f64) -> f64 {
@@ -40,7 +58,7 @@ mod dom {
 
     #[derive(Clone, Copy)]
     struct Layout {
-        view: [f64; 4],
+        origin: (f64, f64),
         frame: [f64; 4],
         base: (f64, f64),
     }
@@ -52,12 +70,10 @@ mod dom {
             let picture = frame.get_bounding_client_rect();
             let scale = f64::from(zoom) / 100.0;
             Some(Self {
-                view: [
-                    area.left(),
-                    area.top(),
-                    f64::from(viewport.client_width()),
-                    f64::from(viewport.client_height()),
-                ],
+                origin: (
+                    area.left() + f64::from(viewport.client_left()),
+                    area.top() + f64::from(viewport.client_top()),
+                ),
                 frame: [
                     picture.left(),
                     picture.top(),
@@ -75,8 +91,8 @@ mod dom {
         fn anchor(self, e: &MouseEvent) -> Option<Anchor> {
             let point = self.point(e)?;
             let offset = (
-                f64::from(e.client_x()) - self.view[0],
-                f64::from(e.client_y()) - self.view[1],
+                f64::from(e.client_x()) - self.origin.0,
+                f64::from(e.client_y()) - self.origin.1,
             );
             Some(Anchor {
                 layout: self,
@@ -94,33 +110,43 @@ mod dom {
     }
 
     impl Anchor {
-        fn target(self, zoom: u32) -> (u32, f64, f64) {
-            let scale = f64::from(zoom) / 100.0;
-            let (base_w, base_h) = self.layout.base;
-            let [_, _, vw, vh] = self.layout.view;
-            (
-                zoom,
-                anchored_scroll(self.point.0, self.offset.0, base_w * scale, vw),
-                anchored_scroll(self.point.1, self.offset.1, base_h * scale, vh),
-            )
+        fn scroll(self, el: &web_sys::HtmlElement, width: f64, height: f64) {
+            let vw = el.client_width();
+            let vh = el.client_height();
+            if el.scroll_width() > vw {
+                let x = anchored_scroll(self.point.0, self.offset.0, width, f64::from(vw));
+                el.set_scroll_left(x.round() as i32);
+            }
+            if el.scroll_height() > vh {
+                let y = anchored_scroll(self.point.1, self.offset.1, height, f64::from(vh));
+                el.set_scroll_top(y.round() as i32);
+            }
         }
     }
 
-    fn apply(ui: Ui, viewport: Div, (zoom, x, y): (u32, f64, f64)) {
-        ui.studio.roi_drag.set(None);
-        ui.studio.zoom.set(zoom);
+    fn apply(ui: Ui, viewport: Div, anchor: Anchor, zoom: u32) {
+        let generation = ui.studio.source_generation.get_untracked();
+        ui.studio.set_zoom_percent(zoom);
+        if let Some(el) = viewport.get_untracked() {
+            let scale = f64::from(zoom) / 100.0;
+            let (width, height) = anchor.layout.base;
+            anchor.scroll(&el, width * scale, height * scale);
+        }
         request_animation_frame(move || {
             if ui.studio.zoom.try_get_untracked() == Some(zoom)
+                && ui.studio.fit_mode.try_get_untracked() == Some(false)
+                && ui.studio.source_generation.try_get_untracked() == Some(generation)
                 && let Some(el) = viewport.get_untracked()
+                && let Ok(Some(frame)) = el.query_selector(".frame")
             {
-                el.set_scroll_left(x.round() as i32);
-                el.set_scroll_top(y.round() as i32);
+                let rect = frame.get_bounding_client_rect();
+                anchor.scroll(&el, rect.width(), rect.height());
             }
         });
     }
 
     pub(crate) fn wheel(ui: Ui, viewport: Div, e: WheelEvent) {
-        if !e.ctrl_key() || e.delta_y() == 0.0 {
+        if !(e.ctrl_key() || e.meta_key()) || e.delta_y() == 0.0 || ui.closing.get_untracked() {
             return;
         }
         e.prevent_default();
@@ -131,14 +157,21 @@ mod dom {
             return;
         };
         let zoom = ui.studio.zoom.get_untracked();
-        let new = (f64::from(zoom) * (-e.delta_y().clamp(-100.0, 100.0) * 0.002).exp())
-            .round()
-            .clamp(f64::from(MIN), f64::from(MAX)) as u32;
+        let new = wheel_zoom(zoom, e.delta_y());
         if new != zoom
-            && let Some(target) =
+            && let Some(anchor) =
                 Layout::read(viewport, &frame, zoom).and_then(|layout| layout.anchor(&e))
         {
-            apply(ui, viewport, target.target(new));
+            apply(ui, viewport, anchor, new);
+            ui.studio.zoom_hud.set(Some(new));
+            gloo_timers::callback::Timeout::new(350, move || {
+                if ui.studio.zoom.try_get_untracked() == Some(new)
+                    && ui.studio.zoom_hud.try_get_untracked() == Some(Some(new))
+                {
+                    ui.studio.zoom_hud.set(None);
+                }
+            })
+            .forget();
         }
     }
 
@@ -169,7 +202,7 @@ mod dom {
                 drag.set(Some((anchor, start_x, start_zoom, true)));
                 let zoom = scrubby_zoom(start_zoom, dx);
                 ui.studio.zoom_hud.set(Some(zoom));
-                apply(ui, viewport, anchor.target(zoom));
+                apply(ui, viewport, anchor, zoom);
             }
         });
         let release = window_event_listener(ev::mouseup, move |e| {
@@ -185,7 +218,7 @@ mod dom {
                     } else {
                         next_zoom(start_zoom, if e.alt_key() { -1 } else { 1 })
                     };
-                    apply(ui, viewport, anchor.target(zoom));
+                    apply(ui, viewport, anchor, zoom);
                 }
             }
         });
@@ -234,9 +267,35 @@ mod tests {
         assert!(scrubby_zoom(200, -30.0) < 200);
         assert_eq!(scrubby_zoom(200, 0.0), 200);
         assert_eq!(scrubby_zoom(200, f64::NAN), 200);
-        assert_eq!(scrubby_zoom(0, 0.0), 100);
-        assert_eq!(scrubby_zoom(200, -10_000.0), 100);
-        assert_eq!(scrubby_zoom(200, 10_000.0), 800);
+        assert_eq!(scrubby_zoom(0, 0.0), 1);
+        assert_eq!(scrubby_zoom(200, -10_000.0), 1);
+        assert_eq!(scrubby_zoom(200, 10_000.0), 10_000);
+        assert_eq!(scrubby_zoom(100, 10.0), 107);
+    }
+
+    #[test]
+    fn wheel_does_not_get_stuck_at_low_zoom() {
+        assert_eq!(wheel_zoom(1, -100.0), 2);
+        assert_eq!(wheel_zoom(2, 100.0), 1);
+        assert_eq!(wheel_zoom(1, 100.0), 1);
+        assert_eq!(wheel_zoom(10_000, -100.0), 10_000);
+    }
+
+    #[test]
+    fn centered_axis_stays_at_zero_until_the_anchor_requires_scroll() {
+        assert_eq!(anchored_scroll(0.25, 250.0, 600.0, 800.0), 0.0);
+        assert_eq!(anchored_scroll(0.0, 100.0, 800.0, 800.0), 0.0);
+        assert_eq!(anchored_scroll(0.25, 200.0, 804.0, 800.0), 1.0);
+    }
+
+    #[test]
+    fn zoom_steps_cover_the_full_range_and_reset_to_fit() {
+        assert_eq!(next_zoom(1, -1), 1);
+        assert_eq!(next_zoom(1, 2), 10);
+        assert_eq!(next_zoom(100, -1), 75);
+        assert_eq!(next_zoom(1600, 2), 6400);
+        assert_eq!(next_zoom(6400, 2), 10_000);
+        assert_eq!(next_zoom(6400, 0), 100);
     }
 
     #[test]

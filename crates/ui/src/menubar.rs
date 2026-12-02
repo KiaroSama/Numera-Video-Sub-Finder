@@ -1,4 +1,9 @@
-use crate::{close_modal::StudioDialog, maintenance::Status, state::Ui, studio_state::CanvasTool};
+use crate::{
+    close_modal::StudioDialog,
+    maintenance::Status,
+    state::Ui,
+    studio_state::{CanvasTool, RulerUnit},
+};
 use leptos::{ev, prelude::*};
 use serde_json::json;
 use wasm_bindgen::JsCast;
@@ -19,6 +24,12 @@ enum MenuAction {
     Theme,
     FocusMode,
     SelectTool,
+    RegionTool,
+    Rulers,
+    RulerUnitLabel,
+    Unit(RulerUnit),
+    ClearGuides,
+    Donate,
     HandTool,
     ZoomTool,
     ToggleAudio,
@@ -56,8 +67,17 @@ const MENUS: [&[(&str, &str, MenuAction)]; 5] = [
         ("History", "Ctrl+5", Route("History")),
         ("Settings", "Ctrl+6", Route("Settings")),
         ("Focus mode", "`", FocusMode),
-        ("Zoom tool", "Z", ZoomTool),
         ("Audio on/off", "M", ToggleAudio),
+        ("Show Rulers", "Ctrl+R", Rulers),
+        ("Ruler unit", "", RulerUnitLabel),
+        ("px", "", Unit(RulerUnit::Px)),
+        ("mm", "", Unit(RulerUnit::Mm)),
+        ("cm", "", Unit(RulerUnit::Cm)),
+        ("in", "", Unit(RulerUnit::In)),
+        ("pt", "", Unit(RulerUnit::Pt)),
+        ("pc", "", Unit(RulerUnit::Pc)),
+        ("%", "", Unit(RulerUnit::Percent)),
+        ("Clear guides", "", ClearGuides),
     ],
     &[
         ("Run diagnostics", "", RunDoctor),
@@ -66,14 +86,35 @@ const MENUS: [&[(&str, &str, MenuAction)]; 5] = [
         ("Manage Models", "", Route("Models")),
         ("Select tool", "V", SelectTool),
         ("Hand tool", "H", HandTool),
+        ("Region tool", "R", RegionTool),
+        ("Zoom tool", "Z", ZoomTool),
+        ("Fit / Reset view", "Ctrl+0", Zoom(0)),
     ],
     &[
         ("Keyboard shortcuts", "F1", Shortcuts),
         ("About Numera Video Sub Finder", "", About),
+        ("Donate", "", Donate),
     ],
 ];
 
 impl MenuAction {
+    fn id(self, menu: &str, index: usize) -> String {
+        match self {
+            Rulers => "menu-view-rulers".into(),
+            ClearGuides => "menu-view-clear-guides".into(),
+            Donate => "menu-help-donate".into(),
+            _ => format!("menu-item-{menu}-{index}"),
+        }
+    }
+
+    fn checked(self, ui: Ui) -> Option<bool> {
+        match self {
+            Rulers => Some(ui.studio.show_rulers.get()),
+            Unit(unit) => Some(ui.studio.ruler_unit.get() == unit),
+            _ => None,
+        }
+    }
+
     fn disabled(self, ui: Ui) -> bool {
         ui.closing.get()
             || match self {
@@ -116,6 +157,8 @@ impl MenuAction {
                 SelectTool | HandTool | ZoomTool => {
                     !matches!(ui.route.get().as_str(), "Extract" | "Review")
                 }
+                RegionTool => ui.route.get() != "Extract",
+                ClearGuides => ui.studio.canvas_guides.with(Vec::is_empty),
                 ToggleAudio => {
                     !matches!(ui.route.get().as_str(), "Extract" | "Review")
                         || !ui.preview_controls_available()
@@ -145,9 +188,17 @@ impl MenuAction {
             Zoom(delta) => ui.change_zoom(delta),
             Theme => ui.toggle_theme(),
             FocusMode => ui.toggle_focus_mode(),
-            SelectTool => ui.set_tool(CanvasTool::Select),
-            HandTool => ui.toggle_hand_tool(),
-            ZoomTool => ui.toggle_zoom_tool(),
+            SelectTool => ui.studio.set_tool(CanvasTool::Select),
+            RegionTool => ui.studio.toggle_region_tool(),
+            Rulers => ui.studio.toggle_rulers(),
+            RulerUnitLabel => ui
+                .studio
+                .set_ruler_unit(ui.studio.ruler_unit.get_untracked().next()),
+            Unit(unit) => ui.studio.set_ruler_unit(unit),
+            ClearGuides => ui.studio.clear_canvas_guides(),
+            Donate => ui.studio.open_donate(),
+            HandTool => ui.studio.toggle_hand_tool(),
+            ZoomTool => ui.studio.toggle_zoom_tool(),
             ToggleAudio => ui.toggle_audio(),
             Route(route) => ui.route.set(route.into()),
             RunDoctor => {
@@ -187,9 +238,11 @@ fn focus_trigger(menu: usize) {
 
 fn move_item(menu: usize, key: &str) {
     let doc = document();
-    let items: Vec<_> = (0..MENUS[menu].len())
-        .filter_map(|i| {
-            doc.query_selector(&format!("#menu-item-{}-{i}:enabled", IDS[menu]))
+    let items: Vec<_> = MENUS[menu]
+        .iter()
+        .enumerate()
+        .filter_map(|(i, (_, _, action))| {
+            doc.query_selector(&format!("#{}:enabled", action.id(IDS[menu], i)))
                 .ok()?
                 .and_then(|item| item.dyn_into::<web_sys::HtmlElement>().ok())
         })
@@ -290,7 +343,10 @@ pub(crate) fn MenuBar(ui: Ui, about: RwSignal<bool>) -> impl IntoView {
                     <div class="app-menu" role="menu" aria-labelledby=format!("menu-trigger-{id}") style=format!("--menu-left: {}px", 6 + 48 * index)
                         hidden=move || open.get() != Some(index) inert=move || open.get() != Some(index)>
                         {MENUS[index].iter().copied().enumerate().map(|(item, (label, shortcut, action))| view! {
-                            <button type="button" id=format!("menu-item-{id}-{item}") role="menuitem" tabindex="-1" disabled=move || action.disabled(ui)
+                            <button type="button" id=action.id(id,item)
+                                role=match action { Rulers => "menuitemcheckbox", Unit(_) => "menuitemradio", _ => "menuitem" }
+                                aria-checked=move || action.checked(ui).map(|checked| checked.to_string())
+                                tabindex="-1" disabled=move || action.disabled(ui)
                                 on:click=move |_| {
                                     if !action.disabled(ui) {
                                         open.set(None);
@@ -298,7 +354,13 @@ pub(crate) fn MenuBar(ui: Ui, about: RwSignal<bool>) -> impl IntoView {
                                         action.invoke(ui, about);
                                     }
                                 }>
-                                <span>{label}</span>
+                                <span>
+                                    {matches!(action, Rulers | Unit(_)).then(||view! {
+                                        <span aria-hidden="true">{move ||if action.checked(ui) == Some(true) { "✓ " } else { "\u{2007} " }}</span>
+                                    })}
+                                    {move || if matches!(action, RulerUnitLabel) {
+                                    format!("Ruler unit: {}", ui.studio.ruler_unit.get().code())
+                                } else { label.to_owned() }}</span>
                                 {(!shortcut.is_empty()).then(|| view! { <kbd>{shortcut}</kbd> })}
                             </button>
                         }).collect_view()}

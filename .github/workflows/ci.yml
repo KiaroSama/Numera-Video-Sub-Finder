@@ -138,13 +138,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Committed dependency lock mismatch' }
       - name: Native resource tools and approved icons
         run: |
-          $guardArgs = @('install','tauri-cli','--version','2.12.4','--locked','--root','.ci-work/tools')
+          $guardArgs = @('install','tauri-cli','--version','2.13.0','--locked','--root','.ci-work/tools')
           & $env:CI_XTASK ci-guard --name tauri-install --wall-seconds 1200 --idle-seconds 180 --executable cargo -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'Tauri CLI installation failed' }
           $guardArgs = @('--version')
           & $env:CI_XTASK ci-guard --name tauri-version --wall-seconds 15 --idle-seconds 5 --executable "$env:GITHUB_WORKSPACE/.ci-work/tools/bin/cargo-tauri$(if ($IsWindows) { '.exe' } else { '' })" --capture-stdout-path "$env:GITHUB_WORKSPACE/.ci-work/tools/tauri-version.txt" -- @guardArgs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ($LASTEXITCODE -ne 0 -or [IO.File]::ReadAllText("$env:GITHUB_WORKSPACE/.ci-work/tools/tauri-version.txt",[Text.Encoding]::UTF8).Trim() -ne 'tauri-cli 2.12.4') { throw 'Installed Tauri CLI version mismatch' }
+          if ($LASTEXITCODE -ne 0 -or [IO.File]::ReadAllText("$env:GITHUB_WORKSPACE/.ci-work/tools/tauri-version.txt",[Text.Encoding]::UTF8).Trim() -ne 'tauri-cli 2.13.0') { throw 'Installed Tauri CLI version mismatch' }
           "$env:GITHUB_WORKSPACE/.ci-work/tools/bin" >> $env:GITHUB_PATH
           $env:PATH = "$env:GITHUB_WORKSPACE/.ci-work/tools/bin$([IO.Path]::PathSeparator)$env:PATH"
           $guardArgs = @('generate-icons','--output','crates/desktop/icons')
@@ -168,7 +168,7 @@ jobs:
           $guardArgs = @('build','--locked','--release','-p','nvsf-cli','-p','xtask')
           & $env:CI_XTASK ci-guard --name native-release --wall-seconds 1800 --idle-seconds 360 --executable cargo -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'Native CLI build failed' }
-          $guardArgs = @('install','trunk','--version','0.22.1','--locked','--config','profile.release.lto="off"','--config','profile.release.codegen-units=16','--root','.ci-work/tools')
+          $guardArgs = @('install','trunk','--version','0.22.2','--locked','--config','profile.release.lto="off"','--config','profile.release.codegen-units=16','--root','.ci-work/tools')
           & $env:CI_XTASK ci-guard --name trunk-install --wall-seconds 1200 --idle-seconds 180 --executable cargo -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'Trunk installation failed' }
           "$env:GITHUB_WORKSPACE/.ci-work/tools/bin" >> $env:GITHUB_PATH

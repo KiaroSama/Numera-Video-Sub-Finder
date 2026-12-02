@@ -6,7 +6,7 @@ use leptos::{ev, html, prelude::*};
 use nvsf_core::{ExtractConfig, TimelineSegment};
 use std::sync::Arc;
 use wasm_bindgen::JsCast;
-use web_sys::MouseEvent;
+use web_sys::{MouseEvent, PointerEvent};
 
 pub(crate) type Div = NodeRef<html::Div>;
 
@@ -43,6 +43,7 @@ pub(crate) struct Gestures {
     razor: RwSignal<bool>,
     snap: RwSignal<bool>,
     drag: RwSignal<Option<Drag>>,
+    playhead_pointer: RwSignal<Option<i32>>,
     draft: RwSignal<Option<(Vec<TimelineSegment>, usize)>>,
 }
 
@@ -63,10 +64,13 @@ impl Gestures {
             razor,
             snap,
             drag: RwSignal::new(None),
+            playhead_pointer: RwSignal::new(None),
             draft: RwSignal::new(None),
         };
         let motion = window_event_listener(ev::mousemove, move |event| {
-            if this.drag.with_untracked(Option::is_some) {
+            if this.playhead_pointer.get_untracked().is_none()
+                && this.drag.with_untracked(Option::is_some)
+            {
                 let available = this.drag.with_untracked(|drag| match drag {
                     Some(Drag::Playhead(_)) => seekable(ui),
                     _ => editable(ui),
@@ -81,9 +85,29 @@ impl Gestures {
             }
         });
         let release = window_event_listener(ev::mouseup, move |event| {
-            if event.button() == 0 && this.drag.with_untracked(Option::is_some) {
+            if event.button() == 0
+                && this.playhead_pointer.get_untracked().is_none()
+                && this.drag.with_untracked(Option::is_some)
+            {
                 this.update(&event);
                 this.finish();
+            }
+        });
+        let pointer_motion = window_event_listener(ev::pointermove, move |event| {
+            if this.playhead_pointer.get_untracked() == Some(event.pointer_id()) {
+                this.scroll_edge(event.client_x());
+                this.update(&event);
+            }
+        });
+        let pointer_release = window_event_listener(ev::pointerup, move |event| {
+            if this.playhead_pointer.get_untracked() == Some(event.pointer_id()) {
+                this.update(&event);
+                this.finish();
+            }
+        });
+        let cancel = window_event_listener(ev::pointercancel, move |event| {
+            if this.playhead_pointer.get_untracked() == Some(event.pointer_id()) {
+                this.cancel();
             }
         });
         let blur = window_event_listener(ev::blur, move |_| this.cancel());
@@ -109,6 +133,9 @@ impl Gestures {
         on_cleanup(move || {
             motion.remove();
             release.remove();
+            pointer_motion.remove();
+            pointer_release.remove();
+            cancel.remove();
             blur.remove();
         });
         this
@@ -134,6 +161,7 @@ impl Gestures {
             _ => None,
         });
         self.drag.set(None);
+        self.playhead_pointer.set(None);
         self.draft.set(None);
         if let Some(generation) = scrubbing {
             self.finish_scrub(generation);
@@ -153,9 +181,29 @@ impl Gestures {
         }
     }
 
-    pub(crate) fn begin_playhead(self, event: MouseEvent) {
-        if event.button() != 0 || !seekable(self.ui) {
+    pub(crate) fn begin_pointer_playhead(self, event: PointerEvent) {
+        if !event.is_primary() || !self.start_playhead(&event) {
             return;
+        }
+        self.playhead_pointer.set(Some(event.pointer_id()));
+        if let Some(element) = event
+            .current_target()
+            .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+        {
+            let _ = element.set_pointer_capture(event.pointer_id());
+        }
+    }
+
+    pub(crate) fn begin_playhead(self, event: MouseEvent) {
+        self.start_playhead(&event);
+    }
+
+    fn start_playhead(self, event: &MouseEvent) -> bool {
+        if event.button() != 0
+            || !seekable(self.ui)
+            || self.playhead_pointer.get_untracked().is_some()
+        {
+            return false;
         }
         event.prevent_default();
         event.stop_propagation();
@@ -170,7 +218,8 @@ impl Gestures {
         self.drag.set(Some(Drag::Playhead(
             self.ui.studio.source_generation.get_untracked(),
         )));
-        self.update(&event);
+        self.update(event);
+        true
     }
 
     pub(crate) fn begin_clip(self, event: MouseEvent, index: usize, kind: DragKind) {
@@ -321,6 +370,7 @@ impl Gestures {
         let drag = self.drag.get_untracked();
         let draft = self.draft.get_untracked();
         self.drag.set(None);
+        self.playhead_pointer.set(None);
         self.draft.set(None);
         match drag {
             Some(Drag::Playhead(generation)) => self.finish_scrub(generation),

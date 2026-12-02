@@ -5,11 +5,16 @@ use crate::{
     geometry::{DisplayTransform, display_size},
     timeline::PresentationClock,
 };
-use ffmpeg::{media::Type, util::frame::Video};
+use ffmpeg::{codec, ffi, media::Type, util::frame::Video};
 use ffmpeg_next as ffmpeg;
 use image::RgbImage;
 use nvsf_core::{MediaInfo, Time};
-use std::path::Path;
+use std::{
+    ffi::OsStr,
+    io::Write as _,
+    path::{Path, PathBuf},
+    ptr,
+};
 
 pub struct DecodedFrame {
     pub image: RgbImage,
@@ -76,7 +81,8 @@ pub fn decode(
     include_preroll: bool,
     mut consume: impl FnMut(DecodedFrame) -> Result<bool>,
 ) -> Result<()> {
-    let mut decoder = Decoder::open(path)?;
+    // OCR consumes the original software-decoded pixels, independent of the preview device.
+    let mut decoder = Decoder::open_with(path, false)?;
     if start_ms > 0 && decoder.origin.is_some() {
         decoder.seek(start_ms)?;
     }
@@ -168,10 +174,143 @@ impl PreviewFrames {
     }
 }
 
+fn hardware_candidates(id: codec::Id, disabled: Option<&OsStr>) -> &'static [ffi::AVHWDeviceType] {
+    use ffi::AVHWDeviceType::*;
+    if id == codec::Id::RAWVIDEO || disabled == Some(OsStr::new("1")) {
+        return &[];
+    }
+    #[cfg(windows)]
+    return &[AV_HWDEVICE_TYPE_D3D11VA, AV_HWDEVICE_TYPE_CUDA];
+    #[cfg(target_os = "linux")]
+    return &[AV_HWDEVICE_TYPE_CUDA, AV_HWDEVICE_TYPE_VAAPI];
+    #[cfg(not(any(windows, target_os = "linux")))]
+    &[]
+}
+
+struct Hardware {
+    device: *mut ffi::AVBufferRef,
+    format: ffi::AVPixelFormat,
+    software: Video,
+}
+
+impl Hardware {
+    fn create(config: &ffi::AVCodecHWConfig) -> Option<Self> {
+        let mut device = ptr::null_mut();
+        // SAFETY: FFmpeg config supplies a device type; defaults are passed for device and options.
+        let status = unsafe {
+            ffi::av_hwdevice_ctx_create(
+                &mut device,
+                config.device_type,
+                ptr::null(),
+                ptr::null_mut(),
+                0,
+            )
+        };
+        if status < 0 || device.is_null() {
+            return None;
+        }
+        Some(Self {
+            device,
+            format: config.pix_fmt,
+            software: Video::empty(),
+        })
+    }
+
+    fn download(&mut self, raw: &mut Video) -> Result<()> {
+        // SAFETY: the caller has received a live frame; software is our reusable destination.
+        unsafe {
+            let source = raw.as_mut_ptr();
+            if (*source).hw_frames_ctx.is_null() {
+                return if (*source).format == self.format as i32 {
+                    Err(fail("Hardware frame is missing its device context"))
+                } else {
+                    Ok(())
+                };
+            }
+            let dest = self.software.as_mut_ptr();
+            if dest.is_null() {
+                return Err(fail("Cannot allocate software download frame"));
+            }
+            ffi::av_frame_unref(dest);
+            let status = ffi::av_hwframe_transfer_data(dest, source, 0);
+            if status < 0 {
+                return Err(ffmpeg::Error::from(status).into());
+            }
+            // Keep timing, color, aspect ratio and display side data with the downloaded pixels.
+            let status = ffi::av_frame_copy_props(dest, source);
+            if status < 0 {
+                return Err(ffmpeg::Error::from(status).into());
+            }
+            ffi::av_frame_unref(source);
+            ffi::av_frame_move_ref(source, dest);
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Hardware {
+    fn drop(&mut self) {
+        // SAFETY: the codec owns a separate reference; Video frees its own AVFrame on drop.
+        unsafe { ffi::av_buffer_unref(&mut self.device) };
+    }
+}
+
+fn open_codec(
+    stream: &ffmpeg::Stream<'_>,
+    allow_hardware: bool,
+) -> Result<(ffmpeg::decoder::Video, Option<Hardware>)> {
+    let id = stream.parameters().id();
+    let codec = ffmpeg::decoder::find(id).ok_or(ffmpeg::Error::DecoderNotFound)?;
+    let open_with = |hardware: Option<&Hardware>| -> Result<_> {
+        let mut ctx = codec::context::Context::from_parameters(stream.parameters())?;
+        let limit = std::thread::available_parallelism().map_or(1, |n| n.get().min(8)) as i32;
+        // SAFETY: ctx is exclusively owned and unopened. FFmpeg takes ownership of the new ref.
+        unsafe {
+            let ctx = &mut *ctx.as_mut_ptr();
+            let cpus = ffi::av_cpu_count();
+            // FFmpeg auto frame threading uses one extra thread when more than one CPU is visible.
+            let auto = if cpus > 1 { cpus.saturating_add(1) } else { 1 };
+            ctx.thread_count = if auto <= limit { 0 } else { limit };
+            ctx.thread_type = ffi::FF_THREAD_FRAME | ffi::FF_THREAD_SLICE;
+            if let Some(hardware) = hardware {
+                // FFmpeg's default get_format prefers the attached device, then a software format.
+                ctx.hw_device_ctx = ffi::av_buffer_ref(hardware.device);
+                if ctx.hw_device_ctx.is_null() {
+                    return Err(fail("Cannot retain hardware decode device"));
+                }
+            }
+        }
+        Ok(ctx.decoder().open_as(codec)?.video()?)
+    };
+    if allow_hardware {
+        let disabled = std::env::var_os("NVSF_DISABLE_HWDECODE");
+        for &device in hardware_candidates(id, disabled.as_deref()) {
+            for index in 0.. {
+                // SAFETY: codec is a registered decoder; configs are static and end at null.
+                let config = unsafe { ffi::avcodec_get_hw_config(codec.as_ptr(), index).as_ref() };
+                let Some(config) = config else { break };
+                if config.device_type == device
+                    && config.methods & ffi::AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX as i32 != 0
+                    && let Some(hardware) = Hardware::create(config)
+                    && let Ok(video) = open_with(Some(&hardware))
+                {
+                    return Ok((video, Some(hardware)));
+                }
+            }
+        }
+    }
+    Ok((open_with(None)?, None))
+}
+
 pub struct Decoder {
+    path: PathBuf,
     input: ffmpeg::format::context::Input,
     codec: ffmpeg::decoder::Video,
+    hardware: Option<Hardware>,
     scaler: DisplayScaler,
+    replay_seek: Option<u64>,
+    replay_frames: usize,
+    replay_last: Option<(u64, u64)>,
     clock: PresentationClock,
     origin: Option<i64>,
     time_base: ffmpeg::Rational,
@@ -185,6 +324,10 @@ pub struct Decoder {
 
 impl Decoder {
     pub fn open(path: &Path) -> Result<Self> {
+        Self::open_with(path, true)
+    }
+
+    fn open_with(path: &Path, allow_hardware: bool) -> Result<Self> {
         let input = open(path)?;
         let stream = input
             .streams()
@@ -197,15 +340,18 @@ impl Decoder {
         let transform = DisplayTransform::from_stream(&stream)?;
         // SAFETY: the stream borrows this input; only the rational value is copied.
         let stream_sar = unsafe { (*stream.as_ptr()).sample_aspect_ratio.into() };
-        let codec = ffmpeg::codec::context::Context::from_parameters(stream.parameters())?
-            .decoder()
-            .video()?;
+        let (codec, hardware) = open_codec(&stream, allow_hardware)?;
         display_size(codec.width(), codec.height(), ffmpeg::Rational(1, 1))?;
         let codec_sar = codec.aspect_ratio();
         Ok(Self {
+            path: path.to_owned(),
             input,
             codec,
+            hardware,
             scaler: DisplayScaler::new()?,
+            replay_seek: None,
+            replay_frames: 0,
+            replay_last: None,
             clock: PresentationClock::new(origin, time_base)?,
             origin,
             time_base,
@@ -235,14 +381,69 @@ impl Decoder {
         self.clock = PresentationClock::new(self.origin, self.time_base)?;
         self.draining = false;
         self.preview_frames = PreviewFrames::default();
+        self.replay_seek = Some(at);
+        self.replay_frames = 0;
+        self.replay_last = None;
+        Ok(())
+    }
+
+    fn recover_cpu(&mut self) -> Result<()> {
+        // Reopen the demuxer and replay the same seek to restore codec and clock state.
+        let mut cpu = Self::open_with(&self.path, false)?;
+        if let Some(at) = self.replay_seek {
+            cpu.origin = self.origin;
+            cpu.seek(at)?;
+        }
+        let mut last = None;
+        for _ in 0..self.replay_frames {
+            let frame = cpu
+                .next_decoded()?
+                .ok_or_else(|| fail("CPU decoder ended during replay"))?;
+            last = Some((frame.at, frame.duration));
+        }
+        if last != self.replay_last {
+            return Err(fail(
+                "CPU decoder did not resume at the same presentation frame",
+            ));
+        }
+        cpu.replay_frames = self.replay_frames;
+        cpu.replay_last = last;
+        cpu.preview_frames = std::mem::take(&mut self.preview_frames);
+        *self = cpu;
         Ok(())
     }
 
     fn next(&mut self) -> Result<Option<TimedFrame>> {
+        let frame = match self.next_decoded() {
+            Err(error) if self.hardware.is_some() => {
+                let _ = writeln!(
+                    std::io::stderr().lock(),
+                    "WARNING: event=hwdecode_fallback reason={error}; using CPU"
+                );
+                self.recover_cpu()?;
+                self.next_decoded()?
+            }
+            result => result?,
+        };
+        if let Some(frame) = &frame {
+            self.replay_frames += 1;
+            self.replay_last = Some((frame.at, frame.duration));
+        }
+        Ok(frame)
+    }
+
+    fn next_decoded(&mut self) -> Result<Option<TimedFrame>> {
         loop {
             let mut raw = Video::empty();
+            // SAFETY: the wrapper may hold null if FFmpeg could not allocate the frame.
+            if unsafe { raw.as_ptr().is_null() } {
+                return Err(fail("Cannot allocate decoded video frame"));
+            }
             match self.codec.receive_frame(&mut raw) {
                 Ok(()) => {
+                    if let Some(hardware) = &mut self.hardware {
+                        hardware.download(&mut raw)?;
+                    }
                     let pts = raw.timestamp().or_else(|| raw.pts()).ok_or_else(|| {
                         fail("Frame has no presentation timestamp; accurate timing unavailable")
                     })?;

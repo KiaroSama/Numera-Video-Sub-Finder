@@ -16,6 +16,8 @@ enum Action {
     Extract,
     FocusMode,
     SelectTool,
+    RegionTool,
+    ToggleRulers,
     HandTool,
     ZoomTool,
     ToggleAudio,
@@ -123,12 +125,14 @@ fn shortcut(
         ("s" | "S", true, true) => Some(SaveAs),
         ("t" | "T", true, true) => Some(ToggleTheme),
         ("q" | "Q", true, false) => Some(AddQueue),
+        ("r" | "R", true, false) => Some(ToggleRulers),
         ("1" | "2" | "3" | "4" | "5" | "6", true, false) => {
             key.parse::<usize>().ok().map(|digit| Route(digit - 1))
         }
         _ if editing => None,
         ("`" | "Backquote", false, false) => Some(FocusMode),
         ("v" | "V", false, false) => Some(SelectTool),
+        ("r" | "R", false, false) => Some(RegionTool),
         ("h" | "H", false, false) => Some(HandTool),
         ("z" | "Z", false, false) => Some(ZoomTool),
         ("m" | "M", false, false) => Some(ToggleAudio),
@@ -283,9 +287,11 @@ mod browser {
                 Action::Zoom(delta) if preview => ui.change_zoom(delta),
                 Action::Extract if extract && ui.can_extract() => ui.start_extraction(),
                 Action::FocusMode => ui.toggle_focus_mode(),
-                Action::SelectTool if preview => ui.set_tool(CanvasTool::Select),
-                Action::HandTool if preview => ui.toggle_hand_tool(),
-                Action::ZoomTool if preview => ui.toggle_zoom_tool(),
+                Action::SelectTool if preview => ui.studio.set_tool(CanvasTool::Select),
+                Action::RegionTool if extract => ui.studio.toggle_region_tool(),
+                Action::ToggleRulers => ui.studio.toggle_rulers(),
+                Action::HandTool if preview => ui.studio.toggle_hand_tool(),
+                Action::ZoomTool if preview => ui.studio.toggle_zoom_tool(),
                 Action::ToggleAudio if preview && ui.preview_controls_available() => {
                     ui.toggle_audio()
                 }
@@ -360,11 +366,17 @@ mod browser {
                 "Video and extraction",
                 &[
                     ("Focus mode", "`"),
-                    ("Select tool", "V"),
+                    ("Select or move a region", "V"),
+                    ("Draw a region", "R"),
                     ("Hand tool (pan)", "H"),
-                    ("Zoom tool (scrubby)", "Z"),
+                    ("Zoom tool (1% to 10000%)", "Z"),
                     ("Zoom in / out / Fit", "Ctrl+= / Ctrl+- / Ctrl+0"),
-                    ("Guides", "G"),
+                    ("Toggle rulers", "Ctrl+R"),
+                    (
+                        "Resize proportionally / from center",
+                        "Shift / Alt + drag a region handle",
+                    ),
+                    ("Region edge guides", "G"),
                     ("Exclusion mode", "E"),
                     ("Set range start / end", "I / O"),
                     ("Delete selected region", "Delete / Backspace"),
@@ -395,6 +407,20 @@ pub(crate) use browser::{ShortcutsModal, register};
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn physical_r_separates_region_tool_from_ruler_visibility() {
+        assert_eq!(
+            shortcut("KeyR", "ق", false, false, false, false),
+            Some(Action::RegionTool)
+        );
+        assert_eq!(
+            shortcut("KeyR", "к", true, false, false, false),
+            Some(Action::ToggleRulers)
+        );
+        assert_eq!(shortcut("KeyR", "ق", false, false, false, true), None);
+        assert_eq!(shortcut("KeyR", "к", true, true, false, false), None);
+    }
 
     #[test]
     fn uses_physical_positions_across_keyboard_layouts() {

@@ -383,6 +383,10 @@ pub fn verify(driver: &Driver, output: &Path) -> Result<()> {
         return {expected:Math.round((x-box.left)/box.width*(Number(document.querySelector('#preview-timeline').max)+1)),width:box.width};
     "#)?;
     driver.wait("const value=Number(document.querySelector('#preview-timeline').value);return value>0&&value<Number(document.querySelector('#preview-timeline').max)&&document.querySelector('.preview-shell')?.getAttribute('aria-busy')==='false';", 10)?;
+    driver.wait(r#"
+        const cap=document.querySelector('.tl-playhead .tl-cti-cap'),line=document.querySelector('.tl-playhead .tl-cti-line'),clock=document.querySelector('.tl-timecode');
+        return [cap,line,clock].every(e=>e?.getClientRects().length)&&/\d+:\d{2}/.test(clock.textContent);
+    "#, 5)?;
     let split_at =
         driver.script("return Number(document.querySelector('#preview-timeline').value);")?;
     let actual = split_at.as_u64().ok_or("Missing playhead time")?;

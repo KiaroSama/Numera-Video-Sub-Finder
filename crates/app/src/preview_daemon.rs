@@ -49,17 +49,18 @@ impl Request {
     }
 
     fn jpeg_quality(self) -> Option<u8> {
-        if self.step == THUMBNAIL_STEP {
-            Some(70)
-        } else {
-            self.fast.then_some(78)
+        match self.step {
+            THUMBNAIL_STEP => Some(70),
+            2 => Some(78),
+            0 if self.fast => Some(78),
+            _ => None,
         }
     }
 
     fn max_width(self) -> u32 {
         if self.step == THUMBNAIL_STEP {
             240
-        } else if self.fast {
+        } else if self.jpeg_quality().is_some() {
             1280
         } else {
             0
@@ -100,11 +101,18 @@ pub struct Packet {
 
 impl Packet {
     pub fn new(time_ms: u64, duration_ms: u64, fast: bool, payload: Vec<u8>) -> Self {
-        let mut header = [0; 24];
-        header[..8].copy_from_slice(if fast { JPEG } else { PNG });
-        header[8..16].copy_from_slice(&time_ms.to_le_bytes());
-        header[16..].copy_from_slice(&duration_ms.to_le_bytes());
-        Self { header, payload }
+        let mut packet = Self {
+            header: [0; 24],
+            payload,
+        };
+        packet.set_header(time_ms, duration_ms, fast);
+        packet
+    }
+
+    fn set_header(&mut self, time_ms: u64, duration_ms: u64, jpeg: bool) {
+        self.header[..8].copy_from_slice(if jpeg { JPEG } else { PNG });
+        self.header[8..16].copy_from_slice(&time_ms.to_le_bytes());
+        self.header[16..].copy_from_slice(&duration_ms.to_le_bytes());
     }
 
     pub fn into_ipc(self) -> Vec<u8> {
@@ -282,6 +290,7 @@ pub fn run(path: &Path, data_root: Option<&Path>) -> Result<()> {
     let mut work = || -> Result<()> {
         let runtime = MediaRuntime::load(&paths)?;
         let mut session = MediaSession::open(&runtime, path)?;
+        let mut packet = Packet::new(0, 0, false, Vec::new());
         while let Some(request) = Request::read(&mut input)? {
             // The native ABI keeps its existing seek modes; thumbnail scaling happens in the decoder.
             let step = if request.step == THUMBNAIL_STEP {
@@ -290,7 +299,8 @@ pub fn run(path: &Path, data_root: Option<&Path>) -> Result<()> {
                 request.step
             };
             let frame = session.frame(request.time_ms, step, request.max_width())?;
-            encode_frame(&frame, request)?.write(&mut output)?;
+            encode_frame(&frame, request, &mut packet)?;
+            packet.write(&mut output)?;
         }
         Ok(())
     };
@@ -306,17 +316,27 @@ pub fn run(path: &Path, data_root: Option<&Path>) -> Result<()> {
     Ok(())
 }
 
-fn encode_frame(frame: &DecodedFrame, request: Request) -> Result<Packet> {
+fn encode_frame(frame: &DecodedFrame, request: Request, packet: &mut Packet) -> Result<()> {
     let jpeg_quality = request.jpeg_quality();
-    Ok(Packet::new(
+    packet.set_header(
         frame.time_ms,
         frame.estimated_duration_ms,
         jpeg_quality.is_some(),
-        encode(&frame.image, request.max_width(), jpeg_quality)?,
-    ))
+    );
+    encode(
+        &frame.image,
+        request.max_width(),
+        jpeg_quality,
+        &mut packet.payload,
+    )
 }
 
-fn encode(rgb: &RgbImage, max_width: u32, jpeg_quality: Option<u8>) -> Result<Vec<u8>> {
+fn encode(
+    rgb: &RgbImage,
+    max_width: u32,
+    jpeg_quality: Option<u8>,
+    bytes: &mut Vec<u8>,
+) -> Result<()> {
     let resized;
     let rgb = if max_width != 0 && rgb.width() > max_width {
         let height =
@@ -331,16 +351,16 @@ fn encode(rgb: &RgbImage, max_width: u32, jpeg_quality: Option<u8>) -> Result<Ve
     } else {
         rgb
     };
-    let mut bytes = Vec::new();
+    bytes.clear();
     let result = if let Some(quality) = jpeg_quality {
-        JpegEncoder::new_with_quality(&mut bytes, quality).encode(
+        JpegEncoder::new_with_quality(&mut *bytes, quality).encode(
             rgb.as_raw(),
             rgb.width(),
             rgb.height(),
             ExtendedColorType::Rgb8,
         )
     } else {
-        PngEncoder::new(&mut bytes).write_image(
+        PngEncoder::new(&mut *bytes).write_image(
             rgb.as_raw(),
             rgb.width(),
             rgb.height(),
@@ -351,7 +371,7 @@ fn encode(rgb: &RgbImage, max_width: u32, jpeg_quality: Option<u8>) -> Result<Ve
     if bytes.len() > PAYLOAD_LIMIT {
         return Err(fail("Preview exceeds 8MiB IPC bound"));
     }
-    Ok(bytes)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -419,10 +439,9 @@ mod tests {
                 image: RgbImage::from_pixel(width, height, image::Rgb([12, 34, 56])),
             };
             let mut wire = Vec::new();
-            encode_frame(&frame, request)
-                .unwrap()
-                .write(&mut wire)
-                .unwrap();
+            let mut packet = Packet::new(0, 0, false, Vec::new());
+            encode_frame(&frame, request, &mut packet).unwrap();
+            packet.write(&mut wire).unwrap();
             assert_eq!(&wire[..8], b"NVSFPRV2");
             assert_eq!(&wire[8..16], &1220u64.to_le_bytes());
             assert_eq!(&wire[16..24], &40u64.to_le_bytes());
@@ -442,15 +461,24 @@ mod tests {
     }
 
     #[test]
-    fn jpeg_caps_width_without_upscaling_and_png_keeps_source_pixels() {
+    fn motion_and_stills_reuse_output_without_mixing_payloads() {
+        assert_eq!(Request::new(0, 0, true).unwrap().jpeg_quality(), Some(78));
+        let mut packet = Packet::new(0, 0, false, Vec::with_capacity(64 * 1024));
+        let capacity = packet.payload.capacity();
         for (width, target) in [(1920u32, 1280u32), (640, 640)] {
-            let rgb = image::RgbImage::from_pixel(width, 60, image::Rgb([12, 34, 56]));
-            let jpeg = encode(&rgb, 1280, Some(78)).unwrap();
+            let frame = DecodedFrame {
+                time_ms: 0,
+                estimated_duration_ms: 40,
+                image: RgbImage::from_pixel(width, 60, image::Rgb([12, 34, 56])),
+            };
+            encode_frame(&frame, Request::new(0, 2, false).unwrap(), &mut packet).unwrap();
+            assert_eq!(&packet.header[..8], JPEG);
             assert_eq!(
-                image::guess_format(&jpeg).unwrap(),
+                image::guess_format(&packet.payload).unwrap(),
                 image::ImageFormat::Jpeg
             );
-            let decoded = image::ImageReader::new(Cursor::new(jpeg))
+            assert!(packet.payload.ends_with(&[0xff, 0xd9]));
+            let decoded = image::ImageReader::new(Cursor::new(&packet.payload))
                 .with_guessed_format()
                 .unwrap()
                 .decode()
@@ -459,8 +487,15 @@ mod tests {
                 (decoded.width(), decoded.height()),
                 (target, 60 * target / width)
             );
-            let png = encode(&rgb, 0, None).unwrap();
-            assert_eq!(image::load_from_memory(&png).unwrap().into_rgb8(), rgb);
+            for step in [0, 1] {
+                encode_frame(&frame, Request::new(0, step, false).unwrap(), &mut packet).unwrap();
+                assert_eq!(&packet.header[..8], PNG);
+                let decoded = image::load_from_memory(&packet.payload)
+                    .unwrap()
+                    .into_rgb8();
+                assert_eq!(decoded, frame.image);
+            }
+            assert_eq!(packet.payload.capacity(), capacity);
         }
     }
 }

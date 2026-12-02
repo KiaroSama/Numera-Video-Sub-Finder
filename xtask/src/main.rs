@@ -23,6 +23,7 @@ mod gui_language;
 mod gui_pending_preview;
 mod gui_source_switch;
 mod gui_studio;
+mod gui_studio_v4;
 mod gui_theme_failure;
 mod gui_timeline;
 mod gui_visual;

@@ -3,7 +3,7 @@ description: Inspect, edit or export a saved subtitle project.
 argument-hint: "<project.nvsf> [inspect | edit | export]"
 ---
 
-Requires nvsf CLI v0.8.0 on 64-bit Windows or Linux.
+Requires nvsf CLI v0.9.0 on 64-bit Windows or Linux.
 
 Use the `numera-video-sub-finder` skill for `$ARGUMENTS`. A project may be `.nvsf`, `.nvsf.json`, or `.json`. Run `nvsf project inspect <PROJECT>` first. A desktop project saved before extraction can have zero cues; report that instead of editing or exporting it as a completed extraction.
 

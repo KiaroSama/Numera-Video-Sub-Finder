@@ -1,5 +1,5 @@
 use crate::{helpers, ipc, state::Ui, thumbnail_queue::ThumbnailQueue, transport};
-use gloo_timers::callback::Timeout;
+use gloo_timers::callback::{Interval, Timeout};
 use leptos::{html, prelude::*};
 use std::collections::VecDeque;
 use wasm_bindgen::JsValue;
@@ -42,6 +42,34 @@ pub(crate) fn pause(ui: Ui) -> Option<u64> {
 
 fn video_time(video: &HtmlVideoElement) -> Option<u64> {
     transport::media_time_ms(video.current_time())
+}
+
+// A paused webview can report a seek target before decoding the frame at that time.
+const NATIVE_SCRUB_GRACE_MS: u32 = 80;
+
+fn native_scrub_usable(ui: Ui, video: &HtmlVideoElement, time: u64) -> bool {
+    let Some((generation, painted_at, at)) = ui.studio.native_scrub_frame.get_untracked() else {
+        return false;
+    };
+    video.ready_state() >= 2
+        && generation == ui.studio.source_generation.get_untracked()
+        && (at == time && !video.seeking()
+            || web_sys::window()
+                .and_then(|window| window.performance())
+                .is_some_and(|clock| clock.now() - painted_at <= f64::from(NATIVE_SCRUB_GRACE_MS)))
+}
+
+fn scrub_native(ui: Ui, time: u64) -> bool {
+    if !ui.studio.native_video_ready.get_untracked() {
+        return false;
+    }
+    let Some(video) = active_video(ui) else {
+        return false;
+    };
+    if video_time(&video) != Some(time) {
+        video.set_current_time(time as f64 / 1000.0);
+    }
+    native_scrub_usable(ui, &video, time)
 }
 
 fn playback_rate(ui: Ui, video: &HtmlVideoElement) -> bool {
@@ -135,6 +163,168 @@ pub(crate) fn tick(ui: Ui, end: u64) -> bool {
     true
 }
 
+impl Ui {
+    pub(crate) fn seek(self, time: u64) {
+        if self.closing.get_untracked()
+            || (self.route.get_untracked() == "Review" && !self.review_source_linked())
+        {
+            return;
+        }
+        let Some(source) = self.source.get_untracked() else {
+            return;
+        };
+        let time = source
+            .media
+            .duration_ms
+            .map_or(time, |duration| time.min(duration.saturating_sub(1)));
+        pause(self);
+        self.time.set(time);
+        self.studio.playing.set(false);
+        self.studio.scrubbing.set(false);
+        self.studio
+            .transport
+            .update(|transport| transport.seek(time));
+        self.pump_preview();
+    }
+
+    pub(crate) fn scrub(self, time: u64) {
+        if !self.preview_controls_available() {
+            return;
+        }
+        let time = self
+            .duration()
+            .map_or(time, |duration| time.min(duration.saturating_sub(1)));
+        if !self.studio.scrubbing.get_untracked() {
+            pause(self);
+            self.studio.playing.set(false);
+            self.studio.scrubbing.set(true);
+        }
+        self.time.set(time);
+        if !scrub_native(self, time) {
+            self.scrub_preview_frame(time);
+        }
+    }
+
+    fn scrub_preview_frame(self, time: u64) {
+        // The transport keeps one JPEG decode in flight and only queues the latest position.
+        self.studio
+            .transport
+            .update(|transport| transport.scrub(time));
+        self.pump_preview();
+    }
+
+    pub(crate) fn pump_preview(self) {
+        if self.closing.get_untracked()
+            || self.preview_busy.get_untracked()
+            || self.studio.initial.get_untracked()
+        {
+            return;
+        }
+        let Some(source) = self.source.get_untracked() else {
+            return;
+        };
+        if self.route.get_untracked() == "Review" && !self.review_source_linked() {
+            return;
+        }
+        let Some(request) = self
+            .studio
+            .transport
+            .try_update(|transport| transport.take_request(&source.token))
+            .flatten()
+        else {
+            return;
+        };
+        self.preview_busy.set(true);
+        self.preview_generation
+            .update(|generation| *generation += 1);
+        let generation = self.preview_generation.get_untracked();
+        spawn_local(async move {
+            let preview =
+                ipc::preview(&request.source, request.at_ms, request.step, request.fast()).await;
+            let preview = match preview {
+                Ok(frame) => decode_frame(frame).await,
+                Err(error) => Err(error),
+            };
+            if self.preview_url.is_disposed() {
+                if let Ok((frame, _)) = preview {
+                    let _ = web_sys::Url::revoke_object_url(&frame.url);
+                }
+                return;
+            }
+            let token = self
+                .source
+                .with_untracked(|source| source.as_ref().map(|source| source.token.clone()));
+            let token = (self.preview_generation.get_untracked() == generation)
+                .then_some(token)
+                .flatten();
+            let completion = self
+                .studio
+                .transport
+                .try_update(|transport| {
+                    transport.finish(
+                        &request,
+                        token.as_deref(),
+                        preview.as_ref().ok().map(|(frame, _)| frame.time_ms),
+                    )
+                })
+                .unwrap_or_default();
+            match preview {
+                Ok((frame, decoded)) if completion.publish => {
+                    let old = self.preview_url.get_untracked();
+                    self.preview_url.set(frame.url);
+                    // Keep the decoded image alive until the reactive src update paints.
+                    request_animation_frame(move || drop(decoded));
+                    self.studio.frame_duration.set(Some(frame.duration_ms));
+                    if !self.studio.playing.get_untracked()
+                        && !self.studio.scrubbing.get_untracked()
+                    {
+                        self.time.set(frame.time_ms);
+                    }
+                    if !old.is_empty() {
+                        let _ = web_sys::Url::revoke_object_url(&old);
+                    }
+                }
+                Ok((frame, _)) => {
+                    let _ = web_sys::Url::revoke_object_url(&frame.url);
+                }
+                Err(error) if completion.current => {
+                    self.studio.playing.set(false);
+                    self.studio
+                        .transport
+                        .update(|transport| transport.stop_clock());
+                    self.error.set(Some(error));
+                }
+                Err(_) => {}
+            }
+            if completion.released {
+                self.preview_busy.set(false);
+                if self.studio.initial.get_untracked() {
+                    self.request_initial_frame();
+                } else if self
+                    .studio
+                    .transport
+                    .with_untracked(|transport| transport.has_pending())
+                {
+                    self.pump_preview();
+                }
+            }
+        });
+    }
+}
+
+async fn decode_frame(
+    frame: ipc::SourceFrame,
+) -> Result<(ipc::SourceFrame, web_sys::HtmlImageElement), String> {
+    if let Ok(image) = web_sys::HtmlImageElement::new() {
+        image.set_src(&frame.url);
+        if JsFuture::from(image.decode()).await.is_ok() {
+            return Ok((frame, image));
+        }
+    }
+    let _ = web_sys::Url::revoke_object_url(&frame.url);
+    Err("Could not decode the preview image".into())
+}
+
 #[component]
 pub(crate) fn SourceVideo(ui: Ui, editor: bool) -> impl IntoView {
     let video_ref = if editor {
@@ -150,24 +340,74 @@ pub(crate) fn SourceVideo(ui: Ui, editor: bool) -> impl IntoView {
             None
         }
     });
+    let scrub_visible = RwSignal::new(false);
     let ready = move |_| {
         if route_matches(ui, editor, false)
             && let Some(video) = video_ref.get_untracked()
             && video.ready_state() >= 2
             && video.current_src() == video.src()
         {
-            ui.studio.native_video_ready.set(true);
+            if !ui.studio.native_video_ready.get_untracked() {
+                ui.studio.native_video_ready.set(true);
+            }
+            if !video.seeking()
+                && let Some(at) = video_time(&video)
+                && let Some(clock) = web_sys::window().and_then(|window| window.performance())
+            {
+                ui.studio.native_scrub_frame.set(Some((
+                    ui.studio.source_generation.get_untracked(),
+                    clock.now(),
+                    at,
+                )));
+                if ui.studio.scrubbing.get_untracked() && at == ui.time.get_untracked() {
+                    scrub_visible.set(true);
+                    ui.studio
+                        .transport
+                        .update(|transport| transport.follow_native(at));
+                }
+            }
         }
     };
     Effect::new(move |_| {
+        url.get();
         if route_matches(ui, editor, true) {
             ui.studio.native_video_ready.set(false);
+            ui.studio.native_scrub_frame.set(None);
         }
+    });
+    let watchdog = StoredValue::new_local(None::<Interval>);
+    Effect::new(move |_| {
+        let native = route_matches(ui, editor, true) && ui.studio.native_video_ready.get();
+        watchdog.set_value(None);
+        if !native || !ui.studio.scrubbing.get() {
+            // Keep the last native frame until the lossless still replaces it.
+            if !native || !ui.preview_busy.get() {
+                scrub_visible.set(false);
+            }
+            return;
+        }
+        let check = move || {
+            if !route_matches(ui, editor, false) || !ui.studio.scrubbing.get_untracked() {
+                return;
+            }
+            let time = ui.time.get_untracked();
+            let usable = video_ref
+                .get_untracked()
+                .is_some_and(|video| native_scrub_usable(ui, &video, time));
+            if scrub_visible.get_untracked() && !usable {
+                scrub_visible.set(false);
+                ui.scrub_preview_frame(time);
+            } else if usable && !scrub_visible.get_untracked() {
+                scrub_visible.set(true);
+            }
+        };
+        check();
+        watchdog.set_value(Some(Interval::new(NATIVE_SCRUB_GRACE_MS / 2, check)));
     });
     view! {
         <video class="source-video"
             class:visible=move || route_matches(ui, editor, true) && ui.studio.native_video_ready.get()
-                && (ui.studio.native_playing.get() || ui.studio.scrubbing.get())
+                && (ui.studio.native_playing.get() || (scrub_visible.get() && (ui.studio.scrubbing.get() || ui.preview_busy.get())))
             node_ref=video_ref src=move ||url.get() muted=move ||!ui.studio.audio_enabled.get()
             prop:muted=move ||!ui.studio.audio_enabled.get() playsinline=true preload="metadata" aria-hidden="true"
             on:loadedmetadata=move |_| {
@@ -175,7 +415,7 @@ pub(crate) fn SourceVideo(ui: Ui, editor: bool) -> impl IntoView {
                     video.set_current_time(ui.time.get_untracked() as f64 / 1000.0);
                 }
             }
-            on:loadeddata=ready on:canplay=ready
+            on:loadeddata=ready on:canplay=ready on:seeked:undelegated=ready
             on:error=move |_| {
                 if route_matches(ui, editor, false) && url.get_untracked().is_some() {
                     fallback(ui);
@@ -214,10 +454,14 @@ impl Thumbnails {
         Some(url)
     }
 
-    fn insert(&mut self, time: u64, url: String) {
+    fn insert(&mut self, time: u64, url: String, displayed: Option<&str>) {
         self.0.push_front((time, url));
         if self.0.len() > THUMBNAIL_LIMIT
-            && let Some((_, url)) = self.0.pop_back()
+            && let Some(index) = self
+                .0
+                .iter()
+                .rposition(|(_, url)| Some(url.as_str()) != displayed)
+            && let Some((_, url)) = self.0.remove(index)
         {
             let _ = web_sys::Url::revoke_object_url(&url);
         }
@@ -258,9 +502,15 @@ impl ScrubPreview {
         };
         Effect::new(move |_| {
             ui.studio.source_generation.get();
+            this.leave();
+            this.requests.update(ThumbnailQueue::leave);
+            this.image.set(None);
+            this.cache.set_value(Thumbnails::default());
+        });
+        Effect::new(move |_| {
             ui.route.get();
             this.leave();
-            this.cache.set_value(Thumbnails::default());
+            this.requests.update(ThumbnailQueue::leave);
         });
         Effect::new(move |_| {
             if this.ready.get() && !ui.studio.thumbnail_busy.get() {
@@ -272,8 +522,7 @@ impl ScrubPreview {
 
     pub(crate) fn leave(self) {
         self.hover.set(None);
-        self.image.set(None);
-        self.requests.update(ThumbnailQueue::leave);
+        self.requests.update(ThumbnailQueue::hide);
         self.context.set_value(None);
         self.ready.set(false);
         self.loading.set(false);
@@ -281,23 +530,28 @@ impl ScrubPreview {
     }
 
     pub(crate) fn move_to(self, ui: Ui, e: web_sys::PointerEvent, track: NodeRef<html::Input>) {
-        let Some((track, duration)) = track.get_untracked().zip(ui.duration()) else {
+        if e.pointer_type() == "touch" {
+            self.leave();
+        } else if let Some(track) = track.get_untracked() {
+            let rect = track.get_bounding_client_rect();
+            self.move_at_fraction(ui, (f64::from(e.client_x()) - rect.left()) / rect.width());
+        }
+    }
+
+    pub(crate) fn move_at_fraction(self, ui: Ui, fraction: f64) {
+        let Some(duration) = ui.duration().filter(|duration| *duration >= 2) else {
+            self.leave();
             return;
         };
-        if e.pointer_type() == "touch" || !ui.preview_controls_available() || duration < 2 {
+        if !fraction.is_finite() || !ui.preview_controls_available() {
             self.leave();
             return;
         }
-        let rect = track.get_bounding_client_rect();
-        if rect.width() <= 0.0 {
-            return;
-        }
-        let fraction = ((f64::from(e.client_x()) - rect.left()) / rect.width()).clamp(0.0, 1.0);
+        let fraction = fraction.clamp(0.0, 1.0);
         let time = (fraction * (duration - 1) as f64).round() as u64;
         let step = (duration / 240).max(250);
         let at = time / step * step;
-        self.hover
-            .set(Some((time, (fraction * 100.0).clamp(8.0, 92.0))));
+        self.hover.set(Some((time, fraction * 100.0)));
         let cached = self.cache.try_update_value(|cache| cache.get(at)).flatten();
         if let Some(url) = cached {
             self.requests.update(|queue| queue.cached(at));
@@ -305,18 +559,26 @@ impl ScrubPreview {
             self.loading.set(false);
             self.ready.set(false);
             self.timer.set_value(None);
-        } else if self
-            .requests
-            .try_update(|queue| queue.request(at))
-            .unwrap_or(false)
-        {
-            self.image.set(None);
+        } else {
             self.loading.set(true);
-            self.queue(ui);
+            if self.requests.try_update(|queue| queue.request(at)) == Some(true) {
+                self.queue(ui);
+            }
         }
     }
 
+    pub(crate) fn position_at(self, fraction: f64) {
+        self.hover.update(|hover| {
+            if let Some((_, left)) = hover {
+                *left = fraction.clamp(0.0, 1.0) * 100.0;
+            }
+        });
+    }
+
     fn queue(self, ui: Ui) {
+        if self.ready.get_untracked() || self.timer.with_value(Option::is_some) {
+            return;
+        }
         let Some(token) = ui
             .source
             .with_untracked(|s| s.as_ref().map(|s| s.token.clone()))
@@ -332,6 +594,7 @@ impl ScrubPreview {
         self.context.set_value(Some(context.clone()));
         self.ready.set(false);
         self.timer.set_value(Some(Timeout::new(35, move || {
+            self.timer.set_value(None);
             if context.current(ui) {
                 self.ready.set(true);
             }
@@ -376,7 +639,8 @@ impl ScrubPreview {
                         if cache.get(request.at_ms).is_some() {
                             return false;
                         }
-                        cache.insert(request.at_ms, frame.url.clone());
+                        let displayed = self.image.get_untracked();
+                        cache.insert(request.at_ms, frame.url.clone(), displayed.as_deref());
                         true
                     }) == Some(true)
                 {
@@ -398,9 +662,11 @@ impl ScrubPreview {
             <Show when=move ||self.hover.get().is_some()>
                 <div id={editor.then_some("scrub-preview")} class="scrub-preview" aria-hidden="true"
                     style:left=move || self.hover.get().map(|(_, left)|format!("clamp(min(85px, 50%), {left:.2}%, max(calc(100% - 85px), 50%))"))>
-                    {move || self.image.get().map(|src|view! {<img class="scrub-preview-img" src=src alt="" draggable="false"/>})}
+                    <img class="scrub-preview-img" src=move ||self.image.get() hidden=move ||self.image.get().is_none() alt="" draggable="false"/>
                     <span class="scrub-preview-time mono">{move || self.hover.get().map(|(time, _)|helpers::time_label(time))}</span>
-                    <span class="sr-only">{move || if self.loading.get() { "Loading thumbnail" } else if self.image.get().is_none() { "Thumbnail unavailable" } else { "" }}</span>
+                    <span class="scrub-preview-state" hidden=move ||self.image.get().is_some()>
+                        {move ||if self.loading.get() { "Loading thumbnail" } else { "Thumbnail unavailable" }}
+                    </span>
                 </div>
             </Show>
         }
