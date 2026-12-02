@@ -92,7 +92,7 @@ pub(crate) fn CanvasTools(ui: Ui) -> impl IntoView {
     });
 
     view! {
-        <div id="canvas-tools" class="canvas-tools" class:expanded=move ||width.get() >= 96
+        <div id="canvas-tools" class="canvas-tools" class:expanded={move || width.get() >= 96}
             role="toolbar" aria-orientation="vertical" aria-label="Canvas tools"
             style:width=move ||format!("{}px", width.get()) on:keydown=move_focus>
             {TOOLS.into_iter().enumerate().map(|(index, (id, label, title, tool, icon))| view! {

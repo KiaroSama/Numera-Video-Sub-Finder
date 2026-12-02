@@ -415,7 +415,7 @@ pub(crate) fn SourceVideo(ui: Ui, editor: bool) -> impl IntoView {
                     video.set_current_time(ui.time.get_untracked() as f64 / 1000.0);
                 }
             }
-            on:loadeddata=ready on:canplay=ready on:seeked:undelegated=ready
+            on:loadeddata=ready on:canplay=ready on:seeked=ready
             on:error=move |_| {
                 if route_matches(ui, editor, false) && url.get_untracked().is_some() {
                     fallback(ui);

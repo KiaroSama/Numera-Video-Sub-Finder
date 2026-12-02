@@ -334,7 +334,7 @@ pub(crate) fn TimelineEditor(ui: Ui) -> impl IntoView {
                             aria-valuenow=move ||ui.time.get().to_string() aria-valuetext=move ||helpers::time_label(ui.time.get())
                             style=move ||format!("--ruler-step:{}%",step.get() as f64/ui.duration().unwrap_or(1).max(1) as f64*100.0)
                             on:mousedown=move |event|{hover.leave();gestures.begin_playhead(event);}
-                            on:pointerdown:undelegated=move |event|{hover.leave();gestures.begin_pointer_playhead(event);}
+                            on:pointerdown=move |event|{hover.leave();gestures.begin_pointer_playhead(event);}
                             on:pointermove=move_hover on:pointerleave=move |_|hover.leave() on:keydown=ruler_keyboard>
                             <For each=move ||{
                                 let duration=ui.duration().unwrap_or(0);
@@ -402,7 +402,7 @@ pub(crate) fn TimelineEditor(ui: Ui) -> impl IntoView {
                             <span class="tl-cti-line"></span>
                             <button type="button" class="ocr-playhead-handle tl-cti-cap" title="Drag the playhead" tabindex="-1"
                                 on:mousedown=move |event|{hover.leave();gestures.begin_playhead(event);}
-                                on:pointerdown:undelegated=move |event|{hover.leave();gestures.begin_pointer_playhead(event);}
+                                on:pointerdown=move |event|{hover.leave();gestures.begin_pointer_playhead(event);}
                                 on:pointermove=move_hover on:pointerleave=move |_|hover.leave()></button>
                         </div>
                     </div>
