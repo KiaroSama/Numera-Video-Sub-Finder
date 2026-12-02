@@ -7,9 +7,9 @@
 [![Final verification on main](https://github.com/KiaroSama/Numera-Video-Sub-Finder/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/KiaroSama/Numera-Video-Sub-Finder/actions/workflows/verify.yml)
 [![License GPL-3.0-or-later](https://img.shields.io/github/license/KiaroSama/Numera-Video-Sub-Finder?style=flat-square&color=2563eb)](LICENSE)
 [![Latest Git tag](https://img.shields.io/github/v/tag/KiaroSama/Numera-Video-Sub-Finder?style=flat-square&color=059669&label=tag)](https://github.com/KiaroSama/Numera-Video-Sub-Finder/tags)
-[![Latest stable GitHub release](https://img.shields.io/github/v/release/KiaroSama/Numera-Video-Sub-Finder?style=flat-square&color=0284c7&label=stable%20release)](#releases-and-tags)
 [![Rust 1.100.1 toolchain](https://img.shields.io/badge/rust-1.100.1-8b5cf6?style=flat-square)](rust-toolchain.toml)
 [![Runs on Windows and Linux, x64 and ARM64](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%28x64%2C%20ARM64%29-0891b2?style=flat-square)](ci/targets.json)
+[![Install via MSI, portable archive, or CLI](https://img.shields.io/badge/install-MSI%20%7C%20Portable%20%7C%20CLI-0284c7?style=flat-square)](docs/installation.md)
 [![Project guides](https://img.shields.io/badge/docs-project%20guides-1d4ed8?style=flat-square)](docs/architecture.md)
 [![GitHub repository size](https://img.shields.io/github/repo-size/KiaroSama/Numera-Video-Sub-Finder?style=flat-square&color=ca8a04)](docs/installation.md)
 [![Rust edition 2024](https://img.shields.io/badge/edition-2024-ea580c?style=flat-square)](Cargo.toml)
@@ -36,7 +36,7 @@ The four native 64-bit targets are Windows x64, Windows ARM64, Linux x64 and Lin
 
 ## Releases and Tags
 
-The 0.x series increments the minor version. The badges above update from [GitHub Tags](https://github.com/KiaroSama/Numera-Video-Sub-Finder/tags) and [GitHub Releases](https://github.com/KiaroSama/Numera-Video-Sub-Finder/releases) as tags and releases are published. The tag badge includes development releases; the explicitly labelled stable-release badge excludes prereleases. Different values therefore identify different release channels, without maintaining a duplicate version literal. The verification badge is scoped to `main`; inspect the linked run's source SHA before treating it as evidence for a newer commit.
+The 0.x series increments the minor version. The badge shows the latest [GitHub tag](https://github.com/KiaroSama/Numera-Video-Sub-Finder/tags), including tags for development releases. Find downloads on [GitHub Releases](https://github.com/KiaroSama/Numera-Video-Sub-Finder/releases). The verification badge tracks `main`. Check the linked run's commit SHA before relying on it for a newer commit.
 
 ### What's new in v0.9.0
 

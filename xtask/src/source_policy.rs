@@ -232,10 +232,7 @@ pub fn verify() -> Result<(), Box<dyn Error>> {
             let bytes = std::fs::read(Path::new(file))?;
             let text = std::str::from_utf8(&bytes)
                 .map_err(|_| format!("Invalid UTF-8 in tracked text file: {file}"))?;
-            let is_vendored = vendored
-                .iter()
-                .any(|root| file.starts_with(&format!("{root}/")));
-            if file.ends_with(".rs") && !is_vendored && text.split('\n').count() > 800 {
+            if file.ends_with(".rs") && text.split('\n').count() > 800 {
                 return Err(format!("Owned source exceeds file ceiling: {file}").into());
             }
             if has_secret_pattern(text) {
