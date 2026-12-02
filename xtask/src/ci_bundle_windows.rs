@@ -363,7 +363,7 @@ impl Bundle {
     }
 
     fn stage_wix_tools(&mut self) -> Result<()> {
-        let wix = self.stage.path().join("cargo/.tauri/WixTools314");
+        let wix = self.stage.path().join("cargo/.tauri/WixTools-3.14.1");
         fs::create_dir_all(&wix)?;
         let archive = self.stage.path().join("wix314-binaries.zip");
         let bytes = reqwest::blocking::Client::builder()
@@ -464,7 +464,10 @@ impl Bundle {
         }
         let dark = helpers::owned(
             &self.root,
-            &self.stage.path().join("cargo/.tauri/WixTools314/dark.exe"),
+            &self
+                .stage
+                .path()
+                .join("cargo/.tauri/WixTools-3.14.1/dark.exe"),
         )?;
         let tables = inspect.join("package.wixout");
         self.command(
