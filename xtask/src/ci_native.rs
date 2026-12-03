@@ -4,6 +4,8 @@ mod platform;
 mod simd;
 #[path = "ci_native_sources.rs"]
 mod sources;
+#[path = "ci_native_video.rs"]
+mod video;
 
 use crate::{
     ci_guard::{Result, unlinked},
@@ -21,7 +23,9 @@ use std::{
 
 const BASELINE: &str = "e456309491fd875487bf02b8a0dca76c1b1b00cc";
 const OVERLAYS: &[&str] = &[
+    "vcpkg.json",
     "vcpkg-configuration.json",
+    "ci/native-lock.json",
     "ci/ports/ffmpeg/0003-fix-windowsinclude.patch",
     "ci/ports/ffmpeg/0004-dependencies.patch",
     "ci/ports/ffmpeg/0005-fix-nasm.patch",
@@ -170,6 +174,7 @@ pub(super) fn execute(id: &str, stage_media: bool) -> Result<()> {
 impl Native {
     fn execute(&mut self, stage_media: bool) -> Result<()> {
         let lock = json(&self.root.join("ci/native-lock.json"))?;
+        video::validate_manifest(&json(&self.root.join("vcpkg.json"))?, &lock)?;
         let port = json(&self.root.join("ci/ports/tesseract/vcpkg.json"))?;
         let ffmpeg = json(&self.root.join("ci/ports/ffmpeg/vcpkg.json"))?;
         if json(&self.root.join("vcpkg-configuration.json"))?["overlay-ports"]
@@ -209,6 +214,7 @@ impl Native {
         self.install_ports()?;
         self.export_toolchain()?;
         self.stage_ports()?;
+        let linux_video = video::stage(self, &lock)?;
         sources::onnx(self)?;
         platform::prepare_runtime(self)?;
         let tesseract_simd = simd::verify(self)?;
@@ -216,9 +222,13 @@ impl Native {
         if let Some(evidence) = tesseract_simd {
             record.insert("tesseract_simd".to_owned(), evidence);
         }
+        if let Some(evidence) = linux_video {
+            record.insert("linux_video_dependencies".to_owned(), evidence);
+        }
         let fields = json!({"schema":1, "target":self.target.id, "source_sha":self.source,
             "rust_target":self.target.triple, "cargo_lock_sha256":lock_sha, "vcpkg_commit":BASELINE,
             "ffmpeg_version":lock["ffmpeg"], "ffmpeg_source_commit":"76c070aa057b590b75343e848f8b98b03c496572",
+            "ffmpeg_preview_decode_requirements":lock["ffmpeg_preview_decode"][&self.target.os],
             "tesseract_version":lock["tesseract"], "tesseract_source_commit":"4292f6890aa86ef64eba32090358f40f69dd6d28",
             "overlay_port_inputs":overlay_inputs, "ort_version":"1.31.0", "overlay_triplet":self.target.triplet,
             "linkage":"dynamic", "build_type":"release", "media_adapter":null,
@@ -428,6 +438,7 @@ impl Native {
 
     fn stage_media(&mut self, lock: &str, overlays: &Value) -> Result<()> {
         let mut record = json(&self.notices.join("native-inventory.json"))?;
+        let native_lock = json(&self.root.join("ci/native-lock.json"))?;
         if record["schema"] != 1
             || record["target"] != self.target.id
             || record["source_sha"] != self.source
@@ -436,6 +447,8 @@ impl Native {
             || record["vcpkg_commit"] != BASELINE
             || record["ffmpeg_version"] != "9.0.3"
             || record["ffmpeg_source_commit"] != "76c070aa057b590b75343e848f8b98b03c496572"
+            || record["ffmpeg_preview_decode_requirements"]
+                != native_lock["ffmpeg_preview_decode"][self.target.os.as_str()]
             || record["tesseract_version"] != "5.5.5"
             || record["tesseract_source_commit"] != "4292f6890aa86ef64eba32090358f40f69dd6d28"
             || record["overlay_port_inputs"] != *overlays
@@ -496,6 +509,7 @@ impl Native {
             "nvsf_media_probe_v1",
             "nvsf_media_decode_v1",
             "nvsf_media_health_v1",
+            "nvsf_media_session_status_v1",
         ] {
             if !output
                 .lines()

@@ -1,4 +1,9 @@
-use crate::{helpers, ipc, state::Ui, thumbnail_queue::ThumbnailQueue, transport};
+use crate::{
+    helpers, ipc,
+    state::Ui,
+    thumbnail_queue::{ThumbnailDisplay, ThumbnailQueue},
+    transport,
+};
 use gloo_timers::callback::{Interval, Timeout};
 use leptos::{html, prelude::*};
 use std::collections::VecDeque;
@@ -479,32 +484,30 @@ impl Drop for Thumbnails {
 #[derive(Clone, Copy)]
 pub(crate) struct ScrubPreview {
     hover: RwSignal<Option<Hover>>,
-    image: RwSignal<Option<String>>,
+    display: RwSignal<ThumbnailDisplay>,
     cache: StoredValue<Thumbnails>,
     timer: StoredValue<Option<Timeout>, LocalStorage>,
     requests: RwSignal<ThumbnailQueue>,
     context: StoredValue<Option<ThumbnailContext>>,
     ready: RwSignal<bool>,
-    loading: RwSignal<bool>,
 }
 
 impl ScrubPreview {
     pub(crate) fn new(ui: Ui) -> Self {
         let this = Self {
             hover: RwSignal::new(None),
-            image: RwSignal::new(None),
+            display: RwSignal::new(ThumbnailDisplay::default()),
             cache: StoredValue::new(Thumbnails::default()),
             timer: StoredValue::new_local(None),
             requests: RwSignal::new(ThumbnailQueue::default()),
             context: StoredValue::new(None),
             ready: RwSignal::new(false),
-            loading: RwSignal::new(false),
         };
         Effect::new(move |_| {
             ui.studio.source_generation.get();
             this.leave();
             this.requests.update(ThumbnailQueue::leave);
-            this.image.set(None);
+            this.display.set(ThumbnailDisplay::default());
             this.cache.set_value(Thumbnails::default());
         });
         Effect::new(move |_| {
@@ -525,7 +528,7 @@ impl ScrubPreview {
         self.requests.update(ThumbnailQueue::hide);
         self.context.set_value(None);
         self.ready.set(false);
-        self.loading.set(false);
+        self.display.update(ThumbnailDisplay::hide);
         self.timer.set_value(None);
     }
 
@@ -555,12 +558,12 @@ impl ScrubPreview {
         let cached = self.cache.try_update_value(|cache| cache.get(at)).flatten();
         if let Some(url) = cached {
             self.requests.update(|queue| queue.cached(at));
-            self.image.set(Some(url));
-            self.loading.set(false);
+            self.display
+                .update(|display| display.complete(true, Some(url)));
             self.ready.set(false);
             self.timer.set_value(None);
         } else {
-            self.loading.set(true);
+            self.display.update(ThumbnailDisplay::request);
             if self.requests.try_update(|queue| queue.request(at)) == Some(true) {
                 self.queue(ui);
             }
@@ -630,25 +633,30 @@ impl ScrubPreview {
                 .unwrap_or_default();
             let valid = completion.released && context.current(ui);
             let current = valid && completion.current;
-            if current {
-                self.loading.set(false);
-            }
-            if let Ok(frame) = result {
-                if valid
-                    && self.cache.try_update_value(|cache| {
-                        if cache.get(request.at_ms).is_some() {
-                            return false;
-                        }
-                        let displayed = self.image.get_untracked();
-                        cache.insert(request.at_ms, frame.url.clone(), displayed.as_deref());
-                        true
-                    }) == Some(true)
-                {
-                    if current {
-                        self.image.set(Some(frame.url));
+            match result {
+                Ok(frame) => {
+                    if valid
+                        && self.cache.try_update_value(|cache| {
+                            if cache.get(request.at_ms).is_some() {
+                                return false;
+                            }
+                            let displayed =
+                                self.display.with_untracked(|display| display.image.clone());
+                            cache.insert(request.at_ms, frame.url.clone(), displayed.as_deref());
+                            true
+                        }) == Some(true)
+                    {
+                        let _ = self
+                            .display
+                            .try_update(|display| display.complete(current, Some(frame.url)));
+                    } else {
+                        let _ = web_sys::Url::revoke_object_url(&frame.url);
                     }
-                } else {
-                    let _ = web_sys::Url::revoke_object_url(&frame.url);
+                }
+                Err(_) => {
+                    let _ = self
+                        .display
+                        .try_update(|display| display.complete(current, None));
                 }
             }
             // Both mounted preview routes share one native thumbnail worker.
@@ -662,10 +670,10 @@ impl ScrubPreview {
             <Show when=move ||self.hover.get().is_some()>
                 <div id={editor.then_some("scrub-preview")} class="scrub-preview" aria-hidden="true"
                     style:left=move || self.hover.get().map(|(_, left)|format!("clamp(min(85px, 50%), {left:.2}%, max(calc(100% - 85px), 50%))"))>
-                    <img class="scrub-preview-img" src=move ||self.image.get() hidden=move ||self.image.get().is_none() alt="" draggable="false"/>
+                    <img class="scrub-preview-img" src=move ||self.display.with(|display| display.image.clone()) hidden=move ||self.display.with(|display| display.image.is_none()) alt="" draggable="false"/>
                     <span class="scrub-preview-time mono">{move || self.hover.get().map(|(time, _)|helpers::time_label(time))}</span>
-                    <span class="scrub-preview-state" hidden=move ||self.image.get().is_some()>
-                        {move ||if self.loading.get() { "Loading thumbnail" } else { "Thumbnail unavailable" }}
+                    <span class="scrub-preview-state" hidden=move ||self.display.with(|display| display.image.is_some())>
+                        {move ||if self.display.with(|display| display.loading) { "Loading thumbnail" } else { "Thumbnail unavailable" }}
                     </span>
                 </div>
             </Show>

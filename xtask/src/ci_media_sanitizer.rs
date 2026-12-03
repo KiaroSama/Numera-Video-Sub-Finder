@@ -1,3 +1,23 @@
+#[path = "ci_media_sanitizer_inventory.rs"]
+mod inventory;
+
+pub(crate) fn validate_report(record: &Value, source: &str) -> Result<()> {
+    inventory::validate_report(record, source)
+}
+
+pub(crate) fn validate_list(record: &Value, path: &Path) -> Result<()> {
+    inventory::validate_list(record, path)
+}
+
+#[cfg(test)]
+pub(crate) fn fixture(source: &str) -> Value {
+    inventory::fixture(source)
+}
+
+#[cfg(test)]
+pub(crate) fn fixture_listing() -> String {
+    inventory::fixture_listing()
+}
 #[path = "ci_media_sanitizer_symbols.rs"]
 mod symbols;
 
@@ -52,6 +72,7 @@ const INPUTS: &[&str] = &[
     "crates/app/tests/media_display_geometry.rs",
     "crates/app/tests/support/media_sanitizer_admission.rs",
     "xtask/src/ci_media_sanitizer.rs",
+    "xtask/src/ci_media_sanitizer_inventory.rs",
 ];
 
 struct Admission<'a> {
@@ -160,7 +181,7 @@ impl Admission<'_> {
         self.guard(name, 120, 60, command, Some(&capture))?;
         let output = fs::read_to_string(capture)?;
         let (passed, filtered) = test_result(name, &output, expected)?;
-        self.report["suites"].as_array_mut().ok_or("Missing sanitizer suite inventory.")?.push(json!({"name":name,"tests":passed,"failed":0,"skipped":0,"filtered":filtered,"binary_sha256":hash(executable)?}));
+        self.report["suites"].as_array_mut().ok_or("Missing sanitizer suite inventory.")?.push(json!({"name":name,"tests":passed,"expected_tests":expected,"failed":0,"skipped":0,"filtered":filtered,"binary_sha256":hash(executable)?}));
         self.report["tests"] = json!(
             self.report["tests"]
                 .as_u64()
@@ -168,6 +189,25 @@ impl Admission<'_> {
                 .saturating_add(passed)
         );
         Ok(output)
+    }
+
+    fn native_inventory(&mut self, executable: &Path) -> Result<u64> {
+        let capture = self
+            .root
+            .join(".ci-work/logs/media-asan-native-list.stdout");
+        let digest = hash(executable)?;
+        let mut command = Command::new(executable);
+        command.arg("--list");
+        self.guard("native-list", 15, 5, command, Some(&capture))?;
+        let cases = inventory::native_tests(&fs::read_to_string(&capture)?)?;
+        if hash(executable)? != digest {
+            return Err("Instrumented native test binary changed while listing cases.".into());
+        }
+        let count = cases.len() as u64;
+        self.report["native_inventory"] = json!({"tests":count,"cases":cases,
+            "binary_sha256":digest,"list_sha256":hash(&capture)?,"unfiltered":true,
+            "required_cases":inventory::REQUIRED});
+        Ok(count)
     }
 
     fn run(&mut self, sha: &str) -> Result<()> {
@@ -403,6 +443,7 @@ impl Admission<'_> {
             "nvsf_media_probe_v1",
             "nvsf_media_decode_v1",
             "nvsf_media_health_v1",
+            "nvsf_media_session_status_v1",
             "__asan_init",
         ] {
             if !symbols
@@ -464,7 +505,11 @@ impl Admission<'_> {
         }) {
             return Err("Actual caller executable does not export its Rust ASan runtime.".into());
         }
-        self.tests("native-abi-geometry", callee, None, Some(26))?;
+        let native_count = self.native_inventory(callee)?;
+        self.tests("native-abi-geometry", callee, None, Some(native_count))?;
+        if self.report["native_inventory"]["binary_sha256"] != hash(callee)? {
+            return Err("Instrumented native test binary changed after enumeration.".into());
+        }
         self.tests(
             "callbacks",
             caller,

@@ -11,6 +11,11 @@ concurrency:
 jobs:
   announce:
     if: github.ref == 'refs/heads/main'
+    # Serialize initial status writes with the metadata-only push announcer.
+    concurrency:
+      group: verification-contexts-${{ github.sha }}
+      cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions:
@@ -73,6 +78,11 @@ jobs:
   required:
     if: always() && github.ref == 'refs/heads/main'
     needs: [announce, native, portable, dependencies, source-analysis]
+    # Also serialize terminal writes after a partially failed announcement.
+    concurrency:
+      group: verification-contexts-${{ github.sha }}
+      cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

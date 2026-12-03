@@ -103,7 +103,7 @@ jobs:
         run: |
           sudo apt-get update
           if ($LASTEXITCODE -ne 0) { throw 'Linux package index update failed' }
-          sudo apt-get install -y build-essential pkg-config clang libclang-dev unzip nasm cmake ninja-build autoconf autoconf-archive automake libtool libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libfuse2 libarchive-tools gdb dbus-daemon xvfb xdotool wmctrl openbox fonts-dejavu-core fonts-noto-core fonts-noto-cjk
+          sudo apt-get install -y build-essential pkg-config clang libclang-dev unzip nasm cmake ninja-build autoconf autoconf-archive automake libtool libdrm-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libfuse2 libarchive-tools gdb dbus-daemon xvfb xdotool wmctrl openbox fonts-dejavu-core fonts-noto-core fonts-noto-cjk
           if ($LASTEXITCODE -ne 0) { throw 'Linux native prerequisites failed' }
       - name: Restore verified native dependency cache without saving it
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -172,6 +172,12 @@ jobs:
         run: |
           & $env:CI_XTASK ci-tests --target-id '${{ matrix.id }}'
           if ($LASTEXITCODE -ne 0) { throw 'Required Rust suites failed' }
+      - name: Actual Rust media FFI AddressSanitizer admission
+        if: matrix.id == 'linux-x64'
+        timeout-minutes: 19
+        run: |
+          & $env:CI_XTASK ci-media-sanitizer
+          if ($LASTEXITCODE -ne 0) { throw 'Native media sanitizer admission failed' }
       - name: Real native OCR fixture and CLI smoke
         timeout-minutes: 30
         run: |
@@ -305,7 +311,7 @@ jobs:
             scope = @('native adapter','Rust contract suites','WASM build','desktop build','native OCR smoke','representative multilingual extraction and cue recognition','Japanese specialist numeric admission','isolated optional visual numeric admission','instrumented GUI')
           }
           if ($env:NVSF_TARGET_ID -ceq 'linux-x64') {
-            $record.scope += @('native 80/90 coverage','worker faults','missing-native maintenance','production GUI lifecycle','local-only relocated package')
+            $record.scope += @('native 80/90 coverage','actual Rust media FFI AddressSanitizer','worker faults','missing-native maintenance','production GUI lifecycle','local-only relocated package')
           }
           if ($env:NVSF_TARGET_ID -ceq 'windows-arm64') {
             $record.scope += 'Tesseract native MSVC ARM64 NEON numerical parity'
@@ -314,6 +320,7 @@ jobs:
           $script:reviewBytes = [long](Get-Item -LiteralPath "$destination/review.json").Length
           $script:reviewFiles = 1
           function Add-ReviewFile([IO.FileInfo]$File, [string]$Relative) {
+            if ($Relative -ceq 'media-asan-native-list.stdout' -and $File.Length -gt 64KB) { throw 'Native sanitizer listing exceeds its exact evidence bound' }
             if (($File.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Directory)) -or $File.Length -le 0 -or $File.Length -gt 8MB -or $script:reviewFiles -ge 128 -or $script:reviewBytes + $File.Length -gt 64MB) {
               throw "Unsafe, empty or oversized unsigned review file: $Relative"
             }
@@ -341,6 +348,8 @@ jobs:
           }
           if ($env:NVSF_TARGET_ID -ceq 'linux-x64') {
             $reports['coverage.json'] = '.ci-work/packages/reports/coverage.json'
+            $reports['media-sanitizer.json'] = '.ci-work/packages/reports/linux-x64-media-sanitizer.json'
+            $reports['media-asan-native-list.stdout'] = '.ci-work/logs/media-asan-native-list.stdout'
             $reports['coverage-scope.json'] = 'ci/coverage-scope.json'
             $reports['worker-faults.json'] = '.ci-work/worker-faults/worker-fault-report.json'
             $reports['maintenance.json'] = '.ci-work/maintenance/maintenance-report.json'
@@ -466,7 +475,9 @@ jobs:
               jq -e --arg sha "$GITHUB_SHA" --arg target "$target" '.schema==1 and .source_sha==$sha and .target==$target and .passed==true and .failed==0 and .skipped==0 and .library_version=="5.5.5" and .compiler=="msvc-arm64" and (.compiler_version|type)=="number" and .compiler_version>0 and .neon_selected==true and .scalar_vector_exact==true and .output_guards==true and .in_place==true and .vector_cases==12 and (.matrix_cases==42 or .matrix_cases==84) and .tests==(.vector_cases+.matrix_cases) and .sdot_exercised==(.matrix_cases==84)' "$directory/tesseract-simd.json" >/dev/null
               jq -e --slurpfile simd "$directory/tesseract-simd.json" '.tesseract_simd==$simd[0]' "$directory/native-inventory.json" >/dev/null
             fi
-            jq -e --arg sha "$GITHUB_SHA" '.source_sha==$sha and .passed==true and .timeline.passed==true and (.timeline.actual_intervals|length)>0' "$directory/extraction-lifecycle.json" >/dev/null
+            arch=x86_64; case "$target" in *-arm64) arch=aarch64 ;; esac
+            backends='["d3d11va"]'; case "$target" in linux-*) backends='["cuda","vaapi"]' ;; esac
+            jq -e --arg sha "$GITHUB_SHA" --arg target "$target" --arg arch "$arch" --argjson backends "$backends" '.schema==1 and .source_sha==$sha and .target==$target and .passed==true and .timeline.passed==true and (.timeline.actual_intervals|type)=="array" and (.timeline.actual_intervals|length)>0 and .media_health.source_sha==$sha and .media_health.architecture==$arch and .media_health.pointer_width==64 and (.media_health.decode_capabilities.h264_hardware|type)=="array" and (.media_health.decode_capabilities.h264_hardware|sort)==$backends' "$directory/extraction-lifecycle.json" >/dev/null
             jq -e --arg sha "$GITHUB_SHA" --arg target "$target" '.schema==1 and .source_sha==$sha and .target==$target and .add==true and .split==true and .razor==true and .invert_preview==true and .undo_redo==true and .clean_reset==true and .native_picker_or_physical_drag_qualified==false and .snap_after_click.aria_pressed=="false" and .snap_after_click.disabled==false and all([.stage_layout.original,.stage_layout.wide,.stage_layout.narrow,.stage_layout.padded,.stage_layout.restored][]; .passed==true and .preview_contained==true and .stage_before_transport==true and .no_outer_overflow==true) and .screenshot.geometry.passed==true and .screenshot.snap.aria_pressed=="false" and .screenshot.snap.disabled==false' "$directory/gui/ocr-timeline.json" >/dev/null
             jq -e --arg sha "$GITHUB_SHA" --arg target "$target" '.schema==1 and .source_sha==$sha and .target==$target and .passed==true and .settle_wait_succeeded==true and .settle_limit_seconds==3 and .final.settled==true and .final.aria_pressed=="false" and .final.disabled==false and .final.preview_busy=="false" and .final.timeline_dragging==false and .final.opacity=="1" and (.final.background|type)=="string" and .final.background==.final.expected_background and (.final.color|type)=="string" and .final.color==.final.expected_color' "$directory/gui/ocr-timeline-observation.json" >/dev/null
             jq -e --slurpfile observation "$directory/gui/ocr-timeline-observation.json" '.screenshot.snap_settle==$observation[0] and .screenshot.snap==.screenshot.snap_settle.final' "$directory/gui/ocr-timeline.json" >/dev/null
@@ -527,6 +538,23 @@ jobs:
               jq -e --arg theme "$theme" '.requestedTheme==$theme and .theme==$theme and .savedTheme==$theme and .settled==true and .settle_wait_succeeded==true and .background==.expectedBackground and .text==.expectedText' "$directory/gui/visual-$theme-observation.json" >/dev/null
             done
             if test "$target" = linux-x64; then
+              test -s "$directory/media-asan-native-list.stdout"
+              test "$(wc -c < "$directory/media-asan-native-list.stdout")" -le 65536
+              listing_sha="$(sha256sum "$directory/media-asan-native-list.stdout" | cut -d' ' -f1)"
+              jq -e --arg sha "$GITHUB_SHA" --arg listing_sha "$listing_sha" --rawfile native_list "$directory/media-asan-native-list.stdout" '
+                def digest: type=="string" and test("^[a-f0-9]{64}$");
+                .native_inventory as $inv | [.suites[]|select(.name=="native-abi-geometry")] as $native |
+                ($native_list|split("\n")|map(rtrimstr("\r"))|map(select(length>0))) as $listed |
+                .schema==1 and .source_sha==$sha and .target=="linux-x64" and .profile=="actual-media-rust-ffi-asan" and .sanitizer=="address" and .instrumented_std==true and .passed==true and .failed==0 and .skipped==0 and .cleanup_verified==true and
+                ($inv.cases|type)=="array" and ($inv.tests|type)=="number" and $inv.tests>0 and $inv.tests==($inv.cases|length) and ($inv.cases|unique|length)==$inv.tests and all($inv.cases[];type=="string") and
+                $inv.unfiltered==true and $inv.required_cases==["abi_tests::health_reports_real_versions_and_matching_native_abi","decoder::tests::linked_h264_decoder_exposes_the_packaged_preview_accelerators"] and (($inv.required_cases-$inv.cases)|length)==0 and
+                ($inv.binary_sha256|digest) and ($inv.list_sha256|digest) and $inv.list_sha256==$listing_sha and
+                ($native_list|length)<=65536 and ($listed|length)>1 and all($listed[0:-1][]; length<=262 and test("^[A-Za-z0-9_]+(?:::[A-Za-z0-9_]+)*: test$")) and ($listed[0:-1]|map(rtrimstr(": test"))|sort)==$inv.cases and ($listed[-1]=="\($inv.tests) tests, 0 benchmarks" or ($inv.tests==1 and $listed[-1]=="1 test, 0 benchmarks")) and
+                (.suites|type)=="array" and (.suites|length)==3 and ([.suites[].name]|sort)==["callbacks","display-geometry","native-abi-geometry"] and
+                all(.suites[]; .tests==.expected_tests and .failed==0 and .skipped==0 and (.filtered|type)=="number" and .filtered>=0 and (.binary_sha256|digest) and (.name=="callbacks" or .filtered==0)) and
+                ($native|length)==1 and $native[0].tests==$inv.tests and $native[0].binary_sha256==$inv.binary_sha256 and
+                ([.suites[]|select(.name=="callbacks")][0].tests)==3 and ([.suites[]|select(.name=="display-geometry")][0].tests)==4 and .tests==([.suites[].tests]|add)
+              ' "$directory/media-sanitizer.json" >/dev/null
               jq -e --arg sha "$GITHUB_SHA" '.schema==1 and .source_sha==$sha and .passed==true and .lines>0 and .measured.critical_lines>0 and (.files["crates/app/src/extraction_timeline.rs"]|length)>0 and (.files["crates/app/src/preprocessing.rs"]|length)>0 and .coverage>=0.80 and .critical_coverage>=0.90 and .full_product_qualified==false and .scope=="native-owned-source-with-reviewed-external-boundaries" and (.exclusions|length)==16' "$directory/coverage.json" >/dev/null
               jq -e '.schema==1 and .approval=="D012" and (.exclusions|length)==16' "$directory/coverage-scope.json" >/dev/null
               jq -e --slurpfile scope "$directory/coverage-scope.json" '.exclusions==$scope[0].exclusions' "$directory/coverage.json" >/dev/null

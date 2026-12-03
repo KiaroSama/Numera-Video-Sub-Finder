@@ -29,11 +29,56 @@ fn passed(report: &Value, source: &str, target: &str, minimum: u64) -> Result<()
     Ok(())
 }
 
+pub(crate) fn media_decode(report: &Value, source: &str, target: &str) -> Result<()> {
+    let architecture = if target.ends_with("arm64") {
+        "aarch64"
+    } else {
+        "x86_64"
+    };
+    let expected = if target.starts_with("linux-") {
+        vec!["cuda", "vaapi"]
+    } else {
+        vec!["d3d11va"]
+    };
+    let hardware = report["media_health"]["decode_capabilities"]["h264_hardware"]
+        .as_array()
+        .ok_or("Missing actual native decode capabilities.")?;
+    let mut hardware = hardware
+        .iter()
+        .map(|value| value.as_str().ok_or("Invalid native decode backend."))
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    hardware.sort_unstable();
+    if !TARGETS.contains(&target)
+        || report["schema"] != 1
+        || report["source_sha"] != source
+        || report["target"] != target
+        || report["passed"] != true
+        || report["timeline"]["passed"] != true
+        || report["timeline"]["actual_intervals"]
+            .as_array()
+            .is_none_or(Vec::is_empty)
+        || report["media_health"]["source_sha"] != source
+        || report["media_health"]["architecture"] != architecture
+        || report["media_health"]["pointer_width"] != 64
+        || hardware != expected
+    {
+        return Err(
+            "Wrong-source/target or incomplete actual native decode capability receipt.".into(),
+        );
+    }
+    Ok(())
+}
+
 pub fn validate(reports: &Path, source: &str) -> Result<()> {
     if !sha(source, 40) {
         return Err("Invalid source revision".into());
     }
     for target in TARGETS {
+        media_decode(
+            &read(&reports.join(format!("{target}-extraction-lifecycle.json")))?,
+            source,
+            target,
+        )?;
         let package = read(&reports.join(format!("{target}.json")))?;
         if package["schema"] != 1
             || package["source_sha"].as_str() != Some(source)
@@ -88,11 +133,11 @@ pub fn validate(reports: &Path, source: &str) -> Result<()> {
             )?;
         }
     }
-    passed(
-        &read(&reports.join("linux-x64-media-sanitizer.json"))?,
-        source,
-        "linux-x64",
-        6,
+    let sanitizer = read(&reports.join("linux-x64-media-sanitizer.json"))?;
+    crate::ci_media_sanitizer::validate_report(&sanitizer, source)?;
+    crate::ci_media_sanitizer::validate_list(
+        &sanitizer,
+        &reports.join("linux-x64-media-asan-native-list.stdout"),
     )?;
     println!(
         "Four exact-source native package/runtime/GUI/suite reports passed; release qualification is a separate mandatory gate"
@@ -179,6 +224,34 @@ pub fn release(reports: &Path, source: &str) -> Result<()> {
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn actual_decode_receipts_require_both_linux_configs_and_matching_platform() {
+        let source = "a".repeat(40);
+        let good = json!({"schema":1,"source_sha":source,"target":"linux-x64","passed":true,"timeline":{"passed":true,"actual_intervals":[[0,10]]},"media_health":{"source_sha":source,"architecture":"x86_64","pointer_width":64,"decode_capabilities":{"h264_hardware":["cuda","vaapi"]}}});
+        media_decode(&good, &source, "linux-x64").unwrap();
+        for (path, value) in [
+            ("/source_sha", json!("b".repeat(40))),
+            ("/target", json!("linux-arm64")),
+            ("/media_health/source_sha", json!("b".repeat(40))),
+            ("/media_health/architecture", json!("aarch64")),
+            ("/media_health/decode_capabilities", json!(null)),
+            (
+                "/media_health/decode_capabilities/h264_hardware",
+                json!(["cuda"]),
+            ),
+            (
+                "/media_health/decode_capabilities/h264_hardware",
+                json!(["cuda", "vaapi", "cpu"]),
+            ),
+        ] {
+            let mut bad = good.clone();
+            *bad.pointer_mut(path).unwrap() = value;
+            assert!(
+                media_decode(&bad, &source, "linux-x64").is_err(),
+                "Accepted {path}"
+            );
+        }
+    }
     #[test]
     fn empty_wrong_sha_failed_skipped_and_zero_test_reports_are_rejected() {
         let dir = tempfile::tempdir().unwrap();

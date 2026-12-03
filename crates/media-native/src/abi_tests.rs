@@ -38,6 +38,116 @@ fn health_reports_real_versions_and_matching_native_abi() {
     // SAFETY: the non-null release pointer references FFmpeg's NUL-terminated static string.
     let release = unsafe { std::ffi::CStr::from_ptr(release) };
     assert_eq!(release.to_str().unwrap(), "9.0.3");
+    let capabilities = health
+        .decode_capabilities
+        .expect("The current adapter reports compiled capabilities");
+    #[cfg(target_os = "linux")]
+    assert!(
+        capabilities.h264_hardware.contains(&DecodeBackend::Cuda)
+            && capabilities.h264_hardware.contains(&DecodeBackend::Vaapi)
+    );
+    #[cfg(windows)]
+    assert!(capabilities.h264_hardware.contains(&DecodeBackend::D3d11va));
+}
+
+#[test]
+fn session_status_is_bounded_and_reports_only_an_observed_frame_backend() {
+    unsafe extern "C" fn frame_time(context: *mut c_void, frame: *const MediaFrameV1) -> i32 {
+        // SAFETY: this test supplies valid, exclusively borrowed timestamp storage.
+        unsafe { *context.cast::<u64>() = (*frame).time_ms };
+        CONTINUE
+    }
+    struct Session(*mut c_void);
+    impl Drop for Session {
+        fn drop(&mut self) {
+            // SAFETY: this guard consumes the sole session handle on its opening thread.
+            unsafe { nvsf_media_session_close(self.0) };
+        }
+    }
+    let path = std::env::temp_dir().join(format!("nvsf-native-status-{}.y4m", std::process::id()));
+    let mut bytes = b"YUV4MPEG2 W4 H2 F25:1 Ip A1:1 C444\nFRAME\n".to_vec();
+    bytes.extend_from_slice(&[128; 24]);
+    std::fs::write(&path, &bytes).unwrap();
+    let request = serde_json::to_vec(&ProbeRequest {
+        path: path.to_str().unwrap().into(),
+    })
+    .unwrap();
+    let mut session = Session(std::ptr::null_mut());
+    // SAFETY: request bytes and the output handle remain live during this synchronous call.
+    assert_eq!(
+        unsafe {
+            nvsf_media_session_open(
+                request.as_ptr(),
+                request.len(),
+                &mut session.0,
+                None,
+                std::ptr::null_mut(),
+            )
+        },
+        CONTINUE
+    );
+    let read = || {
+        let mut reply = Vec::<u8>::new();
+        // SAFETY: session is live and exclusively borrowed; collect copies the bounded JSON.
+        assert_eq!(
+            unsafe {
+                nvsf_media_session_status_v1(
+                    session.0,
+                    Some(collect),
+                    (&mut reply as *mut Vec<u8>).cast(),
+                    None,
+                    std::ptr::null_mut(),
+                )
+            },
+            CONTINUE
+        );
+        assert!(reply.len() <= MAX_DECODE_STATUS_BYTES);
+        serde_json::from_slice::<MediaDecodeStatus>(&reply).unwrap()
+    };
+    assert_eq!(read(), MediaDecodeStatus::default());
+    let mut at = u64::MAX;
+    // SAFETY: the live session and timestamp owner outlive the synchronous frame callback.
+    assert_eq!(
+        unsafe {
+            nvsf_media_session_frame(
+                session.0,
+                0,
+                0,
+                0,
+                Some(frame_time),
+                (&mut at as *mut u64).cast(),
+                None,
+                std::ptr::null_mut(),
+            )
+        },
+        CONTINUE
+    );
+    assert_eq!(at, 0);
+    assert_eq!(
+        read(),
+        MediaDecodeStatus {
+            backend: Some(DecodeBackend::Cpu),
+            fallback: None
+        }
+    );
+    let mut error = Vec::<u8>::new();
+    // SAFETY: null is deliberately rejected before accessing a session; error storage is live.
+    assert_eq!(
+        unsafe {
+            nvsf_media_session_status_v1(
+                std::ptr::null_mut(),
+                Some(collect),
+                std::ptr::null_mut(),
+                Some(collect),
+                (&mut error as *mut Vec<u8>).cast(),
+            )
+        },
+        ERROR
+    );
+    assert!(!error.is_empty());
+    drop(session);
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    std::fs::remove_file(path).unwrap();
 }
 
 #[test]

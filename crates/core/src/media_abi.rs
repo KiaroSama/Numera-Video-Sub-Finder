@@ -11,6 +11,7 @@ use std::ffi::c_void;
 pub const ABI_VERSION: u32 = 1;
 pub const MAX_JSON_BYTES: usize = 1_048_576;
 pub const MAX_ERROR_BYTES: usize = 4096;
+pub const MAX_DECODE_STATUS_BYTES: usize = 256;
 pub const MAX_FRAME_PIXELS: u64 = 33_177_600;
 pub const CONTINUE: i32 = 0;
 pub const STOP: i32 = 1;
@@ -73,6 +74,13 @@ pub type SessionFrameFn = unsafe extern "C" fn(
     *mut c_void,
 ) -> i32;
 pub type SessionCloseFn = unsafe extern "C" fn(*mut c_void);
+pub type SessionStatusFn = unsafe extern "C" fn(
+    *mut c_void,
+    Option<JsonCallback>,
+    *mut c_void,
+    Option<JsonCallback>,
+    *mut c_void,
+) -> i32;
 
 pub type HealthFn = unsafe extern "C" fn(
     Option<JsonCallback>,
@@ -106,6 +114,67 @@ pub struct MediaVersions {
     pub swscale: u32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DecodeBackend {
+    Cpu,
+    D3d11va,
+    Cuda,
+    Vaapi,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DecodeFallback {
+    HardwareUnavailable,
+    SoftwareFormat,
+    DecodeError,
+}
+
+/// A backend is known only after receiving a decoded frame, never from device creation alone.
+/// Fixed categories deliberately exclude native error text, source paths and driver details.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MediaDecodeStatus {
+    pub backend: Option<DecodeBackend>,
+    pub fallback: Option<DecodeFallback>,
+}
+
+impl MediaDecodeStatus {
+    pub fn validate(&self) -> Result<()> {
+        if self.fallback.is_some() && self.backend.is_some_and(|b| b != DecodeBackend::Cpu) {
+            return Err(Error::Invalid(
+                "Invalid native decode fallback status".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Compiled H.264 configurations from the loaded FFmpeg decoder, not physical-device evidence.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MediaDecodeCapabilities {
+    pub h264_hardware: Vec<DecodeBackend>,
+}
+
+impl MediaDecodeCapabilities {
+    pub fn validate(&self) -> Result<()> {
+        if self.h264_hardware.len() > 3
+            || self
+                .h264_hardware
+                .iter()
+                .enumerate()
+                .any(|(index, backend)| {
+                    *backend == DecodeBackend::Cpu || self.h264_hardware[..index].contains(backend)
+                })
+        {
+            return Err(Error::Invalid("Invalid native decode capabilities".into()));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MediaHealth {
@@ -117,6 +186,8 @@ pub struct MediaHealth {
     pub source_sha: Option<String>,
     pub versions: MediaVersions,
     pub compiled_majors: MediaVersions,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decode_capabilities: Option<MediaDecodeCapabilities>,
 }
 
 impl MediaHealth {
@@ -146,6 +217,9 @@ impl MediaHealth {
                 ));
             }
         }
+        if let Some(capabilities) = &self.decode_capabilities {
+            capabilities.validate()?;
+        }
         Ok(())
     }
 }
@@ -170,4 +244,41 @@ pub fn checked_rgb_len(width: u32, height: u32, len: usize) -> Result<usize> {
         ));
     }
     Ok(len)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decode_diagnostics_reject_arbitrary_text_and_false_gpu_fallback_claims() {
+        for bytes in [
+            br#"{"backend":"/private/source.mp4","fallback":null}"#.as_slice(),
+            br#"{"backend":"cpu","fallback":"raw driver error"}"#,
+            br#"{"backend":"cpu","fallback":null,"path":"secret"}"#,
+        ] {
+            assert!(serde_json::from_slice::<MediaDecodeStatus>(bytes).is_err());
+        }
+        let false_claim = MediaDecodeStatus {
+            backend: Some(DecodeBackend::Cuda),
+            fallback: Some(DecodeFallback::DecodeError),
+        };
+        assert!(false_claim.validate().is_err());
+        let fallback = MediaDecodeStatus {
+            backend: Some(DecodeBackend::Cpu),
+            fallback: Some(DecodeFallback::DecodeError),
+        };
+        assert!(fallback.validate().is_ok());
+        assert!(serde_json::to_vec(&fallback).unwrap().len() <= MAX_DECODE_STATUS_BYTES);
+        for h264_hardware in [
+            vec![DecodeBackend::Cpu],
+            vec![DecodeBackend::Cuda, DecodeBackend::Cuda],
+        ] {
+            assert!(
+                MediaDecodeCapabilities { h264_hardware }
+                    .validate()
+                    .is_err()
+            );
+        }
+    }
 }

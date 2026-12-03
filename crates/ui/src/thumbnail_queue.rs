@@ -11,6 +11,30 @@ pub(crate) struct Completion {
     pub(crate) current: bool,
 }
 
+/// Keeps the previous image during a decode, but never presents it as a failed target.
+#[derive(Clone, Default)]
+pub(crate) struct ThumbnailDisplay {
+    pub(crate) image: Option<String>,
+    pub(crate) loading: bool,
+}
+
+impl ThumbnailDisplay {
+    pub(crate) fn request(&mut self) {
+        self.loading = true;
+    }
+
+    pub(crate) fn hide(&mut self) {
+        self.loading = false;
+    }
+
+    pub(crate) fn complete(&mut self, current: bool, image: Option<String>) {
+        if current {
+            self.image = image;
+            self.loading = false;
+        }
+    }
+}
+
 /// Coalesces hover positions while preserving ownership of an outstanding decode.
 #[derive(Default)]
 pub(crate) struct ThumbnailQueue {
@@ -89,6 +113,54 @@ impl ThumbnailQueue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_current_thumbnail_clears_the_previous_image_and_retries_on_hover() {
+        let mut queue = ThumbnailQueue::default();
+        let mut display = ThumbnailDisplay::default();
+        queue.request(250);
+        display.request();
+        let a = queue.take_request().unwrap();
+        display.complete(queue.finish(a).current, Some("cached-a".into()));
+        assert_eq!(display.image.as_deref(), Some("cached-a"));
+        assert!(!display.loading);
+
+        queue.request(1000);
+        display.request();
+        let b = queue.take_request().unwrap();
+        assert_eq!(display.image.as_deref(), Some("cached-a"));
+        assert!(display.loading);
+        display.complete(queue.finish(b).current, None);
+        assert!(display.image.is_none());
+        assert!(!display.loading);
+        assert!(queue.take_request().is_none());
+
+        assert!(queue.request(1000));
+        display.request();
+        let retry = queue.take_request().unwrap();
+        assert_ne!(retry, b);
+        display.complete(queue.finish(retry).current, Some("cached-b".into()));
+        assert_eq!(display.image.as_deref(), Some("cached-b"));
+        assert!(!display.loading);
+    }
+
+    #[test]
+    fn failed_stale_thumbnail_does_not_clear_a_revisited_cached_image() {
+        let mut queue = ThumbnailQueue::default();
+        let mut display = ThumbnailDisplay::default();
+        queue.cached(250);
+        display.complete(true, Some("cached-a".into()));
+        queue.request(1000);
+        display.request();
+        let b = queue.take_request().unwrap();
+
+        queue.cached(250);
+        display.complete(true, Some("cached-a".into()));
+        display.complete(queue.finish(b).current, None);
+        assert_eq!(display.image.as_deref(), Some("cached-a"));
+        assert!(!display.loading);
+        assert!(queue.take_request().is_none());
+    }
 
     #[test]
     fn slow_decode_drains_the_latest_hover_without_overlapping_requests() {

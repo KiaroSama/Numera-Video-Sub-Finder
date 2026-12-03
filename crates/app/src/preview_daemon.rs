@@ -18,6 +18,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "preview_diagnostics.rs"]
+mod diagnostics;
+
 const REQUEST: &[u8; 8] = b"NVSFPQ1\0";
 const PNG: &[u8; 8] = b"NVSFPRV1";
 const JPEG: &[u8; 8] = b"NVSFPRV2";
@@ -291,6 +294,7 @@ pub fn run(path: &Path, data_root: Option<&Path>) -> Result<()> {
         let runtime = MediaRuntime::load(&paths)?;
         let mut session = MediaSession::open(&runtime, path)?;
         let mut packet = Packet::new(0, 0, false, Vec::new());
+        let mut diagnostics = diagnostics::DecodeDiagnostics::default();
         while let Some(request) = Request::read(&mut input)? {
             // The native ABI keeps its existing seek modes; thumbnail scaling happens in the decoder.
             let step = if request.step == THUMBNAIL_STEP {
@@ -298,7 +302,9 @@ pub fn run(path: &Path, data_root: Option<&Path>) -> Result<()> {
             } else {
                 request.step
             };
-            let frame = session.frame(request.time_ms, step, request.max_width())?;
+            let frame = session.frame(request.time_ms, step, request.max_width());
+            diagnostics.observe(session.decode_status(), &log);
+            let frame = frame?;
             encode_frame(&frame, request, &mut packet)?;
             packet.write(&mut output)?;
         }

@@ -4,7 +4,38 @@ use ffmpeg_next::{
     ffi::{AVHWDeviceType::*, AVPixelFormat::AV_PIX_FMT_YUV444P},
     util::frame::Video,
 };
+use nvsf_core::media_abi::{DecodeBackend, DecodeFallback};
 use std::{collections::VecDeque, ffi::OsStr, ptr};
+
+#[test]
+fn linked_h264_decoder_exposes_the_packaged_preview_accelerators() {
+    let codec =
+        ffmpeg_next::decoder::find(Id::H264).expect("The packaged H.264 decoder is required");
+    let mut devices = Vec::new();
+    for index in 0.. {
+        // SAFETY: the registered decoder owns a static, null-terminated configuration list.
+        let config =
+            unsafe { ffmpeg_next::ffi::avcodec_get_hw_config(codec.as_ptr(), index).as_ref() };
+        let Some(config) = config else { break };
+        if config.methods & ffmpeg_next::ffi::AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX as i32 != 0
+            && config.pix_fmt != ffmpeg_next::ffi::AVPixelFormat::AV_PIX_FMT_NONE
+        {
+            devices.push(config.device_type);
+        }
+    }
+    #[cfg(target_os = "linux")]
+    let required = &[AV_HWDEVICE_TYPE_CUDA, AV_HWDEVICE_TYPE_VAAPI][..];
+    #[cfg(windows)]
+    let required = &[AV_HWDEVICE_TYPE_D3D11VA][..];
+    #[cfg(not(any(windows, target_os = "linux")))]
+    let required = &[][..];
+    for device in required {
+        assert!(
+            devices.contains(device),
+            "The linked H.264 decoder lacks packaged preview backend {device:?}; available={devices:?}"
+        );
+    }
+}
 
 #[test]
 fn platform_probe_order_and_opt_out_do_not_depend_on_installed_drivers() {
@@ -36,7 +67,10 @@ fn cpu_recovery_replays_a_seek_without_emitting_a_frame_twice() -> crate::Result
     let result = (|| {
         let mut decoder = Decoder::open(&path)?;
         assert!(decoder.hardware.is_none());
+        assert_eq!(decoder.status().backend, None);
         decoder.preview(0, 2, 0)?;
+        assert_eq!(decoder.status().backend, Some(DecodeBackend::Cpu));
+        assert_eq!(decoder.status().fallback, None);
         decoder.seek(80)?;
         assert_eq!(decoder.preview(81, 2, 0)?.time_ms, 80);
         // Force the missing-device error on a real decoded frame without depending on a GPU.
@@ -45,14 +79,18 @@ fn cpu_recovery_replays_a_seek_without_emitting_a_frame_twice() -> crate::Result
             format: AV_PIX_FMT_YUV444P,
             software: Video::empty(),
         });
+        assert_eq!(decoder.status().backend, Some(DecodeBackend::Cpu));
         assert_eq!(decoder.preview(119, 2, 0)?.time_ms, 80);
         assert_eq!(decoder.preview(120, 2, 0)?.time_ms, 120);
         assert_eq!(decoder.preview(121, 2, 0)?.time_ms, 120);
         assert!(decoder.hardware.is_none());
+        assert_eq!(decoder.status().backend, Some(DecodeBackend::Cpu));
+        assert_eq!(decoder.status().fallback, Some(DecodeFallback::DecodeError));
         let frame = decoder.preview(160, 2, 0)?;
         let expected = Decoder::open(&path)?.preview(160, 0, 0)?;
         assert_eq!(frame.time_ms, expected.time_ms);
         assert_eq!(frame.image, expected.image);
+        assert_eq!(decoder.status().fallback, Some(DecodeFallback::DecodeError));
         Ok(())
     })();
     std::fs::remove_file(path).map_err(|error| crate::fail(error.to_string()))?;

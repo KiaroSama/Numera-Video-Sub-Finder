@@ -27,6 +27,9 @@ pub fn verify(input: &Path, data: &Path, root: &Path) -> Result<()> {
     let root = root.join("extraction-lifecycle");
     std::fs::create_dir(&root)?;
     let paths = Paths::new(Some(data))?;
+    let media_health = nvsf_app::media::MediaRuntime::load(&paths)?
+        .health()
+        .clone();
     let output = root.join("cancelled.srt");
     let config = ExtractConfig {
         input: input.to_str().ok_or("Invalid source path")?.into(),
@@ -269,7 +272,9 @@ pub fn verify(input: &Path, data: &Path, root: &Path) -> Result<()> {
     storage::write_atomic(
         &root.join("report.json"),
         &serde_json::to_vec_pretty(&serde_json::json!({
-            "source_sha":std::env::var("GITHUB_SHA")?, "passed":true, "synthetic":true,
+            "schema":1, "source_sha":std::env::var("GITHUB_SHA")?,
+            "target":std::env::var("NVSF_TARGET_ID")?, "passed":true, "synthetic":true,
+            "media_health":media_health,
             "proof":["cancel after committed frame", "incompatible resume preservation", "active appearance resume", "saved Unicode correction export", "overwrite refusal", "completed checkpoint export without decoding", "balanced full exclusion", "real subtitle-region containment", "disconnected middle/bottom native proposals", "blank cue rejection", "verified model export/import and corrupt replacement refusal", "installed default reuse and verified bundled seed with corrupt candidate refusal"],
             "timeline": timeline,
             "not_proved":["real-language quality", "native pause UI", "power-loss durability"],

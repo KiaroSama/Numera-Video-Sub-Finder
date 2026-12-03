@@ -71,6 +71,7 @@ fn media_abi_contracts_guard_stride_overflow_health_and_malformed_json() {
             avutil: 60,
             swscale: 9,
         },
+        decode_capabilities: None,
     };
     assert!(health.validate().is_ok());
     let mut bad_abi = health.clone();
@@ -78,6 +79,11 @@ fn media_abi_contracts_guard_stride_overflow_health_and_malformed_json() {
     assert!(bad_abi.validate().is_err());
 
     let encoded = serde_json::to_vec(&health).unwrap();
+    let legacy: MediaHealth = serde_json::from_slice(&encoded).unwrap();
+    assert!(
+        legacy.decode_capabilities.is_none(),
+        "Legacy health must not invent compiled GPU capabilities"
+    );
     assert!(validate_json(&encoded).is_ok());
     assert!(validate_json(b"").is_err());
     assert!(validate_json(&[0xff, 0xfe]).is_err());

@@ -5,6 +5,7 @@ pub(crate) struct MediaSession<'a> {
     handle: NonNull<c_void>,
     frame: libloading::Symbol<'a, SessionFrameFn>,
     close: libloading::Symbol<'a, SessionCloseFn>,
+    status: Option<libloading::Symbol<'a, SessionStatusFn>>,
 }
 
 impl<'a> MediaSession<'a> {
@@ -31,6 +32,13 @@ impl<'a> MediaSession<'a> {
             frame.map_err(missing)?,
             close.map_err(missing)?,
         );
+        // SAFETY: the optional versioned signature is shared with the native crate. Older
+        // adapters remain usable, but their selected backend must be reported as unknown.
+        let status_fn = unsafe {
+            library
+                .get::<SessionStatusFn>(b"nvsf_media_session_status_v1\0")
+                .ok()
+        };
         let mut handle = ptr::null_mut();
         let mut error = Reply::new(MAX_ERROR_BYTES);
         // SAFETY: the request, output pointer and error context live through this call.
@@ -50,6 +58,7 @@ impl<'a> MediaSession<'a> {
             handle,
             frame,
             close,
+            status: status_fn,
         })
     }
 
@@ -86,6 +95,29 @@ impl<'a> MediaSession<'a> {
             }
         })?;
         selected.ok_or_else(|| fail("Native preview returned no frame"))
+    }
+
+    pub(crate) fn decode_status(&mut self) -> Result<Option<MediaDecodeStatus>> {
+        let Some(status_fn) = &self.status else {
+            return Ok(None);
+        };
+        let mut response = Reply::new(MAX_DECODE_STATUS_BYTES);
+        let mut error = Reply::new(MAX_ERROR_BYTES);
+        // SAFETY: this live handle remains exclusively borrowed; both response owners stay
+        // alive until the synchronous status callback returns.
+        let status = unsafe {
+            status_fn(
+                self.handle.as_ptr(),
+                Some(receive_bytes),
+                response.context(),
+                Some(receive_bytes),
+                error.context(),
+            )
+        };
+        native_status(status, &mut error)?;
+        let status: MediaDecodeStatus = serde_json::from_slice(&response.finish()?)?;
+        status.validate()?;
+        Ok(Some(status))
     }
 }
 

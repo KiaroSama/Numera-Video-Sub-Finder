@@ -1,0 +1,72 @@
+name: Main verification status
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: main-verification-status-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  pending:
+    if: github.ref == 'refs/heads/main'
+    concurrency:
+      group: verification-contexts-${{ github.sha }}
+      cancel-in-progress: false
+      queue: max
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      statuses: write
+    steps:
+      - name: Announce missing exact-source verification
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          log() {
+            case "$1" in INFO|WARNING|ERROR|DEBUG) ;; *) return 1 ;; esac
+            printf '[%s] [%s] [VERIFY-STATUS] %s\n' "$(date -u '+%Y-%m-%d %H:%M:%S UTC')" "$1" "$2"
+          }
+          trap 'log ERROR "Could not publish verification freshness; no passing status was fabricated"' ERR
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          # These names must equal verify.yml; the workflow contract test rejects drift.
+          contexts=(
+            "Final verification / native / inventory"
+            "Final verification / native / native (windows-x64, windows-2025, x86_64-pc-windows-msvc, windows, x64, x64-windows)"
+            "Final verification / native / native (windows-arm64, windows-11-arm, aarch64-pc-windows-msvc, windows, arm64, arm64-windows)"
+            "Final verification / native / native (linux-x64, ubuntu-24.04, x86_64-unknown-linux-gnu, linux, x64, x64-linux)"
+            "Final verification / native / native (linux-arm64, ubuntu-24.04-arm, aarch64-unknown-linux-gnu, linux, arm64, arm64-linux)"
+            "Final verification / native / required"
+            "Final verification / portable / mutation"
+            "Final verification / portable / loom"
+            "Final verification / portable / fuzz"
+            "Final verification / portable / miri"
+            "Final verification / dependencies / dependencies"
+            "Final verification / source-analysis / analyze (rust)"
+            "Final verification / source-analysis / analyze (actions)"
+            "Final verification / required"
+          )
+          count=0
+          for ctx in "${contexts[@]}"; do
+            # Re-read before each write. An announced, running, failed or passed lane owns its state.
+            existing="$(gh api --paginate "repos/${REPO}/commits/${SOURCE_SHA}/statuses?per_page=100" --jq '.[].context')"
+            if grep -Fqx -- "$ctx" <<<"$existing"; then
+              log DEBUG "Preserved an existing exact-source verification context"
+              continue
+            fi
+            gh api --method POST "repos/${REPO}/statuses/${SOURCE_SHA}" \
+              -f state="pending" \
+              -f context="$ctx" \
+              -f target_url="https://github.com/${REPO}/actions/workflows/verify.yml" \
+              -f description="Awaiting manual verification of this exact commit" >/dev/null
+            count=$((count + 1))
+          done
+          if [ "$count" -gt 0 ]; then
+            log WARNING "Added ${count} missing pending contexts; manually run Final verification on this commit"
+          else
+            log INFO "Every principal context already exists on this commit"
+          fi
