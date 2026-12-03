@@ -1,6 +1,25 @@
 # Validation status
 
-Updated: 2026-11-22 (version `0.4.0`). Hosted observations below refer to exact named commit SHAs.
+Updated: 2026-12-03. Older results below apply to the commits they name.
+
+## v0.9.0 verification and release
+
+Tag `v0.9.0` points to `749097a8cbf191d327c0d734a1153d7c41753bb1`. All 15 jobs that ran in [Final verification (46985941417)](https://github.com/KiaroSama/Numera-Video-Sub-Finder/actions/runs/46985941417) passed, as did all 14 commit statuses. The [Gitleaks push scan (46985942056)](https://github.com/KiaroSama/Numera-Video-Sub-Finder/actions/runs/46985942056) ran and passed on the same commit.
+
+Native Linux x64 coverage on `749097a8` was 82.59% overall (15,605 / 18,894 lines) and 91.37% for critical code (2,468 / 2,701). The same 16 reviewed exclusions left 75 executable lines out of those counts. The `media-native` suite passed 26/26 tests under AddressSanitizer and LeakSanitizer.
+
+[`release.yml` run 47039346612](https://github.com/KiaroSama/Numera-Video-Sub-Finder/actions/runs/47039346612) published [GitHub Release `v0.9.0`](https://github.com/KiaroSama/Numera-Video-Sub-Finder/releases/tag/v0.9.0) with 13 assets: packages for `windows-x64`, `windows-arm64`, `linux-x64`, and `linux-arm64`, plus `SHA256SUMS.txt`. The Windows installers and binaries were signed with the owner's self-signed `D-014` Authenticode certificate, thumbprint `B2A45C4E8257197BBF067ED94F83E626AC6CE1C5`. Windows x64 SHA-256:
+
+- MSI: `b228e737ea43b7223d9c1e9e4eadcd3537669cefc409187693965c3de1bef2ca`
+- Portable ZIP: `3429ee2c71feabbad8e3f3da77a568c7168422fc934f6c4ae64f22544a2d100a`
+
+Studio v4 GUI checks passed on all four targets. [`gui_studio_v4.rs`](../xtask/src/gui_studio_v4.rs) checked the resizable left tool rail, separate `Region (R)` and `Select (V)` tools, Fit and zoom from 1% to 10000%, Shift and Alt region resizing, guides and seven units under `View > Show Rulers`, and all eight wallets under `Help > Donate`. The same GUI run checked the YouTube-style speed slider, the FilmCraft/EffectCraft-inspired theme, and the Premiere-style OCR timeline with its pentagon CTI playhead. The portable build in `bin/desktop/` was also checked on Windows 11 with `nvsf-cli 0.9.0`, and [the desktop screenshot](../assets/screenshot-desktop.png) was refreshed.
+
+Tauri `2.13.0`, `tauri-plugin-dialog 2.9.0`, and `tauri-plugin-webdriver` (`9b1972c7`) moved the GTK stack to `glib 0.22.10`. This version includes the upstream fix for [GHSA-wrw7-89jp-8q8g](https://github.com/advisories/GHSA-wrw7-89jp-8q8g), so `patches/glib-0.18.5` is no longer needed and was removed.
+
+Real-device GPU decode and OCR benchmarks, physical Escape-key and OS clipboard checks, and public CA signing remain open.
+
+## Earlier verification
 
 2026-11-22, D-022 (`0.3.0`) verified green on exact `9bb3311825a79808c81eeec4baf07ce085f0133a` ([run 45002140860](https://github.com/KiaroSama/Numera-Video-Sub-Finder/actions/runs/45002140860), tag `v0.3.0`, [Release v0.3.0](https://github.com/KiaroSama/Numera-Video-Sub-Finder/releases/tag/v0.3.0) via [run 45019749224](https://github.com/KiaroSama/Numera-Video-Sub-Finder/actions/runs/45019749224)): all 15/15 Final verification jobs, 14/14 commit statuses, and 17/17 check runs passed across all four 64-bit targets (`windows-x64`, `windows-arm64`, `linux-x64`, `linux-arm64`). Physical verification of `v0.3.0` passed on Windows 11 x64 (NSIS install/uninstall, `D-014` Authenticode pin `B2A45C4E8257197BBF067ED94F83E626AC6CE1C5`, `agent-desktop` live launch/snapshot/click, and sampled real-video CLI extraction: English 98.0%, Persian 77.0% raw / 88.9% Arabic-to-Persian normalized, Japanese 97.5% on bottom-band ROI) and on Linux x64 in WSL Ubuntu 26.04 (`.deb` SHA-256 `40d6f466...`, `dpkg -i`, `nvsf doctor`, real-video `nvsf probe`, clean `dpkg -P` purge). D-023 (`0.4.0`) adds the `numera-signing` GitHub Environment, removes sidebar/footer marketing copy, adds native drag-and-drop for video files and folders, adds a live-filtering subtitle language search box, migrates all remaining `scripts/ci/*.ps1` helpers to Rust (`xtask`), and normalizes historical owner commit emails.
 
@@ -8,9 +27,9 @@ Updated: 2026-11-22 (version `0.4.0`). Hosted observations below refer to exact 
 
 2026-11-17, owner decision D-018: support is limited to Windows x64, Windows ARM64, Linux x64 and Linux ARM64. Apple signing/notarization and macOS screenshot obligations are withdrawn, not blocked. Earlier macOS results and pending descriptions remain historical evidence only.
 
-2026-11-17, dependency advisory GHSA-wrw7-89jp-8q8g (glib `VariantStrIter` unsound, Dependabot alert 1): Tauri 2.12 still requires the gtk-rs 0.18 GTK3 stack and no fixed 0.18.x exists, so the workspace patches glib 0.18.5 through `[patch.crates-io]` with the upstream one-line out-pointer fix (`patches/glib-0.18.5/PATCHED.md`). Remove the patch when Tauri moves to glib 0.20 or later.
+2026-11-17: The Tauri 2.12 GTK stack still required glib 0.18.5, which had no fixed 0.18.x release for the `VariantStrIter` advisory. The workspace used a local backport until the v0.9.0 upgrade.
 
-## Current development identity, icons and GPU work
+## Earlier development identity, icons and GPU work
 
 Hosted-verified on exact `e8b4fe2` ([run 44028177699](https://github.com/KiaroSama/Numera-Video-Sub-Finder/actions/runs/44028177699), all 14 jobs green): Windows development Authenticode and final icon-resource checks. The approved D014 identity is self-signed `CN=Numera Video Sub Finder`, RSA 3072, with code-signing EKU `1.3.6.1.5.5.7.3.3`, expiring 2027-11-03. Its public certificate DER SHA-256 pin is `fd066bb47fb069723b76650fe628cf4726b6f710b8245097d055312a8a912317`. This is pinned development integrity, not a publicly trusted publisher: Windows untrusted-publisher/SmartScreen warnings remain expected. There is no timestamp, so signatures cease to validate after certificate expiry. No certificate is imported into a trust store; hosted signing uses only the disposable runner's Personal (`CurrentUser\My`) store and must remove its imported identity afterward.
 
