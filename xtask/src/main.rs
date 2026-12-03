@@ -43,6 +43,8 @@ mod source_policy;
 mod specialist_witness;
 mod subtitle_interop;
 mod update_assets;
+#[cfg(all(test, unix))]
+mod verification_status_tests;
 mod visual_witness;
 mod worker_faults;
 use clap::{Parser, Subcommand};

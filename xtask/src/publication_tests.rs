@@ -20,6 +20,11 @@ fn verified_run() -> Value {
 
 fn reports() -> tempfile::TempDir {
     let root = tempfile::tempdir().expect("reports directory");
+    std::fs::write(
+        root.path().join("linux-x64-media-asan-native-list.stdout"),
+        crate::ci_media_sanitizer::fixture_listing(),
+    )
+    .unwrap();
     for target in ["linux-x64", "linux-arm64", "windows-x64", "windows-arm64"] {
         let package = json!({
             "schema": 1, "source_sha": SOURCE, "target": target,
@@ -48,16 +53,37 @@ fn reports() -> tempfile::TempDir {
             "visual-model",
             "media-sanitizer",
         ] {
-            let row = json!({
-                "schema": 1, "source_sha": SOURCE, "target": target,
-                "passed": true, "tests": 10, "failed": 0, "skipped": 0
-            });
+            let row = if kind == "media-sanitizer" {
+                crate::ci_media_sanitizer::fixture(SOURCE)
+            } else {
+                json!({
+                    "schema": 1, "source_sha": SOURCE, "target": target,
+                    "passed": true, "tests": 10, "failed": 0, "skipped": 0
+                })
+            };
             std::fs::write(
                 root.path().join(format!("{target}-{kind}.json")),
                 serde_json::to_vec(&row).expect("report JSON"),
             )
             .expect("write report");
         }
+        let hardware = if target.starts_with("linux-") {
+            json!(["cuda", "vaapi"])
+        } else {
+            json!(["d3d11va"])
+        };
+        let architecture = if target.ends_with("arm64") {
+            "aarch64"
+        } else {
+            "x86_64"
+        };
+        let media = json!({"schema":1,"source_sha":SOURCE,"target":target,"passed":true,"timeline":{"passed":true,"actual_intervals":[[0,10]]},"media_health":{"source_sha":SOURCE,"architecture":architecture,"pointer_width":64,"decode_capabilities":{"h264_hardware":hardware}}});
+        std::fs::write(
+            root.path()
+                .join(format!("{target}-extraction-lifecycle.json")),
+            serde_json::to_vec(&media).unwrap(),
+        )
+        .unwrap();
     }
     std::fs::write(
         root.path().join("run.json"),

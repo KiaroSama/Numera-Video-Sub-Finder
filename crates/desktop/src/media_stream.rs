@@ -48,8 +48,9 @@ fn stream(host: &Host, request: &Request<Vec<u8>>) -> io::Result<Response<Vec<u8
             .ok()
             .and_then(|value| parse_byte_range(value, total)),
         Some(_) => None,
-        // shortcut: a large GET without Range gets the first chunk until Tauri supports streamed bodies.
-        None if total > CHUNK_LIMIT => Some((0, CHUNK_LIMIT - 1)),
+        // This transport owns a bounded body, so it cannot fulfill a large full GET.
+        // An explicit error lets the player use its native decoder instead of truncated media.
+        None if total > CHUNK_LIMIT => return Ok(unavailable(StatusCode::NOT_IMPLEMENTED)),
         None => None,
     };
     let (builder, length) = if let Some((start, end)) = range {
@@ -277,11 +278,33 @@ mod tests {
         let head = request(Method::HEAD, "/granted", "bytes=2-4");
         assert_eq!(head.headers()[header::CONTENT_LENGTH], "10");
         assert!(head.body().is_empty());
-        std::fs::write(&path, vec![0; CHUNK_LIMIT as usize + 1]).unwrap();
+        let mut bytes = vec![0; CHUNK_LIMIT as usize + 1];
+        bytes[CHUNK_LIMIT as usize] = 0xa5;
+        std::fs::write(&path, &bytes).unwrap();
         let large = request(Method::GET, "/granted", "");
+        assert_eq!(large.status(), StatusCode::NOT_IMPLEMENTED);
+        assert!(large.body().is_empty());
+        assert!(!large.headers().contains_key(header::CONTENT_RANGE));
+        assert_eq!(large.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(large.headers()[header::ACCEPT_RANGES], "bytes");
+        let first = request(Method::GET, "/granted", "bytes=0-");
+        assert_eq!(first.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(first.body().len(), CHUNK_LIMIT as usize);
+        assert_eq!(first.body().as_slice(), &bytes[..CHUNK_LIMIT as usize]);
+        let last = request(Method::GET, "/granted", "bytes=-1");
+        assert_eq!(last.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(last.body().as_slice(), &[0xa5]);
         assert_eq!(
-            (large.status().as_u16(), large.body().len()),
-            (206, CHUNK_LIMIT as usize)
+            last.headers()[header::CONTENT_RANGE],
+            format!("bytes {CHUNK_LIMIT}-{CHUNK_LIMIT}/{}", CHUNK_LIMIT + 1)
         );
+        let head = request(Method::HEAD, "/granted", "");
+        assert_eq!(head.status(), StatusCode::OK);
+        assert_eq!(
+            head.headers()[header::CONTENT_LENGTH],
+            bytes.len().to_string()
+        );
+        assert!(head.body().is_empty());
+        assert_eq!(std::fs::read(path).unwrap(), bytes);
     }
 }

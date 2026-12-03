@@ -105,7 +105,7 @@ jobs:
         if: matrix.os == 'linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential pkg-config clang libclang-dev unzip nasm cmake ninja-build autoconf autoconf-archive automake libtool libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libfuse2 libarchive-tools gdb dbus-daemon xvfb xdotool wmctrl openbox fonts-dejavu-core fonts-noto-core fonts-noto-cjk
+          sudo apt-get install -y build-essential pkg-config clang libclang-dev unzip nasm cmake ninja-build autoconf autoconf-archive automake libtool libdrm-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libfuse2 libarchive-tools gdb dbus-daemon xvfb xdotool wmctrl openbox fonts-dejavu-core fonts-noto-core fonts-noto-cjk
           if ($LASTEXITCODE -ne 0) { throw 'Linux prerequisites failed' }
       - name: Restore verified native dependency cache
         id: native-cache
@@ -258,6 +258,7 @@ jobs:
         run: |
           & $env:CI_XTASK ci-media-sanitizer
           if ($LASTEXITCODE -ne 0) { throw 'Native media sanitizer admission failed' }
+          Copy-Item '.ci-work/logs/media-asan-native-list.stdout' '.ci-work/packages/reports/linux-x64-media-asan-native-list.stdout'
       - name: Owned worker process fault contracts
         timeout-minutes: 2
         run: |
@@ -301,6 +302,8 @@ jobs:
           $guardArgs = @('smoke','--cli',"target/release/nvsf$ext",'--fixture-dir','.ci-work/fixtures','--data-root','.ci-work/data')
           & $env:CI_XTASK ci-guard --name cli-smoke --wall-seconds 210 --idle-seconds 90 --executable $xtask -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'Actual native extraction smoke failed' }
+          New-Item -ItemType Directory -Force -Path '.ci-work/packages/reports' | Out-Null
+          Copy-Item '.ci-work/fixtures/extraction-lifecycle/report.json' '.ci-work/packages/reports/${{ matrix.id }}-extraction-lifecycle.json'
       - name: Actual native Japanese specialist numeric admission
         timeout-minutes: 3
         run: |
@@ -494,14 +497,19 @@ jobs:
             Add-ReviewGroup '.ci-work/production-evidence' 'production' @('production-gui-report.json')
             Add-ReviewGroup '.ci-work/packages/reports' 'reports' @("$target.json","$target-*.json")
             if ($target -eq 'linux-x64') { Add-ReviewGroup '.ci-work/packages/reports' 'reports' @('coverage.json') }
+            if ($target -eq 'linux-x64' -and (Test-Path -LiteralPath '.ci-work/logs/media-asan-native-list.stdout')) {
+              $listing = Get-Item -LiteralPath '.ci-work/logs/media-asan-native-list.stdout' -Force
+              if ($listing.Length -le 0 -or $listing.Length -gt 64KB) { throw 'Native sanitizer listing exceeds its exact evidence bound' }
+              Add-ReviewFile $listing 'reports/linux-x64-media-asan-native-list.stdout'
+            }
             if (Test-Path -LiteralPath 'ci/coverage-scope.json') {
               Add-ReviewFile (Get-Item -LiteralPath 'ci/coverage-scope.json' -Force) 'metadata/coverage-scope.json'
             }
-            $required = @('gui/actual-gui.png','gui/gui-report.json','production/production-gui-report.json','metadata/coverage-scope.json',"reports/$target.json")
+            $required = @('gui/actual-gui.png','gui/gui-report.json','production/production-gui-report.json','metadata/coverage-scope.json',"reports/$target.json","reports/$target-extraction-lifecycle.json")
             foreach ($kind in 'standalone','gui','production','suites','bundles','maintenance','multilingual','runtime-pack','update-assets','worker-faults','specialist','visual-model') {
               $required += "reports/$target-$kind.json"
             }
-            if ($target -eq 'linux-x64') { $required += @('reports/coverage.json','reports/linux-x64-media-sanitizer.json') }
+            if ($target -eq 'linux-x64') { $required += @('reports/coverage.json','reports/linux-x64-media-sanitizer.json','reports/linux-x64-media-asan-native-list.stdout') }
             $missing = @($required | Where-Object { $_ -cnotin $script:reviewFiles.path })
             if ($missing.Count -gt 0 -and $env:REVIEW_JOB_STATE -eq 'success') {
               throw "Successful native checks omitted required review evidence: $($missing -join ', ')"
@@ -580,6 +588,9 @@ jobs:
         run: |
           for id in $(jq -r '.targets[].id' ci/targets.json); do
             jq -e --arg sha "$GITHUB_SHA" --arg id "$id" '.schema==1 and .source_sha==$sha and .target==$id and (.files|length>=2) and all(.files[]; (.sha256|test("^[a-f0-9]{64}$")))' ".ci-work/downloaded/packages/reports/$id.json"
+            arch=x86_64; case "$id" in *-arm64) arch=aarch64 ;; esac
+            backends='["d3d11va"]'; case "$id" in linux-*) backends='["cuda","vaapi"]' ;; esac
+            jq -e --arg sha "$GITHUB_SHA" --arg target "$id" --arg arch "$arch" --argjson backends "$backends" '.schema==1 and .source_sha==$sha and .target==$target and .passed==true and .timeline.passed==true and (.timeline.actual_intervals|type)=="array" and (.timeline.actual_intervals|length)>0 and .media_health.source_sha==$sha and .media_health.architecture==$arch and .media_health.pointer_width==64 and (.media_health.decode_capabilities.h264_hardware|type)=="array" and (.media_health.decode_capabilities.h264_hardware|sort)==$backends' ".ci-work/downloaded/packages/reports/$id-extraction-lifecycle.json" >/dev/null
             for kind in standalone gui production suites bundles maintenance multilingual runtime-pack update-assets worker-faults specialist visual-model; do
               minimum=1
               case "$kind" in
@@ -590,5 +601,21 @@ jobs:
               jq -e --arg sha "$GITHUB_SHA" --arg id "$id" --argjson minimum "$minimum" '.schema==1 and .source_sha==$sha and .target==$id and .passed==true and .tests>=$minimum and .failed==0 and .skipped==0' ".ci-work/downloaded/packages/reports/$id-$kind.json"
             done
           done
-          jq -e --arg sha "$GITHUB_SHA" '.schema==1 and .source_sha==$sha and .target=="linux-x64" and .profile=="actual-media-rust-ffi-asan" and .sanitizer=="address" and .instrumented_std==true and .passed==true and .tests>=6 and .failed==0 and .skipped==0 and .cleanup_verified==true' .ci-work/downloaded/packages/reports/linux-x64-media-sanitizer.json
+          test -s ".ci-work/downloaded/packages/reports/linux-x64-media-asan-native-list.stdout"
+          test "$(wc -c < ".ci-work/downloaded/packages/reports/linux-x64-media-asan-native-list.stdout")" -le 65536
+          listing_sha="$(sha256sum ".ci-work/downloaded/packages/reports/linux-x64-media-asan-native-list.stdout" | cut -d' ' -f1)"
+          jq -e --arg sha "$GITHUB_SHA" --arg listing_sha "$listing_sha" --rawfile native_list ".ci-work/downloaded/packages/reports/linux-x64-media-asan-native-list.stdout" '
+            def digest: type=="string" and test("^[a-f0-9]{64}$");
+            .native_inventory as $inv | [.suites[]|select(.name=="native-abi-geometry")] as $native |
+            ($native_list|split("\n")|map(rtrimstr("\r"))|map(select(length>0))) as $listed |
+            .schema==1 and .source_sha==$sha and .target=="linux-x64" and .profile=="actual-media-rust-ffi-asan" and .sanitizer=="address" and .instrumented_std==true and .passed==true and .failed==0 and .skipped==0 and .cleanup_verified==true and
+            ($inv.cases|type)=="array" and ($inv.tests|type)=="number" and $inv.tests>0 and $inv.tests==($inv.cases|length) and ($inv.cases|unique|length)==$inv.tests and all($inv.cases[];type=="string") and
+            $inv.unfiltered==true and $inv.required_cases==["abi_tests::health_reports_real_versions_and_matching_native_abi","decoder::tests::linked_h264_decoder_exposes_the_packaged_preview_accelerators"] and (($inv.required_cases-$inv.cases)|length)==0 and
+            ($inv.binary_sha256|digest) and ($inv.list_sha256|digest) and $inv.list_sha256==$listing_sha and
+            ($native_list|length)<=65536 and ($listed|length)>1 and all($listed[0:-1][]; length<=262 and test("^[A-Za-z0-9_]+(?:::[A-Za-z0-9_]+)*: test$")) and ($listed[0:-1]|map(rtrimstr(": test"))|sort)==$inv.cases and ($listed[-1]=="\($inv.tests) tests, 0 benchmarks" or ($inv.tests==1 and $listed[-1]=="1 test, 0 benchmarks")) and
+            (.suites|type)=="array" and (.suites|length)==3 and ([.suites[].name]|sort)==["callbacks","display-geometry","native-abi-geometry"] and
+            all(.suites[]; .tests==.expected_tests and .failed==0 and .skipped==0 and (.filtered|type)=="number" and .filtered>=0 and (.binary_sha256|digest) and (.name=="callbacks" or .filtered==0)) and
+            ($native|length)==1 and $native[0].tests==$inv.tests and $native[0].binary_sha256==$inv.binary_sha256 and
+            ([.suites[]|select(.name=="callbacks")][0].tests)==3 and ([.suites[]|select(.name=="display-geometry")][0].tests)==4 and .tests==([.suites[].tests]|add)
+          ' ".ci-work/downloaded/packages/reports/linux-x64-media-sanitizer.json" >/dev/null
           jq -e --arg sha "$GITHUB_SHA" '.source_sha==$sha and .passed==true and .coverage>=0.80 and .critical_coverage>=0.90' .ci-work/downloaded/packages/reports/coverage.json

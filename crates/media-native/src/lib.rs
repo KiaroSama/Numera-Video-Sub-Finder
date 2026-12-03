@@ -4,7 +4,10 @@ mod geometry;
 mod session;
 mod timeline;
 
-pub use session::{nvsf_media_session_close, nvsf_media_session_frame, nvsf_media_session_open};
+pub use session::{
+    nvsf_media_session_close, nvsf_media_session_frame, nvsf_media_session_open,
+    nvsf_media_session_status_v1,
+};
 
 #[cfg(test)]
 mod color_tests;
@@ -149,6 +152,7 @@ pub unsafe extern "C" fn nvsf_media_health_v1(
                 avutil: ffmpeg_next::ffi::LIBAVUTIL_VERSION_MAJOR as u32,
                 swscale: ffmpeg_next::ffi::LIBSWSCALE_VERSION_MAJOR as u32,
             },
+            decode_capabilities: Some(decoder::decode_capabilities()?),
         };
         send_json(&health, callback, context)
     })

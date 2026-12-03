@@ -8,10 +8,12 @@ use crate::{
 use ffmpeg::{codec, ffi, media::Type, util::frame::Video};
 use ffmpeg_next as ffmpeg;
 use image::RgbImage;
-use nvsf_core::{MediaInfo, Time};
+use nvsf_core::{
+    MediaInfo, Time,
+    media_abi::{DecodeBackend, DecodeFallback, MediaDecodeCapabilities, MediaDecodeStatus},
+};
 use std::{
     ffi::OsStr,
-    io::Write as _,
     path::{Path, PathBuf},
     ptr,
 };
@@ -187,6 +189,34 @@ fn hardware_candidates(id: codec::Id, disabled: Option<&OsStr>) -> &'static [ffi
     &[]
 }
 
+fn device_backend(device: ffi::AVHWDeviceType) -> Option<DecodeBackend> {
+    use ffi::AVHWDeviceType::*;
+    match device {
+        AV_HWDEVICE_TYPE_D3D11VA => Some(DecodeBackend::D3d11va),
+        AV_HWDEVICE_TYPE_CUDA => Some(DecodeBackend::Cuda),
+        AV_HWDEVICE_TYPE_VAAPI => Some(DecodeBackend::Vaapi),
+        _ => None,
+    }
+}
+
+pub(crate) fn decode_capabilities() -> Result<MediaDecodeCapabilities> {
+    let codec = ffmpeg::decoder::find(codec::Id::H264).ok_or(ffmpeg::Error::DecoderNotFound)?;
+    let mut h264_hardware = Vec::new();
+    for index in 0.. {
+        // SAFETY: the registered decoder owns a static, null-terminated configuration list.
+        let config = unsafe { ffi::avcodec_get_hw_config(codec.as_ptr(), index).as_ref() };
+        let Some(config) = config else { break };
+        if config.methods & ffi::AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX as i32 != 0
+            && config.pix_fmt != ffi::AVPixelFormat::AV_PIX_FMT_NONE
+            && let Some(backend) = device_backend(config.device_type)
+            && !h264_hardware.contains(&backend)
+        {
+            h264_hardware.push(backend);
+        }
+    }
+    Ok(MediaDecodeCapabilities { h264_hardware })
+}
+
 struct Hardware {
     device: *mut ffi::AVBufferRef,
     format: ffi::AVPixelFormat,
@@ -216,7 +246,7 @@ impl Hardware {
         })
     }
 
-    fn download(&mut self, raw: &mut Video) -> Result<()> {
+    fn download(&mut self, raw: &mut Video) -> Result<DecodeBackend> {
         // SAFETY: the caller has received a live frame; software is our reusable destination.
         unsafe {
             let source = raw.as_mut_ptr();
@@ -224,9 +254,21 @@ impl Hardware {
                 return if (*source).format == self.format as i32 {
                     Err(fail("Hardware frame is missing its device context"))
                 } else {
-                    Ok(())
+                    Ok(DecodeBackend::Cpu)
                 };
             }
+            let backend = match (*source).format {
+                format if format == ffi::AVPixelFormat::AV_PIX_FMT_D3D11 as i32 => {
+                    DecodeBackend::D3d11va
+                }
+                format if format == ffi::AVPixelFormat::AV_PIX_FMT_CUDA as i32 => {
+                    DecodeBackend::Cuda
+                }
+                format if format == ffi::AVPixelFormat::AV_PIX_FMT_VAAPI as i32 => {
+                    DecodeBackend::Vaapi
+                }
+                _ => return Err(fail("Unexpected hardware frame pixel format")),
+            };
             let dest = self.software.as_mut_ptr();
             if dest.is_null() {
                 return Err(fail("Cannot allocate software download frame"));
@@ -243,8 +285,8 @@ impl Hardware {
             }
             ffi::av_frame_unref(source);
             ffi::av_frame_move_ref(source, dest);
+            Ok(backend)
         }
-        Ok(())
     }
 }
 
@@ -258,7 +300,11 @@ impl Drop for Hardware {
 fn open_codec(
     stream: &ffmpeg::Stream<'_>,
     allow_hardware: bool,
-) -> Result<(ffmpeg::decoder::Video, Option<Hardware>)> {
+) -> Result<(
+    ffmpeg::decoder::Video,
+    Option<Hardware>,
+    Option<DecodeFallback>,
+)> {
     let id = stream.parameters().id();
     let codec = ffmpeg::decoder::find(id).ok_or(ffmpeg::Error::DecoderNotFound)?;
     let open_with = |hardware: Option<&Hardware>| -> Result<_> {
@@ -282,24 +328,31 @@ fn open_codec(
         }
         Ok(ctx.decoder().open_as(codec)?.video()?)
     };
-    if allow_hardware {
-        let disabled = std::env::var_os("NVSF_DISABLE_HWDECODE");
-        for &device in hardware_candidates(id, disabled.as_deref()) {
-            for index in 0.. {
-                // SAFETY: codec is a registered decoder; configs are static and end at null.
-                let config = unsafe { ffi::avcodec_get_hw_config(codec.as_ptr(), index).as_ref() };
-                let Some(config) = config else { break };
-                if config.device_type == device
-                    && config.methods & ffi::AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX as i32 != 0
-                    && let Some(hardware) = Hardware::create(config)
-                    && let Ok(video) = open_with(Some(&hardware))
-                {
-                    return Ok((video, Some(hardware)));
-                }
+    let disabled = std::env::var_os("NVSF_DISABLE_HWDECODE");
+    let candidates = if allow_hardware {
+        hardware_candidates(id, disabled.as_deref())
+    } else {
+        &[]
+    };
+    for &device in candidates {
+        for index in 0.. {
+            // SAFETY: codec is a registered decoder; configs are static and end at null.
+            let config = unsafe { ffi::avcodec_get_hw_config(codec.as_ptr(), index).as_ref() };
+            let Some(config) = config else { break };
+            if config.device_type == device
+                && config.methods & ffi::AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX as i32 != 0
+                && let Some(hardware) = Hardware::create(config)
+                && let Ok(video) = open_with(Some(&hardware))
+            {
+                return Ok((video, Some(hardware), None));
             }
         }
     }
-    Ok((open_with(None)?, None))
+    Ok((
+        open_with(None)?,
+        None,
+        (!candidates.is_empty()).then_some(DecodeFallback::HardwareUnavailable),
+    ))
 }
 
 pub struct Decoder {
@@ -307,6 +360,7 @@ pub struct Decoder {
     input: ffmpeg::format::context::Input,
     codec: ffmpeg::decoder::Video,
     hardware: Option<Hardware>,
+    status: MediaDecodeStatus,
     scaler: DisplayScaler,
     replay_seek: Option<u64>,
     replay_frames: usize,
@@ -340,7 +394,7 @@ impl Decoder {
         let transform = DisplayTransform::from_stream(&stream)?;
         // SAFETY: the stream borrows this input; only the rational value is copied.
         let stream_sar = unsafe { (*stream.as_ptr()).sample_aspect_ratio.into() };
-        let (codec, hardware) = open_codec(&stream, allow_hardware)?;
+        let (codec, hardware, fallback) = open_codec(&stream, allow_hardware)?;
         display_size(codec.width(), codec.height(), ffmpeg::Rational(1, 1))?;
         let codec_sar = codec.aspect_ratio();
         Ok(Self {
@@ -348,6 +402,10 @@ impl Decoder {
             input,
             codec,
             hardware,
+            status: MediaDecodeStatus {
+                backend: None,
+                fallback,
+            },
             scaler: DisplayScaler::new()?,
             replay_seek: None,
             replay_frames: 0,
@@ -362,6 +420,10 @@ impl Decoder {
             draining: false,
             preview_frames: PreviewFrames::default(),
         })
+    }
+
+    pub(crate) fn status(&self) -> MediaDecodeStatus {
+        self.status
     }
 
     fn seek(&mut self, at: u64) -> Result<()> {
@@ -409,17 +471,16 @@ impl Decoder {
         cpu.replay_frames = self.replay_frames;
         cpu.replay_last = last;
         cpu.preview_frames = std::mem::take(&mut self.preview_frames);
+        cpu.status.fallback = Some(DecodeFallback::DecodeError);
         *self = cpu;
         Ok(())
     }
 
     fn next(&mut self) -> Result<Option<TimedFrame>> {
         let frame = match self.next_decoded() {
-            Err(error) if self.hardware.is_some() => {
-                let _ = writeln!(
-                    std::io::stderr().lock(),
-                    "WARNING: event=hwdecode_fallback reason={error}; using CPU"
-                );
+            Err(_) if self.hardware.is_some() => {
+                self.status.backend = None;
+                self.status.fallback = Some(DecodeFallback::DecodeError);
                 self.recover_cpu()?;
                 self.next_decoded()?
             }
@@ -441,9 +502,15 @@ impl Decoder {
             }
             match self.codec.receive_frame(&mut raw) {
                 Ok(()) => {
-                    if let Some(hardware) = &mut self.hardware {
-                        hardware.download(&mut raw)?;
-                    }
+                    let backend = if let Some(hardware) = &mut self.hardware {
+                        let backend = hardware.download(&mut raw)?;
+                        self.status.fallback = (backend == DecodeBackend::Cpu)
+                            .then_some(DecodeFallback::SoftwareFormat);
+                        backend
+                    } else {
+                        DecodeBackend::Cpu
+                    };
+                    self.status.backend = Some(backend);
                     let pts = raw.timestamp().or_else(|| raw.pts()).ok_or_else(|| {
                         fail("Frame has no presentation timestamp; accurate timing unavailable")
                     })?;

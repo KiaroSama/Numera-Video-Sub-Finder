@@ -1,8 +1,9 @@
 # Reviewed native dependency overlays
 
-These overlays retain the native feature set and dependency registry baseline
-`e456309491fd875487bf02b8a0dca76c1b1b00cc`. Only FFmpeg and Tesseract advance for
-upstream security maintenance. Recipes and patches derive from the corresponding
+These overlays retain dependency registry baseline
+`e456309491fd875487bf02b8a0dca76c1b1b00cc`. FFmpeg and Tesseract advance for
+upstream security maintenance; the Linux preview decode features added in
+Review 06 are described below. Recipes and patches derive from the corresponding
 [Microsoft vcpkg ports at that baseline](https://github.com/microsoft/vcpkg/tree/e456309491fd875487bf02b8a0dca76c1b1b00cc/ports).
 Each overlay preserves the MIT recipe license in `LICENSE.vcpkg.txt` and adds it
 to the installed copyright notice alongside the native source licenses.
@@ -40,7 +41,8 @@ FFmpeg retains thirteen unchanged baseline patches. Patch `0052` retains the
 Vulkan guard needed when Windows ARM64 disables the unstable scaler backend;
 its former `format.c` hunk is removed because `9.0.3` already defines
 `ff_sws_chroma_pos` outside `CONFIG_UNSTABLE`. The remaining patch applies to
-the new source. Cargo's FFmpeg wrapper and selected vcpkg features are unchanged.
+the new source. That security update preserved the selected vcpkg features;
+Review 06 explicitly enables the Linux decoder features below.
 The overlay retains the baseline Windows ARM64 host-tool workaround and writes
 FFmpeg's `VERSION` from the pinned release, preventing its version script from
 reporting an enclosing checkout's unrelated Git description.
@@ -50,6 +52,45 @@ or execution. Hosted Windows/Linux x64/ARM64 builds, loaded-version/ABI checks,
 decoder/scaler fixtures, multilingual OCR and GUI acceptance must pass on the
 candidate source. Native inventories bind both versions, source commits and
 every recipe/patch input hash; the changed inputs invalidate the cache key.
+
+## Linux hardware decode build contract
+
+The v0.9.0 decoder tries CUDA followed by VAAPI on Linux, but its original
+manifest selected neither FFmpeg feature. With autodetection disabled, the
+overlay explicitly disabled both backends, so a capable device could only
+reach CPU fallback. Review 06 selects `nvcodec` and `vaapi` using
+[Linux-only feature objects](https://learn.microsoft.com/en-us/vcpkg/reference/vcpkg-json#dependencies).
+The same feature set applies to Linux x64 and ARM64. Windows retains D3D11VA;
+the unsupported Windows ARM64 nvcodec feature is not selected.
+
+The unchanged registry baseline supplies
+[ffnvcodec 13.1.15.0](https://github.com/microsoft/vcpkg/tree/e456309491fd875487bf02b8a0dca76c1b1b00cc/ports/ffnvcodec)
+and [libva 2.24.1](https://github.com/microsoft/vcpkg/tree/e456309491fd875487bf02b8a0dca76c1b1b00cc/ports/libva).
+Their reviewed registry recipes retain upstream archive SHA-512 verification.
+The [pinned nv-codec headers' README](https://github.com/FFmpeg/nv-codec-headers/blob/n13.1.15.0/README)
+requires NVIDIA driver 610.0 or newer on Linux; an older or absent driver must
+leave the existing CPU fallback available.
+`ci/native-lock.json` records required backend names and dependency versions;
+`ci_native_video.rs` enforces the manifest selection, installed target-specific
+vcpkg versions, recipe hashes and retained package copyrights. The top-level
+manifest and native lock are native-inventory inputs as well as cache inputs.
+
+The pinned libva port requires system libdrm 2.4.75 or newer, so both hosted
+Linux prerequisite lists explicitly install `libdrm-dev`. Staging admits only
+the target-architecture Ubuntu `libdrm2` package's `libdrm.so.2`: its canonical
+system directory, package ownership/version/architecture, ELF machine, exact
+SONAME, regular-file size and copyright are checked before copying. The
+inventory records the source version/hash and retains the exact Ubuntu package
+copyright; the finalized runtime inventory separately hashes relocated bytes.
+The existing ELF dependency-closure allowlist is unchanged. No GPU vendor
+driver, arbitrary system library or toolkit is copied into the package.
+
+The native adapter regression enumerates the actual linked H.264 decoder's
+`avcodec_get_hw_config` entries and requires device-context-capable CUDA/VAAPI
+configs on Linux and D3D11VA on Windows. This proves compiled capability, not
+successful driver initialization or accelerated frame execution. The ordinary
+hosted extraction, preview fallback, relocation and package checks remain
+required on the candidate SHA; physical GPU/device qualification remains open.
 
 ### Tesseract native Windows ARM64 compatibility
 

@@ -2,6 +2,16 @@
   "schema": 1,
   "vcpkg_revision": "e456309491fd875487bf02b8a0dca76c1b1b00cc",
   "ffmpeg": "9.0.3",
+  "ffmpeg_preview_decode": {
+    "linux": ["cuda", "vaapi"],
+    "windows": ["d3d11va"]
+  },
+  "linux_video_dependencies": {
+    "ffnvcodec": "13.1.15.0",
+    "libva": "2.24.1",
+    "libdrm_minimum": "2.4.75",
+    "libdrm_soname": "libdrm.so.2"
+  },
   "tesseract": "5.5.5",
   "onnxruntime": "1.31.0",
   "ort": "2.0.0-rc.15",

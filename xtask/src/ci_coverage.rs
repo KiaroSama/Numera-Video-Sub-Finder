@@ -137,7 +137,7 @@ fn start(root: &Path) -> Result<()> {
             "install",
             "cargo-llvm-cov",
             "--version",
-            "0.9.1",
+            "0.9.2",
             "--locked",
             "--root",
             ".ci-work/tools",

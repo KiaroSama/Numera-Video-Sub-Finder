@@ -53,6 +53,7 @@ fn health_rejects_incompatible_abi_layout_architecture_and_native_versions() {
             avutil: 61,
             swscale: 10,
         },
+        decode_capabilities: None,
     };
     assert!(health.validate().is_ok());
     let mut wrong = health.clone();

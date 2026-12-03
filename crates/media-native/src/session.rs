@@ -1,4 +1,4 @@
-use super::{boundary, decoder::Decoder, fail, read_request, validate_path};
+use super::{boundary, decoder::Decoder, fail, read_request, send_json, validate_path};
 use nvsf_core::media_abi::*;
 use std::{ffi::c_void, panic::catch_unwind, path::Path};
 
@@ -60,6 +60,28 @@ pub unsafe extern "C" fn nvsf_media_session_frame(
             CONTINUE => Ok(CONTINUE),
             _ => Err(fail("Preview consumer rejected the frame")),
         }
+    })
+}
+
+/// # Safety
+/// `session` is a live handle exclusively borrowed on its opening thread. The callback and
+/// contexts stay live for this synchronous call and follow the shared borrowed-buffer contract.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nvsf_media_session_status_v1(
+    session: *mut c_void,
+    callback: Option<JsonCallback>,
+    context: *mut c_void,
+    error: Option<JsonCallback>,
+    error_context: *mut c_void,
+) -> i32 {
+    boundary(error, error_context, || {
+        let callback = callback.ok_or_else(|| fail("Missing preview status callback"))?;
+        // SAFETY: the caller guarantees a live, exclusively borrowed handle (or null).
+        let decoder = unsafe { session.cast::<Decoder>().as_ref() }
+            .ok_or_else(|| fail("Missing preview session"))?;
+        let status = decoder.status();
+        status.validate()?;
+        send_json(&status, callback, context)
     })
 }
 
