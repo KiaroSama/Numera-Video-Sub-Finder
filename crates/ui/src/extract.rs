@@ -69,16 +69,22 @@ pub fn Extract(ui: Ui) -> impl IntoView {
     view! {
         <div class="extract-grid" node_ref=split style=move ||format!("--inspector-w:{}px",inspector.get().unwrap_or(320).min(inspector_max.get()))>
             <ResizeHandle edge=Edge::Left size=sidebar max=sidebar_max/>
+            <aside id="tools-dock" class="tools-dock panel" aria-label="Canvas tools dock">
+                <crate::canvas_tools::CanvasTools ui/>
+            </aside>
+            <div class="extract-center">
             <section class="panel source-panel" aria-label="Video stage">
-                <div class="source-line">
-                    <strong dir="auto" title=move ||ui.source.with(|s|s.as_ref().map(|s|s.name.clone()).unwrap_or_default())>{move ||ui.source.with(|s|s.as_ref().map(|s|s.name.clone()).unwrap_or_else(||"No video selected".into()))}</strong>
-                    <span class="muted mono">{move ||ui.source.with(|s|s.as_ref().map(|s|format!("{} × {} · {}",s.media.width,s.media.height,s.media.codec)).unwrap_or_default())}</span>
+                <div class="panel-tabbar source-line">
+                    <span class="panel-tab active">"Program"</span>
+                    <strong class="source-name" dir="auto" title=move ||ui.source.with(|s|s.as_ref().map(|s|s.name.clone()).unwrap_or_default())>{move ||ui.source.with(|s|s.as_ref().map(|s|s.name.clone()).unwrap_or_else(||"No video selected".into()))}</strong>
+                    <span class="muted mono source-meta">{move ||ui.source.with(|s|s.as_ref().map(|s|format!("{} × {} · {}",s.media.width,s.media.height,s.media.codec)).unwrap_or_default())}</span>
                 </div>
                 <Preview ui editor=true/>
             </section>
+            </div>
             <ResizeHandle edge=Edge::Right size=inspector max=inspector_max/>
             <section id="extract-inspector" class="panel settings-panel" aria-label="Extraction inspector">
-                <div class="panel-heading"><h2>"Recognition"</h2></div>
+                <div class="panel-tabbar"><span class="panel-tab active">"Recognition"</span></div>
                 <div class="inspector-section">
                 <label for="language-search">"Subtitle language"</label>
                 <div class="language-picker">
@@ -209,8 +215,8 @@ pub fn Extract(ui: Ui) -> impl IntoView {
                 <button class="wide" disabled=move || ui.busy.get() on:click={move |_|ui.request::<Option<crate::ipc::Destination>>("choose_output",json!({}),move |d|if let Some(d)=d{ui.output.set(Some(d));})}>"Choose SRT destination"</button>
                 <p class="hint" dir="auto">{move ||ui.output.with(|d|d.as_ref().map(|d|d.name.clone()).unwrap_or_else(||"Choose where to save your subtitles.".into()))}</p>
                 <div class="action-stack">
-                    <button id="extract-start" class="primary wide" title="Extract subtitles (Ctrl+Enter)" disabled=move ||!ui.can_extract() on:click=move |_|ui.start_extraction()>"Extract subtitles "<span class="hotkey-hint">"(Ctrl+Enter)"</span></button>
-                    <button id="extract-queue" class="wide" title="Add to queue (Ctrl+Q)" disabled=move ||ui.busy.get()||ui.source.with(Option::is_none)||ui.output.with(Option::is_none) on:click=move |_|ui.add_queue()>"Add to queue "<span class="hotkey-hint">"(Ctrl+Q)"</span></button>
+                    <button id="extract-start" class="primary wide" title="Extract subtitles (Ctrl+Enter)" disabled=move ||!ui.can_extract() on:click=move |_|ui.start_extraction()>"Extract subtitles"</button>
+                    <button id="extract-queue" class="wide" title="Add to queue (Ctrl+Q)" disabled=move ||ui.busy.get()||ui.source.with(Option::is_none)||ui.output.with(Option::is_none) on:click=move |_|ui.add_queue()>"Add to queue"</button>
                 </div>
             </section>
         </div>
@@ -367,15 +373,14 @@ pub(crate) fn FocusHud(ui: Ui) -> impl IntoView {
         <Show when=move ||ui.studio.focus_mode.get()>
             <div class="focus-hud" role="group" aria-label="Focus mode controls">
                 <button type="button" disabled=move ||!ui.preview_controls_available() || ui.duration().is_none_or(|d|d<2)
-                    on:click=move |_|ui.toggle_play()>{move ||if ui.studio.playing.get(){"Pause"}else{"Play"}}
-                    " "<span class="hotkey-hint">"(Space)"</span></button>
-                <button type="button" disabled=move ||!ui.preview_controls_available() on:click=move |_|ui.step_frame(-1)>"Prev "<span class="hotkey-hint">"(←)"</span></button>
-                <button type="button" disabled=move ||!ui.preview_controls_available() on:click=move |_|ui.step_frame(1)>"Next "<span class="hotkey-hint">"(→)"</span></button>
-                <button type="button" aria-pressed=move ||ui.studio.zoom_tool.get().to_string() on:click=move |_|ui.toggle_zoom_tool()>"Zoom tool "<span class="hotkey-hint">"(Z)"</span></button>
-                <button type="button" aria-pressed=move ||ui.studio.exclusion_mode.get().to_string() on:click=move |_|ui.toggle_exclusion_mode()>"Exclude "<span class="hotkey-hint">"(E)"</span></button>
-                <button type="button" aria-pressed=move ||ui.studio.guides.get().to_string() on:click=move |_|ui.toggle_guides()>"Guides "<span class="hotkey-hint">"(G)"</span></button>
-                <button type="button" disabled=move ||!ui.can_undo() on:click=move |_|ui.undo()>"Undo "<span class="hotkey-hint">"(Ctrl+Z)"</span></button>
-                <button type="button" on:click=move |_|ui.toggle_focus_mode()>"Exit Focus "<span class="hotkey-hint">"(`)"</span></button>
+                    title="Play or pause (Space)" on:click=move |_|ui.toggle_play()>{move ||if ui.studio.playing.get(){"Pause"}else{"Play"}}</button>
+                <button type="button" disabled=move ||!ui.preview_controls_available() title="Previous frame (Left)" on:click=move |_|ui.step_frame(-1)>"Prev"</button>
+                <button type="button" disabled=move ||!ui.preview_controls_available() title="Next frame (Right)" on:click=move |_|ui.step_frame(1)>"Next"</button>
+                <button type="button" aria-pressed=move ||ui.studio.zoom_tool.get().to_string() title="Zoom tool (Z)" on:click=move |_|ui.toggle_zoom_tool()>"Zoom"</button>
+                <button type="button" aria-pressed=move ||ui.studio.exclusion_mode.get().to_string() title="Toggle exclusion mode (E)" on:click=move |_|ui.toggle_exclusion_mode()>"Exclude"</button>
+                <button type="button" aria-pressed=move ||ui.studio.guides.get().to_string() title="Toggle guides (G)" on:click=move |_|ui.toggle_guides()>"Guides"</button>
+                <button type="button" disabled=move ||!ui.can_undo() title="Undo (Ctrl+Z)" on:click=move |_|ui.undo()>"Undo"</button>
+                <button type="button" title="Exit focus mode (`)" on:click=move |_|ui.toggle_focus_mode()>"Exit Focus"</button>
             </div>
         </Show>
     }

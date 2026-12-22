@@ -19,12 +19,22 @@ pub(crate) fn region_crop(
     if invert {
         imageops::invert(&mut crop);
     }
+    let stride = width as usize * 3;
+    let raw = crop.as_mut();
     for exclusion in exclusions {
         let (ex, ey, ew, eh) = exclusion.pixels(image.width(), image.height())?;
-        for py in ey.max(y)..(ey + eh).min(y + height) {
-            for px in ex.max(x)..(ex + ew).min(x + width) {
-                crop.put_pixel(px - x, py - y, image::Rgb([0, 0, 0]));
-            }
+        let x0 = ex.max(x).saturating_sub(x) as usize;
+        let x1 = (ex + ew).min(x + width).saturating_sub(x) as usize;
+        let y0 = ey.max(y).saturating_sub(y) as usize;
+        let y1 = (ey + eh).min(y + height).saturating_sub(y) as usize;
+        if x1 <= x0 || y1 <= y0 {
+            continue;
+        }
+        let b0 = x0 * 3;
+        let b1 = x1 * 3;
+        for py in y0..y1 {
+            let row = py * stride;
+            raw[row + b0..row + b1].fill(0);
         }
     }
     Ok(crop)
@@ -71,16 +81,31 @@ pub(crate) fn detected_regions(
         .collect())
 }
 
+fn make_norm_lut(mean: f32, std: f32) -> [f32; 256] {
+    let mut lut = [0.0f32; 256];
+    for (i, slot) in lut.iter_mut().enumerate() {
+        *slot = (i as f32 / 255.0 - mean) / std;
+    }
+    lut
+}
+
 pub(crate) fn detector(image: &RgbImage) -> Result<Array4<f32>> {
     let (width, height) = detector_size(image.width(), image.height())?;
     let resized = imageops::resize(image, width, height, imageops::FilterType::Triangle);
-    let mut input = Array4::<f32>::zeros((1, 3, height as usize, width as usize));
-    let mean = [0.485, 0.456, 0.406];
-    let std = [0.229, 0.224, 0.225];
-    for (x, y, p) in resized.enumerate_pixels() {
-        for c in 0..3 {
-            input[[0, c, y as usize, x as usize]] =
-                (f32::from(p[2 - c]) / 255.0 - mean[c]) / std[c];
+    let w = width as usize;
+    let h = height as usize;
+    let plane = w * h;
+    let mut input = Array4::<f32>::zeros((1, 3, h, w));
+    let lut0 = make_norm_lut(0.485, 0.229);
+    let lut1 = make_norm_lut(0.456, 0.224);
+    let lut2 = make_norm_lut(0.406, 0.225);
+    if let Some(slice) = input.as_slice_mut() {
+        let (ch0, rest) = slice.split_at_mut(plane);
+        let (ch1, ch2) = rest.split_at_mut(plane);
+        for (i, rgb) in resized.as_raw().chunks_exact(3).enumerate() {
+            ch0[i] = lut0[usize::from(rgb[2])];
+            ch1[i] = lut1[usize::from(rgb[1])];
+            ch2[i] = lut2[usize::from(rgb[0])];
         }
     }
     Ok(input)
@@ -90,10 +115,25 @@ pub(crate) fn recognition(crop: &RgbImage) -> Result<Array4<f32>> {
     let (width, padded) = recognition_size(crop.width(), crop.height())?;
     // Linear filter family; byte parity with OpenCV INTER_LINEAR remains separately qualified.
     let resized = imageops::resize(crop, width, 48, imageops::FilterType::Triangle);
-    let mut input = Array4::<f32>::zeros((1, 3, 48, padded as usize));
-    for (x, y, p) in resized.enumerate_pixels() {
-        for c in 0..3 {
-            input[[0, c, y as usize, x as usize]] = (f32::from(p[2 - c]) / 255.0 - 0.5) / 0.5;
+    let w = width as usize;
+    let pad = padded as usize;
+    let plane = 48 * pad;
+    let mut input = Array4::<f32>::zeros((1, 3, 48, pad));
+    let lut = make_norm_lut(0.5, 0.5);
+    if let Some(slice) = input.as_slice_mut() {
+        let (ch0, rest) = slice.split_at_mut(plane);
+        let (ch1, ch2) = rest.split_at_mut(plane);
+        let raw = resized.as_raw();
+        let src_stride = w * 3;
+        for y in 0..48 {
+            let dst_row = y * pad;
+            let src_row = &raw[y * src_stride..(y + 1) * src_stride];
+            for (x, rgb) in src_row.chunks_exact(3).enumerate() {
+                let idx = dst_row + x;
+                ch0[idx] = lut[usize::from(rgb[2])];
+                ch1[idx] = lut[usize::from(rgb[1])];
+                ch2[idx] = lut[usize::from(rgb[0])];
+            }
         }
     }
     Ok(input)

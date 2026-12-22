@@ -1,0 +1,92 @@
+name: Publish coverage badge
+on:
+  workflow_dispatch:
+    inputs:
+      verify_run_id:
+        description: Verified Final verification run ID on main
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: pages-badges
+  cancel-in-progress: false
+jobs:
+  build-badge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Download verified coverage receipt and build Pages bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          VERIFY_RUN_ID: ${{ inputs.verify_run_id }}
+        run: |
+          set -euo pipefail
+          test -n "${VERIFY_RUN_ID}"
+          run_json="$(gh api "repos/${REPO}/actions/runs/${VERIFY_RUN_ID}")"
+          conclusion="$(jq -r '.conclusion // "none"' <<<"$run_json")"
+          head_sha="$(jq -r '.head_sha' <<<"$run_json")"
+          test "$conclusion" = "success"
+          mkdir -p _site/badges _tmp
+          gh run download "$VERIFY_RUN_ID" --repo "$REPO" --dir _tmp --pattern "*linux-x64*"
+          cov_file="$(find _tmp -name coverage.json | head -n 1)"
+          test -n "$cov_file" && test -f "$cov_file"
+          python3 - "$cov_file" "$head_sha" <<'PY'
+          import json, sys, pathlib
+          data = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          sha = sys.argv[2]
+          if data.get("source_sha") != sha:
+              raise SystemExit(f"coverage.json SHA mismatch: {data.get('source_sha')} != {sha}")
+          ratio = float(data["coverage"])
+          pct = ratio * 100.0
+          msg = f"{pct:.2f}%"
+          color = "brightgreen" if ratio > 0.85 else "red"
+          hex_color = "#16a34a" if ratio > 0.85 else "#dc2626"
+          badge = {
+              "schemaVersion": 1,
+              "label": "coverage",
+              "message": msg,
+              "color": color,
+              "namedLogo": "",
+              "style": "flat-square",
+          }
+          out_dir = pathlib.Path("_site/badges")
+          (out_dir / "coverage.json").write_text(json.dumps(badge, indent=2) + "\n", encoding="utf-8")
+          svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="128" height="20" role="img" aria-label="coverage: {msg}">
+          <title>coverage: {msg}</title>
+          <g shape-rendering="crispEdges">
+            <rect width="66" height="20" fill="#555"/>
+            <rect x="66" width="62" height="20" fill="{hex_color}"/>
+          </g>
+          <g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" text-rendering="geometricPrecision" font-size="110">
+            <text x="330" y="140" transform="scale(.1)" textLength="540">coverage</text>
+            <text x="970" y="140" transform="scale(.1)" textLength="500">{msg}</text>
+          </g>
+          </svg>'''
+          (out_dir / "coverage.svg").write_text(svg, encoding="utf-8")
+          pathlib.Path("_site/index.html").write_text(
+              f"<!doctype html><meta charset='utf-8'><title>Coverage badge</title><p>coverage: {msg} ({sha[:12]})</p>",
+              encoding="utf-8",
+          )
+          print(f"Generated coverage badge: {msg} ({color}) for {sha}")
+          PY
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: _site
+  deploy:
+    needs: build-badge
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

@@ -224,9 +224,13 @@ fn verify_studio_v2(driver: &Driver) -> Result<serde_json::Value> {
     let focus_escape = menu_key(driver, "Escape", false)?;
     driver.wait(normal, 5)?;
     driver.wait(r#"
-        const shell=document.querySelector('.stage-body > #canvas-tools[aria-orientation=vertical] + .preview-shell');
-        const tools=shell?.previousElementSibling, viewport=shell?.querySelector('.preview-viewport');
-        return !!viewport && tools.getBoundingClientRect().right<=viewport.getBoundingClientRect().left+1
+        const dock=document.querySelector('.extract-grid > #tools-dock');
+        const tools=dock?.querySelector('#canvas-tools[aria-orientation=vertical]');
+        const shell=document.querySelector('.source-panel .preview-shell');
+        const viewport=shell?.querySelector('.preview-viewport');
+        return !!dock && !!tools && !!shell && !!viewport
+            && !shell.contains(tools) && !document.querySelector('.source-panel')?.contains(tools)
+            && dock.getBoundingClientRect().right<=shell.getBoundingClientRect().left+1
             && ['tool-select','tool-region','tool-hand','zoom-tool-toggle','tool-reset-view','canvas-tools-resize'].every(id=>tools.querySelector('#'+id));
     "#, 5)?;
     let zoom_key = physical_key(driver, "ظ", "KeyZ")?;

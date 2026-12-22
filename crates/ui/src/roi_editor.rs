@@ -496,15 +496,17 @@ mod dom {
             let remove_disabled = !excluded && c.regions.len() == 1;
             view! {
                 <div class="region-row" class:selected=move ||ui.studio.roi.get()==Some(id)>
-                    <button class="region-select" type="button" aria-pressed=move ||if ui.studio.roi.get()==Some(id){"true"}else{"false"}
-                        on:click=move |_|ui.studio.roi.set(Some(id))>{format!("{kind} {number}")}</button>
-                    <input aria-label=field prop:value=format!("{:.4},{:.4},{:.4},{:.4}",rect.x,rect.y,rect.width,rect.height)
+                    <div class="region-row-head">
+                        <button class="region-select" type="button" aria-pressed=move ||if ui.studio.roi.get()==Some(id){"true"}else{"false"}
+                            on:click=move |_|ui.studio.roi.set(Some(id))>{format!("{kind} {number}")}</button>
+                        <button type="button" class="region-remove" aria-label=remove disabled=remove_disabled on:click=move |_|{ui.remove_region(id);}>"Remove"</button>
+                    </div>
+                    <input class="region-coords mono" aria-label=field prop:value=format!("{:.4}, {:.4}, {:.4}, {:.4}",rect.x,rect.y,rect.width,rect.height)
                         on:focus=move |_|ui.studio.roi.set(Some(id))
                         on:change={move |e|match event_target_value(&e).parse::<Rect>() {
                             Ok(rect)=>ui.update_region(id,rect),
                             Err(error)=>ui.error.set(Some(error.to_string())),
                         }}/>
-                    <button type="button" aria-label=remove disabled=remove_disabled on:click=move |_|{ui.remove_region(id);}>"Remove"</button>
                 </div>
             }
         }).collect_view()

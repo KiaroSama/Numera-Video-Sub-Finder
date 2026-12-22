@@ -70,7 +70,8 @@ impl std::str::FromStr for Rect {
         let n: Vec<f64> = s
             .split(',')
             .map(|s| {
-                s.parse()
+                s.trim()
+                    .parse()
                     .map_err(|_| Error::Invalid("ROI expects x,y,width,height".into()))
             })
             .collect::<Result<_>>()?;
@@ -78,5 +79,20 @@ impl std::str::FromStr for Rect {
             return Err(Error::Invalid("ROI expects four normalized values".into()));
         }
         Self::new(n[0], n[1], n[2], n[3])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Rect;
+
+    #[test]
+    fn parses_spaced_and_compact_coordinates() {
+        let spaced: Rect = "0.0000, 0.7000, 1.0000, 0.3000".parse().unwrap();
+        let compact: Rect = "0,0.7,1,0.3".parse().unwrap();
+        assert_eq!(spaced, compact);
+        assert!(Rect::default().validate().is_ok());
+        assert!("0, 0.7, 1".parse::<Rect>().is_err());
+        assert!("0, 0.7, 1.2, 0.3".parse::<Rect>().is_err());
     }
 }

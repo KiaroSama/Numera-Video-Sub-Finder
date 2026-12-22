@@ -3,7 +3,7 @@ description: Extract burned-in subtitles from one video or a list of videos.
 argument-hint: "<video or list of videos> [language] [output]"
 ---
 
-Requires nvsf CLI v0.9.0 on 64-bit Windows or Linux.
+Requires nvsf CLI v0.9.1 on 64-bit Windows or Linux.
 
 Use the `numera-video-sub-finder` skill for `$ARGUMENTS`. Confirm the source paths, subtitle language and output paths. Run `nvsf doctor --format json` and probe the source if its video stream is uncertain. For a shared desktop queue or project directory, check `NVSF_DATA_ROOT` first.
 

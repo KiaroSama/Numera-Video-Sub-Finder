@@ -31,9 +31,19 @@ fn rail(driver: &Driver) -> Result<Value> {
     ))?;
     driver.wait(&format!("const t=document.querySelector('#canvas-tools');return t.getBoundingClientRect().width>{before}+35&&[...t.querySelectorAll('.tool-label')].some(l=>l.getClientRects().length&&getComputedStyle(l).visibility==='visible'&&l.textContent.trim()==='Region');"),5)?;
     let expanded = driver.script(width)?;
+    let separation = driver.script(
+        "const dock=document.querySelector('#tools-dock')?.getBoundingClientRect(),preview=document.querySelector('.preview-shell')?.getBoundingClientRect();return {dockRight:dock?.right??null,previewLeft:preview?.left??null,outside:!!dock&&!!preview&&dock.right<=preview.left+1};",
+    )?;
+    if separation["outside"] != true {
+        return Err(
+            format!("Tools dock overlaps or sits inside preview shell: {separation}").into(),
+        );
+    }
     driver.script("document.querySelector('#canvas-tools-resize').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));return true;")?;
     driver.wait(&format!("const t=document.querySelector('#canvas-tools');return Math.abs(t.getBoundingClientRect().width-{before})<1&&![...t.querySelectorAll('.tool-label')].some(l=>l.getClientRects().length&&getComputedStyle(l).visibility==='visible');"),5)?;
-    Ok(json!({"before":before,"expanded":expanded,"restored":driver.script(width)?}))
+    Ok(
+        json!({"before":before,"expanded":expanded,"separation":separation,"restored":driver.script(width)?}),
+    )
 }
 
 const ZOOM: &str = "const f=document.querySelector('.frame'),v=document.querySelector('.preview-viewport'),r=f.getBoundingClientRect();return {percent:parseFloat(f.style.getPropertyValue('--zoom-width')),width:r.width,x:r.x,y:r.y,scroll:[v.scrollLeft,v.scrollTop]};";

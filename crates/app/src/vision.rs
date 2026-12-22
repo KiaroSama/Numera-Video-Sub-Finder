@@ -1,7 +1,6 @@
 use crate::{Result, fail};
 use image::RgbImage;
 use ndarray::ArrayViewD;
-use std::collections::VecDeque;
 
 pub fn db_regions(
     output: ArrayViewD<'_, f32>,
@@ -20,39 +19,62 @@ pub fn db_regions(
     {
         return Err(fail("Detector output exceeds limit"));
     }
+    let plane = output.as_slice();
+    let at = |x: usize, y: usize| -> f32 {
+        match plane {
+            Some(slice) => slice[y * width + x],
+            None => output[[0, 0, y, x]],
+        }
+    };
     let mut seen = vec![false; width * height];
+    let mut stack = Vec::new();
     let mut boxes = Vec::new();
     for y in 0..height {
+        let row_offset = y * width;
         for x in 0..width {
-            let index = y * width + x;
-            if seen[index] || output[[0, 0, y, x]] < 0.3 {
+            let index = row_offset + x;
+            if seen[index] || at(x, y) < 0.3 {
                 continue;
             }
-            let mut q = VecDeque::from([(x, y)]);
+            stack.clear();
+            stack.push((x, y));
             seen[index] = true;
             let (mut left, mut top, mut right, mut bottom) = (x, y, x, y);
-            let mut sum = 0.0;
-            let mut count = 0;
-            while let Some((x, y)) = q.pop_front() {
-                left = left.min(x);
-                top = top.min(y);
-                right = right.max(x);
-                bottom = bottom.max(y);
-                sum += output[[0, 0, y, x]];
+            let mut sum = 0.0f32;
+            let mut count = 0usize;
+            while let Some((cx, cy)) = stack.pop() {
+                left = left.min(cx);
+                top = top.min(cy);
+                right = right.max(cx);
+                bottom = bottom.max(cy);
+                sum += at(cx, cy);
                 count += 1;
-                for (nx, ny) in [
-                    (x.saturating_sub(1), y),
-                    (x + 1, y),
-                    (x, y.saturating_sub(1)),
-                    (x, y + 1),
-                ] {
-                    if nx >= width || ny >= height {
-                        continue;
-                    }
-                    let i = ny * width + nx;
-                    if !seen[i] && output[[0, 0, ny, nx]] >= 0.3 {
+                if cx > 0 {
+                    let i = cy * width + (cx - 1);
+                    if !seen[i] && at(cx - 1, cy) >= 0.3 {
                         seen[i] = true;
-                        q.push_back((nx, ny));
+                        stack.push((cx - 1, cy));
+                    }
+                }
+                if cx + 1 < width {
+                    let i = cy * width + (cx + 1);
+                    if !seen[i] && at(cx + 1, cy) >= 0.3 {
+                        seen[i] = true;
+                        stack.push((cx + 1, cy));
+                    }
+                }
+                if cy > 0 {
+                    let i = (cy - 1) * width + cx;
+                    if !seen[i] && at(cx, cy - 1) >= 0.3 {
+                        seen[i] = true;
+                        stack.push((cx, cy - 1));
+                    }
+                }
+                if cy + 1 < height {
+                    let i = (cy + 1) * width + cx;
+                    if !seen[i] && at(cx, cy + 1) >= 0.3 {
+                        seen[i] = true;
+                        stack.push((cx, cy + 1));
                     }
                 }
             }
@@ -84,15 +106,15 @@ pub fn db_regions(
 pub fn signature(image: &RgbImage) -> Vec<u8> {
     image::imageops::resize(image, 64, 16, image::imageops::FilterType::Triangle).into_raw()
 }
+
 pub fn changed(a: &[u8], b: &[u8], threshold: f32) -> bool {
     if a.len() != b.len() || a.is_empty() {
         return true;
     }
-    let delta = a
+    let total: u64 = a
         .iter()
         .zip(b)
-        .map(|(a, b)| f32::from(a.abs_diff(*b)))
-        .sum::<f32>()
-        / a.len() as f32;
-    delta > threshold
+        .map(|(&lhs, &rhs)| u64::from(lhs.abs_diff(rhs)))
+        .sum();
+    (total as f32 / a.len() as f32) > threshold
 }

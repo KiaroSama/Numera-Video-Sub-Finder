@@ -75,7 +75,10 @@ fn zoom_to(zoom: RwSignal<u32>, scroller: Div, value: u32) {
 }
 
 fn span_style(start: u64, end: u64, duration: u64) -> String {
-    let duration = duration.max(1) as f64;
+    if duration == 0 {
+        return "left:0%;width:100%".into();
+    }
+    let duration = duration as f64;
     format!(
         "left:{}%;width:{}%",
         start as f64 / duration * 100.0,
@@ -341,7 +344,7 @@ pub(crate) fn TimelineEditor(ui: Ui) -> impl IntoView {
                                 let step=step.get().max(1);
                                 (0..=(duration/step).min(2048)).map(|index|index*step).collect::<Vec<_>>()
                             } key=|at|*at children=move |at|view!{
-                                <span class="ocr-ruler-tick" style:left=move ||format!("{}%",at as f64/ui.duration().unwrap_or(1).max(1) as f64*100.0)>
+                                <span class="ocr-ruler-tick" class:tick-start=move ||at == 0 style:left=move ||format!("{}%",at as f64/ui.duration().unwrap_or(1).max(1) as f64*100.0)>
                                     {move ||ruler_label(at,step.get())}
                                 </span>
                             }/>
@@ -364,7 +367,7 @@ pub(crate) fn TimelineEditor(ui: Ui) -> impl IntoView {
                                 <button class="ocr-whole-range" type="button" disabled=disabled
                                     style=move ||ui.config.with(|config|span_style(config.start_ms,config.end_ms.unwrap_or(ui.duration().unwrap_or(0)),ui.duration().unwrap_or(0)))
                                     title="Create an editable OCR clip from the marked I/O range" on:click=move |_|add_range()>
-                                    "Whole range · Add an OCR clip to edit"
+                                    {move || if ui.duration().is_some() { "Whole range · Add an OCR clip to edit" } else { "Open a video to edit OCR clips" }}
                                 </button>
                             </Show>
                             <For each=move ||ui.config.with(|config|config.timeline.iter().cloned().enumerate().collect::<Vec<_>>())

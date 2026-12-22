@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "name": "numera-video-sub-finder",
+  "displayName": "Numera Video Sub Finder",
+  "version": "0.9.1",
+  "description": "Extract burned-in subtitles locally, resume batches, and review or export subtitle projects with the nvsf CLI.",
+  "compat": { "source": "native", "manifestDir": ".muse-plugin" },
+  "capabilities": {
+    "skills": [
+      { "id": "numera-video-sub-finder", "path": "skills/numera-video-sub-finder/SKILL.md" }
+    ]
+  }
+}

@@ -44,6 +44,13 @@ const PLUGIN_MANIFESTS: &[&str] = &[
     ".cursor-plugin/plugin.json",
     ".cursor-plugin/marketplace.json",
     ".antigravity-plugin/plugin.json",
+    ".copilot-plugin/plugin.json",
+    ".devin-plugin/plugin.json",
+    ".hermes-plugin/plugin.yaml",
+    ".kimi-plugin/plugin.json",
+    ".muse-plugin/plugin.json",
+    ".muse-plugin/marketplace.json",
+    "gemini-extension.json",
     "plugin.json",
 ];
 const RELEASE_DOCS: &[&str] = &[
@@ -53,6 +60,11 @@ const RELEASE_DOCS: &[&str] = &[
     "commands/nvsf-extract.md",
     "commands/nvsf-project.md",
     "commands/nvsf-queue.md",
+];
+const HARNESS_DOCS: &[&str] = &[
+    ".opencode/INSTALL.md",
+    ".opencode/opencode.json",
+    ".pi/extensions/INSTALL.md",
 ];
 
 fn is_excluded_path(file: &str) -> bool {
@@ -178,6 +190,19 @@ fn validate_codex_marketplace_policies(text: &str) -> Result<(), Box<dyn Error>>
 }
 
 fn versioned_plugin(path: &str, text: &str, version: &str) -> Result<(), Box<dyn Error>> {
+    if path.ends_with(".yaml") {
+        let name_ok = text
+            .lines()
+            .any(|l| l.trim() == format!("name: {PLUGIN_NAME}"));
+        let ver_ok = text.lines().any(|l| {
+            l.trim() == format!("version: \"{version}\"")
+                || l.trim() == format!("version: {version}")
+        });
+        if !name_ok || !ver_ok {
+            return Err(format!("Plugin YAML in {path} must match workspace {version}").into());
+        }
+        return Ok(());
+    }
     let json: serde_json::Value = serde_json::from_str(text)?;
     let entry = if path.ends_with("/marketplace.json") {
         let mut matching = json["plugins"]
@@ -215,7 +240,11 @@ pub fn verify() -> Result<(), Box<dyn Error>> {
     }
 
     let version = env!("CARGO_PKG_VERSION");
-    for path in PLUGIN_MANIFESTS.iter().chain(RELEASE_DOCS) {
+    for path in PLUGIN_MANIFESTS
+        .iter()
+        .chain(RELEASE_DOCS)
+        .chain(HARNESS_DOCS)
+    {
         if !file_set.contains(path) {
             return Err(format!(
                 "Release plugin or skill file missing from tracked source: {path}"

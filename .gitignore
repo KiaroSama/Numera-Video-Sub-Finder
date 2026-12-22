@@ -53,6 +53,9 @@ Thumbs.db
 /.agents/plugins/*
 !/.agents/plugins/marketplace.json
 
+# Keep local OpenCode runtime plugin bridges untracked while publishing portable skill metadata
+/.opencode/plugins/
+
 # Hook Maker: local/private files (auto-managed)
 /.env
 /.env.*

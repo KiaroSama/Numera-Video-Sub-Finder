@@ -9,7 +9,7 @@ license.workspace = true
 nvsf-core.workspace = true
 nvsf-app.workspace = true
 flate2 = "=1.1.11"
-tar = "=0.4.46"
+tar = "=0.4.47"
 serde.workspace = true
 serde_json.workspace = true
 clap.workspace = true

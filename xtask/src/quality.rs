@@ -57,7 +57,7 @@ fn coverage_scoped(
     let measured = crate::coverage_scope::counts(&scope.measured(&files)?);
     let ratio = measured.covered as f64 / measured.lines as f64;
     let critical_ratio = measured.critical_covered as f64 / measured.critical_lines as f64;
-    let native_pass = ratio >= 0.80 && critical_ratio >= 0.90;
+    let native_pass = ratio > 0.85 && critical_ratio >= 0.90;
     let record = json!({
         "schema":1,"source_sha":std::env::var("GITHUB_SHA")?,
         "scope":"native-owned-source-with-reviewed-external-boundaries",
@@ -228,7 +228,7 @@ mod tests {
             assert!(error.to_string().contains("Coverage below retained floors"));
             let report: serde_json::Value =
                 serde_json::from_slice(&std::fs::read(&output).unwrap()).unwrap();
-            assert!(report["coverage"].as_f64().unwrap() > 0.80, "{helper}");
+            assert!(report["coverage"].as_f64().unwrap() > 0.85, "{helper}");
             assert_eq!(report["critical_coverage"], 0.5, "{helper}");
             assert_eq!(report["measured"]["critical_lines"], 2, "{helper}");
             assert_eq!(report["excluded_lines"], 0, "{helper}");

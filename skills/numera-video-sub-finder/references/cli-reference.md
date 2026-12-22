@@ -2,7 +2,7 @@
 
 Exact command, flag, JSON output, and exit-code specification for `nvsf` (`crates/cli/`).
 
-Requires nvsf CLI v0.9.0 on 64-bit Windows or Linux.
+Requires nvsf CLI v0.9.1 on 64-bit Windows or Linux.
 
 The CLI skill is available for Claude Code, Codex, Cursor, Antigravity and Agent Plugins 1.0 hosts. See the [agent plugin installation guide](../../../docs/installation.md#agent-plugins). The skill uses the local `nvsf` executable and needs no MCP server.
 
@@ -81,7 +81,7 @@ Checks CLI version, build commit SHA, OS/architecture, paths, native runtime dia
 Stdout JSON:
 ```json
 {
-  "version": "0.9.0",
+  "version": "0.9.1",
   "source_sha": "...",
   "os": "windows",
   "architecture": "x86_64",

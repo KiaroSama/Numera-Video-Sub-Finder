@@ -190,7 +190,7 @@ pub fn release(reports: &Path, source: &str) -> Result<()> {
         }
     }
     for (metric, floor) in [
-        ("coverage", 0.80),
+        ("coverage", 0.85),
         ("critical_coverage", 0.90),
         ("changed_line_coverage", 0.90),
         ("critical_mutation", 0.80),

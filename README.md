@@ -4,7 +4,9 @@
 
 # Numera Video Sub Finder
 
-[![Final verification on main](https://github.com/KiaroSama/Numera-Video-Sub-Finder/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/KiaroSama/Numera-Video-Sub-Finder/actions/workflows/verify.yml)
+[![CI status on main](https://img.shields.io/github/actions/workflow/status/KiaroSama/Numera-Video-Sub-Finder/verify.yml?branch=main&label=CI&style=flat-square)](https://github.com/KiaroSama/Numera-Video-Sub-Finder/actions/workflows/verify.yml)
+[![Code coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fkiarosama.github.io%2FNumera-Video-Sub-Finder%2Fbadges%2Fcoverage.json&style=flat-square)](docs/validation.md)
+[![Gitleaks secret scan](https://img.shields.io/github/actions/workflow/status/KiaroSama/Numera-Video-Sub-Finder/gitleaks.yml?branch=main&label=Gitleaks&style=flat-square)](https://github.com/KiaroSama/Numera-Video-Sub-Finder/actions/workflows/gitleaks.yml)
 [![License GPL-3.0-or-later](https://img.shields.io/github/license/KiaroSama/Numera-Video-Sub-Finder?style=flat-square&color=2563eb)](LICENSE)
 [![Latest Git tag](https://img.shields.io/github/v/tag/KiaroSama/Numera-Video-Sub-Finder?style=flat-square&color=059669&label=tag)](https://github.com/KiaroSama/Numera-Video-Sub-Finder/tags)
 [![Rust 1.100.1 toolchain](https://img.shields.io/badge/rust-1.100.1-8b5cf6?style=flat-square)](rust-toolchain.toml)
@@ -16,8 +18,7 @@
 [![Tauri 2 desktop shell](https://img.shields.io/badge/Tauri-2-0d9488?style=flat-square)](crates/desktop/Cargo.toml)
 [![Leptos Rust and WebAssembly UI](https://img.shields.io/badge/UI-Leptos%20%7C%20WASM-dc2626?style=flat-square)](crates/ui/Cargo.toml)
 [![Native FFmpeg media decoding](https://img.shields.io/badge/media-FFmpeg-16a34a?style=flat-square)](vcpkg.json)
-[![ONNX Runtime OCR](https://img.shields.io/badge/OCR-ONNX%20Runtime-4b5563?style=flat-square)](ci/native-lock.json)
-[![Tesseract verifier](https://img.shields.io/badge/verifier-Tesseract-7c2d12?style=flat-square)](ci/tessdata.json)
+[![ONNX Runtime and Tesseract OCR](https://img.shields.io/badge/OCR-ONNX%20%7C%20Tesseract-4b5563?style=flat-square)](ci/native-lock.json)
 [![Support donations](https://img.shields.io/badge/Support-donations-d04a9a?style=flat-square)](#donate)
 
 </div>
@@ -37,6 +38,15 @@ The four native 64-bit targets are Windows x64, Windows ARM64, Linux x64 and Lin
 ## Releases and Tags
 
 The 0.x series increments the minor version. The badge shows the latest [GitHub tag](https://github.com/KiaroSama/Numera-Video-Sub-Finder/tags), including tags for development releases. Find downloads on [GitHub Releases](https://github.com/KiaroSama/Numera-Video-Sub-Finder/releases). The verification badge tracks `main`. Check the linked run's commit SHA before relying on it for a newer commit.
+
+### What's new in v0.9.1
+
+- Studio v5 adopts FilmCraft and EffectCraft's flat graphite panels. Active tools, the playhead, timecode, panel tabs, and focus rings use Studio Blue; Numera Crimson stays on the logo and **Extract subtitles**.
+- The vertical tool dock now lives in its own resizable panel outside the video frame, between the left sidebar and the Program monitor. Inline shortcut labels moved to tooltips and `F1`, region coordinates take a full second row without truncating, and the empty timeline renders without clipping.
+- Review 06 fixes ship in this release: Linux FFmpeg hardware decode features, structured preview backend diagnostics, clearing failed scrub thumbnails, bounded large non-Range media streaming, all 14 main verification statuses, and dynamic sanitizer test discovery.
+- Hot paths in `vision::changed`, `vision::db_regions`, `preprocessing::detector`, `preprocessing::recognition`, and `region_crop` now use integer accumulation, 256-entry lookup tables, contiguous slice writes, and row fills to cut per-frame overhead.
+- Safe Rust and CI updates include `serde 1.0.230`, `serde_json 1.0.157`, `chrono 0.4.46`, `tokio 1.55.0`, `ctrlc 3.5.4`, `minisign-verify 0.3.2`, `tar 0.4.47`, `tauri 2.13.1`, `tauri-build 2.8.1`, `tauri-cli 2.13.1`, `trunk 0.22.3`, `cargo-deny 0.22.3`, and `codeql-action 4.39.7`. The CI coverage floor moved above 85%, and Gitleaks runs on every push.
+- Plugin manifests now cover all 14 harnesses (adding Copilot, Devin, Hermes, Kimi, Muse, OpenCode, Pi, and Gemini CLI), all synced to `0.9.1`.
 
 ### What's new in v0.9.0
 

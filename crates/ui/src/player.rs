@@ -411,7 +411,7 @@ pub(crate) fn Preview(ui: Ui, #[prop(optional)] editor: bool) -> impl IntoView {
     view! {
         {if editor {view! {
             <crate::extract::VideoStage>
-                <div class="stage-body"><crate::canvas_tools::CanvasTools ui/>{stage}</div>
+                <div class="stage-body">{stage}</div>
             </crate::extract::VideoStage>
         }.into_any()} else {stage.into_any()}}
         {editor.then(||view! {
@@ -440,18 +440,18 @@ pub(crate) fn Preview(ui: Ui, #[prop(optional)] editor: bool) -> impl IntoView {
                 <output class="mono">{move ||format!("{} / {}",helpers::time_label(ui.time.get()),ui.duration().map(helpers::time_label).unwrap_or_else(||"--:--:--.---".into()))}</output>
             </div>
             <div class="button-row transport-keys">
-                <button id={editor.then_some("preview-play")} title="Play or pause (Space)" aria-pressed=move ||ui.studio.playing.get().to_string() disabled=move ||disabled()||ui.duration().is_none_or(|duration|duration<2)
-                    on:click=move |_|ui.toggle_play()>{move ||if ui.studio.playing.get(){"Pause"}else{"Play"}}" "<span class="hotkey-hint">"(Space)"</span></button>
-                <button id={editor.then_some("preview-stop")} disabled=disabled on:click=move |_|ui.stop_playback()>"Stop "<span class="hotkey-hint">"(S)"</span></button>
-                <button disabled=disabled on:click=move |_|ui.step(-10000)>"−10s "<span class="hotkey-hint">"(J)"</span></button>
-                <button title="Jump back one second (Shift+Left)" disabled=disabled on:click=move |_|ui.step(-1000)>"−1s "<span class="hotkey-hint">"(Shift+←)"</span></button>
-                <button data-testid="previous-frame" title="Previous frame (Left)" disabled=disabled on:click=move |_|ui.step_frame(-1)>"Prev "<span class="hotkey-hint">"(←)"</span></button>
-                <button data-testid="next-frame" title="Next frame (Right)" disabled=disabled on:click=move |_|ui.step_frame(1)>"Next "<span class="hotkey-hint">"(→)"</span></button>
-                <button title="Jump forward one second (Shift+Right)" disabled=disabled on:click=move |_|ui.step(1000)>"+1s "<span class="hotkey-hint">"(Shift+→)"</span></button>
-                <button disabled=disabled on:click=move |_|ui.step(10000)>"+10s "<span class="hotkey-hint">"(L)"</span></button>
+                <button id={editor.then_some("preview-play")} class="transport-play" title="Play or pause (Space)" aria-pressed=move ||ui.studio.playing.get().to_string() disabled=move ||disabled()||ui.duration().is_none_or(|duration|duration<2)
+                    on:click=move |_|ui.toggle_play()>{move ||if ui.studio.playing.get(){"Pause"}else{"Play"}}</button>
+                <button id={editor.then_some("preview-stop")} title="Stop playback (S)" disabled=disabled on:click=move |_|ui.stop_playback()>"Stop"</button>
+                <button title="Jump back 10 seconds (J)" disabled=disabled on:click=move |_|ui.step(-10000)>"−10s"</button>
+                <button title="Jump back one second (Shift+Left)" disabled=disabled on:click=move |_|ui.step(-1000)>"−1s"</button>
+                <button data-testid="previous-frame" title="Previous frame (Left)" disabled=disabled on:click=move |_|ui.step_frame(-1)>"Prev"</button>
+                <button data-testid="next-frame" title="Next frame (Right)" disabled=disabled on:click=move |_|ui.step_frame(1)>"Next"</button>
+                <button title="Jump forward one second (Shift+Right)" disabled=disabled on:click=move |_|ui.step(1000)>"+1s"</button>
+                <button title="Jump forward 10 seconds (L)" disabled=disabled on:click=move |_|ui.step(10000)>"+10s"</button>
                 {editor.then(||view! {
-                    <button id="set-start" title="Mark timeline In (I)" disabled=disabled on:click=move |_|ui.mark_range(false)>"Mark In "<span class="hotkey-hint">"(I)"</span></button>
-                    <button id="set-end" title="Mark timeline Out (O)" disabled=disabled on:click=move |_|ui.mark_range(true)>"Mark Out "<span class="hotkey-hint">"(O)"</span></button>
+                    <button id="set-start" title="Mark timeline In (I)" disabled=disabled on:click=move |_|ui.mark_range(false)>"Mark In"</button>
+                    <button id="set-end" title="Mark timeline Out (O)" disabled=disabled on:click=move |_|ui.mark_range(true)>"Mark Out"</button>
                 })}
                 <button id={editor.then_some("preview-audio")} type="button" class="preview-audio" title="Audio on/off (M)" aria-label="Preview audio"
                     aria-pressed=move ||ui.studio.audio_enabled.get().to_string() disabled=disabled on:click=move |_|ui.toggle_audio()>
@@ -491,15 +491,15 @@ pub(crate) fn Preview(ui: Ui, #[prop(optional)] editor: bool) -> impl IntoView {
             <button aria-label="Pan preview right" disabled=move ||ui.studio.zoom.get()==100 on:click=move |_|pan(120,0)>"Right"</button>
             <button aria-label="Pan preview up" disabled=move ||ui.studio.zoom.get()==100 on:click=move |_|pan(0,-120)>"Up"</button>
             <button aria-label="Pan preview down" disabled=move ||ui.studio.zoom.get()==100 on:click=move |_|pan(0,120)>"Down"</button>
-            {(!editor).then(||view! { <button title="Reset zoom (Ctrl+0)" on:click=move |_|ui.change_zoom(0)>"Reset view "<span class="hotkey-hint">"(Ctrl+0)"</span></button> })}
+            {(!editor).then(||view! { <button title="Reset zoom (Ctrl+0)" on:click=move |_|ui.change_zoom(0)>"Reset view"</button> })}
             {editor.then(||view! {
                 <button id="focus-mode-toggle" aria-pressed=move ||ui.studio.focus_mode.get().to_string()
-                    title="Fullscreen focus mode (`)" on:click=move |_|ui.toggle_focus_mode()>"Focus "<span class="hotkey-hint">"(`)"</span></button>
+                    title="Fullscreen focus mode (`)" on:click=move |_|ui.toggle_focus_mode()>"Focus"</button>
             })}
         </div>
         {editor.then(||view! {<div class="canvas-options">
-            <label class="check draw-mode"><input type="checkbox" prop:checked=move ||ui.studio.exclusion_mode.get() on:change=move |_|ui.toggle_exclusion_mode()/><span>"Draw exclusion instead of subtitle region "<span class="hotkey-hint">"(E)"</span></span></label>
-            <label class="check guides-toggle"><input type="checkbox" prop:checked=move ||ui.studio.guides.get() on:change=move |_|ui.toggle_guides()/><span>"Guides "<span class="hotkey-hint">"(G)"</span></span></label>
+            <label class="check draw-mode" title="Draw exclusion instead of subtitle region (E)"><input type="checkbox" prop:checked=move ||ui.studio.exclusion_mode.get() on:change=move |_|ui.toggle_exclusion_mode()/><span>"Exclude region"</span></label>
+            <label class="check guides-toggle" title="Toggle guides (G)"><input type="checkbox" prop:checked=move ||ui.studio.guides.get() on:change=move |_|ui.toggle_guides()/><span>"Guides"</span></label>
         </div>})}
         </div>
     }
