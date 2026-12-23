@@ -106,7 +106,10 @@ impl Driver {
                         } : null,
                         noticePresent: !!document.querySelector('.toast-stack .toast-item.notice'),
                         notificationsOpen: !!document.querySelector('#notifications-panel:not([hidden])'),
-                        updateBannerPresent: !!document.querySelector('.update-banner')
+                        updateBannerPresent: !!document.querySelector('.update-banner'),
+                        bodyLen: document.body?.innerHTML?.length ?? 0, bodySample: (document.body?.innerHTML || '').slice(0, 240),
+                        hasBindings: !!window.wasmBindings, hasE2e: !!window.__NVSF_E2E__,
+                        scripts: [...document.querySelectorAll('script')].map(s => [s.type, s.src || null, s.textContent?.length ?? 0])
                     };
                     "#,
                 );
