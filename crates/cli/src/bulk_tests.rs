@@ -439,3 +439,80 @@ fn bulk_validation_extensions_inputs_planning_and_exit_codes() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn discover_inputs_execute_pool_cancel_and_batch_concurrent_paths() {
+    let dir = temp_root();
+    let empty_args = BulkArgs {
+        inputs: vec![],
+        inputs_file: None,
+        input_dir: None,
+        extensions: "mp4,mkv".into(),
+        output_dir: None,
+        format: "srt".into(),
+        language: "en".into(),
+        device: "cpu".into(),
+        quality: "balanced".into(),
+        roi: vec![],
+        exclude: vec![],
+        start_ms: 0,
+        end_ms: None,
+        segment: vec![],
+        threads: 1,
+        concurrency: 2,
+        fail_fast: false,
+        resume: false,
+        overwrite: false,
+        normalize_persian: false,
+        min_confidence: 0.7,
+        gpu_required: false,
+        accelerator_required: false,
+        bom: false,
+        crlf: false,
+    };
+    assert!(discover_inputs(&empty_args).is_err());
+
+    let f1 = dir.join("one.mp4");
+    let f2 = dir.join("two.mkv");
+    let ignored = dir.join("notes.txt");
+    std::fs::write(&f1, b"not-media-1").expect("f1");
+    std::fs::write(&f2, b"not-media-2").expect("f2");
+    std::fs::write(&ignored, b"ignore").expect("ignored");
+
+    let list_file = dir.join("list.txt");
+    std::fs::write(
+        &list_file,
+        format!("# comment\n\n{}\n{}\n", f1.display(), f1.display()),
+    )
+    .expect("list");
+    let mut args = empty_args;
+    args.inputs = vec![f1.clone()];
+    args.inputs_file = Some(list_file);
+    args.input_dir = Some(dir.clone());
+    let found = discover_inputs(&args).expect("discover");
+    assert_eq!(found.len(), 2);
+
+    // Empty pool returns empty vec without spawning threads.
+    let control = Control::default();
+    let empty_res = execute_pool(vec![], 2, false, &control, &|_, _| panic!("must not run"));
+    assert!(empty_res.is_empty());
+
+    // Pre-cancelled pool marks jobs cancelled with exit code 5.
+    control.cancel.store(true, Ordering::Release);
+    let jobs = vec![(f1.clone(), dir.join("one.srt"), ExtractConfig::default())];
+    let cancelled = execute_pool(jobs, 1, false, &control, &|_, _| panic!("must not run"));
+    assert_eq!(cancelled.len(), 1);
+    assert_eq!(cancelled[0].status, "cancelled");
+    assert_eq!(cancelled[0].exit_code, 5);
+
+    // run_batch_concurrent validates concurrency and isolates corrupt media failures.
+    let fresh_control = Control::default();
+    assert!(
+        run_batch_concurrent(&[f1.clone()], &dir, "en", 0, Some(&dir), &fresh_control).is_err()
+    );
+    let batch_code =
+        run_batch_concurrent(&[f1, f2], &dir, "en", 2, Some(&dir), &fresh_control).expect("batch");
+    assert_ne!(batch_code, 0);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

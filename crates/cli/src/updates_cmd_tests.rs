@@ -222,3 +222,23 @@ fn updates_verify_and_bounded_reader_enforce_integrity_and_limits() {
 
     let _ = std::fs::remove_dir_all(&paths.root);
 }
+
+#[test]
+fn check_updates_respects_cancel_and_download_refuses_existing_destination() {
+    let paths = temp_paths();
+    let cancelled = Control::default();
+    cancelled.cancel.store(true, Ordering::Release);
+    let err = check_updates(&paths, "portable", &cancelled).expect_err("must cancel");
+    assert!(matches!(err, AppError::Cancelled));
+
+    let offer = sample_offer("tok-exists", None);
+    save_cached_offer(&paths, &offer).expect("save offer");
+    let existing = paths.root.join("existing.AppImage");
+    std::fs::write(&existing, b"keep-me").expect("write existing");
+    let control = Control::default();
+    let err = download_update(&paths, "tok-exists", true, Some(&existing), false, &control)
+        .expect_err("existing destination must fail without overwrite");
+    assert!(err.to_string().contains("overwrite"));
+
+    let _ = std::fs::remove_dir_all(&paths.root);
+}

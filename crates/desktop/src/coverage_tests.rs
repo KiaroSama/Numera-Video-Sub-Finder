@@ -327,3 +327,162 @@ fn files_updates_and_state_helpers_cover_validation_and_error_paths() {
         .store(false, Ordering::Release);
     assert!(host.shutdown());
 }
+
+#[test]
+fn runtime_repair_visual_retry_recognition_and_host_guards_fail_closed() {
+    let (dir, app) = workspace();
+    let host = app.state::<Host>();
+
+    // runtime_manager::repair_runtimes requires consent and clean unsaved state.
+    let err = tauri::async_runtime::block_on(crate::runtime_manager::repair_runtimes(
+        host.clone(),
+        false,
+    ))
+    .expect_err("consent required");
+    assert!(err.contains("approval"));
+    host.0.unsaved.store(true, Ordering::Release);
+    assert!(
+        tauri::async_runtime::block_on(crate::runtime_manager::repair_runtimes(host.clone(), true))
+            .is_err()
+    );
+    host.0.unsaved.store(false, Ordering::Release);
+
+    // visual_retry::propose_visual_retry fail-closed branches (no AI/network).
+    let valid_rect = Rect::default();
+    assert!(
+        tauri::async_runtime::block_on(visual_retry::propose_visual_retry(
+            host.clone(),
+            "missing".into(),
+            1,
+            0,
+            valid_rect,
+            false,
+            None,
+        ))
+        .is_err()
+    );
+    let bad_rect = Rect {
+        x: 0.9,
+        y: 0.9,
+        width: 0.5,
+        height: 0.5,
+    };
+    assert!(
+        tauri::async_runtime::block_on(visual_retry::propose_visual_retry(
+            host.clone(),
+            "missing".into(),
+            1,
+            0,
+            bad_rect,
+            true,
+            None,
+        ))
+        .is_err()
+    );
+    assert!(
+        tauri::async_runtime::block_on(visual_retry::propose_visual_retry(
+            host.clone(),
+            "missing".into(),
+            1,
+            0,
+            valid_rect,
+            true,
+            None,
+        ))
+        .is_err()
+    );
+    let src = dir.path().join("fake-vid.mp4");
+    std::fs::write(&src, b"not-a-real-video").expect("write fake vid");
+    let token = host.token("src");
+    lock(&host.0.sources)
+        .unwrap()
+        .insert(token.clone(), src.clone());
+    assert!(
+        tauri::async_runtime::block_on(visual_retry::propose_visual_retry(
+            host.clone(),
+            token.clone(),
+            1,
+            0,
+            valid_rect,
+            true,
+            None,
+        ))
+        .is_err()
+    );
+    let mut proj = project();
+    proj.source_hash = "0".repeat(64);
+    lock(&host.0.project).unwrap().replace(proj.clone());
+    let err = tauri::async_runtime::block_on(visual_retry::propose_visual_retry(
+        host.clone(),
+        token.clone(),
+        1,
+        0,
+        valid_rect,
+        true,
+        None,
+    ))
+    .expect_err("hash mismatch");
+    assert!(err.contains("fingerprint"));
+
+    proj.source_hash = nvsf_app::storage::hash_file(&src).expect("hash");
+    lock(&host.0.project).unwrap().replace(proj);
+    host.0.model_cancel.store(true, Ordering::Release);
+    let err = tauri::async_runtime::block_on(visual_retry::propose_visual_retry(
+        host.clone(),
+        token.clone(),
+        1,
+        0,
+        valid_rect,
+        true,
+        None,
+    ))
+    .expect_err("pre-cancelled");
+    assert!(err.contains("cancelled"));
+    host.0.model_cancel.store(false, Ordering::Release);
+
+    // recognition::suggest_regions rejects unknown language, missing token, busy, and corrupt video.
+    assert!(
+        tauri::async_runtime::block_on(crate::recognition::suggest_regions(
+            host.clone(),
+            token.clone(),
+            "no-such-lang".into(),
+        ))
+        .is_err()
+    );
+    assert!(
+        tauri::async_runtime::block_on(crate::recognition::suggest_regions(
+            host.clone(),
+            "missing".into(),
+            "en".into(),
+        ))
+        .is_err()
+    );
+    host.0.model_busy.store(true, Ordering::Release);
+    assert!(
+        tauri::async_runtime::block_on(crate::recognition::suggest_regions(
+            host.clone(),
+            token.clone(),
+            "en".into(),
+        ))
+        .is_err()
+    );
+    assert!(host.ensure_idle().is_err());
+    assert!(!host.shutdown());
+    host.0.model_busy.store(false, Ordering::Release);
+
+    // Corrupt non-media source fails cleanly in suggest_regions.
+    assert!(
+        tauri::async_runtime::block_on(crate::recognition::suggest_regions(
+            host.clone(),
+            token,
+            "en".into(),
+        ))
+        .is_err()
+    );
+
+    // Host destination missing token and source_busy shutdown guard.
+    assert!(host.destination("missing-out").is_err());
+    host.0.source_busy.store(true, Ordering::Release);
+    assert!(!host.shutdown());
+    host.0.source_busy.store(false, Ordering::Release);
+}

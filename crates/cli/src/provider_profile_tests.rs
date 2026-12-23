@@ -199,3 +199,71 @@ fn evidence_identity_and_runtime_metadata_fail_closed() {
     files.detector = absolute_directory().join("bad\nname.json");
     assert!(build_record("cuda", true, &files, &cuda, &cuda).is_err());
 }
+
+#[test]
+fn validate_new_directory_and_write_evidence_enforce_directory_and_file_guards() {
+    let base = std::env::temp_dir().join(format!("nvsf-prof-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).expect("create temp base");
+
+    // Existing dir rejected; non-existent child accepted.
+    assert!(validate_new_directory(&base).is_err());
+    let run_dir = base.join("fresh-run");
+    assert!(validate_new_directory(&run_dir).is_ok());
+
+    std::fs::create_dir_all(&run_dir).expect("create run dir");
+    let det_path = run_dir.join("detector.json");
+    let rec_path = run_dir.join("recognizer.json");
+    std::fs::write(
+        &det_path,
+        trace("CUDAExecutionProvider", "det/Conv_kernel_time", "Conv"),
+    )
+    .expect("write detector");
+    std::fs::write(
+        &rec_path,
+        trace("CUDAExecutionProvider", "rec/MatMul_kernel_time", "MatMul"),
+    )
+    .expect("write recognizer");
+
+    let profile_files = ProfileFiles {
+        detector: det_path.clone(),
+        recognizer: rec_path.clone(),
+        runtime_build: "ORT fixture build".into(),
+    };
+    let evidence_path =
+        write_evidence(&run_dir, "cuda", true, &profile_files).expect("write evidence");
+    let raw = std::fs::read(&evidence_path).expect("read evidence");
+    let parsed: serde_json::Value = serde_json::from_slice(&raw).expect("parse evidence");
+    assert_eq!(parsed["schema"], 1);
+    assert_eq!(parsed["requested_device"], "cuda");
+    assert_eq!(parsed["strict"], true);
+    assert_eq!(
+        parsed["detector"]["profile"]["sha256"]
+            .as_str()
+            .map(str::len),
+        Some(64)
+    );
+    // Second write must fail because create_new forbids overwriting evidence.
+    assert!(write_evidence(&run_dir, "cuda", true, &profile_files).is_err());
+
+    // Directory instead of regular file rejected.
+    let sub_dir = run_dir.join("not-a-file");
+    std::fs::create_dir_all(&sub_dir).expect("create sub dir");
+    assert!(read_profile(&run_dir.canonicalize().expect("canon"), &sub_dir).is_err());
+
+    // File escaping reserved directory rejected.
+    let outside = base.join("outside.json");
+    std::fs::write(&outside, b"[]").expect("write outside");
+    assert!(read_profile(&run_dir.canonicalize().expect("canon"), &outside).is_err());
+
+    // Oversized file exceeding PROFILE_LIMIT rejected.
+    let huge = run_dir.join("huge.json");
+    let huge_file = std::fs::File::create(&huge).expect("create huge");
+    huge_file
+        .set_len(profiles::PROFILE_LIMIT as u64 + 1)
+        .expect("set len");
+    drop(huge_file);
+    assert!(read_profile(&run_dir.canonicalize().expect("canon"), &huge).is_err());
+
+    let _ = std::fs::remove_dir_all(&base);
+}

@@ -166,3 +166,117 @@ fn queue_validation_error_truncation_and_failure_isolation() {
     drop(store);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn queue_add_checkpoint_running_guards_and_run_options() {
+    let dir = temp_root();
+    let rel = absolutize_output(Path::new("nested-missing/out.srt")).expect("rel abs");
+    assert!(rel.is_absolute());
+    assert!(rel.ends_with(Path::new("nested-missing").join("out.srt")));
+
+    let video = dir.join("sample.mp4");
+    std::fs::write(&video, b"video-data").expect("write video");
+    let out = dir.join("sample.srt");
+    let mut store = QueueStore::open(&dir).expect("open store");
+
+    // Input directory rejected.
+    assert!(add_record(&mut store, &dir, make_args(dir.clone(), out.clone())).is_err());
+
+    // Invalid config (threads = 0) rejected.
+    let mut bad_cfg = make_args(video.clone(), out.clone());
+    bad_cfg.threads = 0;
+    assert!(add_record(&mut store, &dir, bad_cfg).is_err());
+
+    // Mismatched checkpoint path rejected.
+    let wrong_cp = dir.join("wrong.nvsf.json");
+    std::fs::write(&wrong_cp, b"{}").expect("write wrong cp");
+    let mut bad_cp_args = make_args(video.clone(), out.clone());
+    bad_cp_args.checkpoint = Some(wrong_cp);
+    assert!(add_record(&mut store, &dir, bad_cp_args).is_err());
+
+    // Matching checkpoint with mismatched source hash rejected.
+    let cp = out.with_extension("nvsf.json");
+    let cfg = ExtractConfig {
+        input: utf8_path(&video).expect("utf8"),
+        output: utf8_path(&out).expect("utf8"),
+        ..Default::default()
+    };
+    let mut project = completed_project(&cfg, true);
+    storage::save_project(&project, &cp).expect("save mismatch project");
+    let mut mismatch_args = make_args(video.clone(), out.clone());
+    mismatch_args.checkpoint = Some(cp.clone());
+    assert!(add_record(&mut store, &dir, mismatch_args).is_err());
+
+    // Matching checkpoint with real source hash and explicit ROI succeeds.
+    project.source_hash = storage::hash_file(&video).expect("hash");
+    storage::save_project(&project, &cp).expect("save matching project");
+    let mut ok_args = make_args(video.clone(), out.clone());
+    ok_args.checkpoint = Some(cp.clone());
+    ok_args.roi = vec![Rect::default()];
+    let rec = add_record(&mut store, &dir, ok_args).expect("add with checkpoint");
+    assert_eq!(rec.checkpoint.as_deref(), Some(cp.as_path()));
+
+    // Auto-detected existing checkpoint succeeds when checkpoint arg is None.
+    let out2 = dir.join("sample2.srt");
+    let cp2 = out2.with_extension("nvsf.json");
+    storage::save_project(&project, &cp2).expect("save auto cp");
+    let rec2 = add_record(&mut store, &dir, make_args(video.clone(), out2)).expect("auto cp");
+    assert_eq!(rec2.checkpoint.as_deref(), Some(cp2.as_path()));
+
+    // Invalid concurrency rejected.
+    let control = Control::default();
+    assert!(
+        run_records(&mut store, None, 0, false, &control, |c, _| Ok(
+            completed_project(&c, true)
+        ))
+        .is_err()
+    );
+    assert!(
+        run_records(&mut store, None, 9, false, &control, |c, _| Ok(
+            completed_project(&c, true)
+        ))
+        .is_err()
+    );
+
+    // Missing selected_id rejected; valid selected_id runs only that entry.
+    assert!(
+        run_records(&mut store, Some("missing"), 1, false, &control, |c, _| Ok(
+            completed_project(&c, true)
+        ))
+        .is_err()
+    );
+    let (_, code) = run_records(&mut store, Some(&rec.id), 1, false, &control, |c, _| {
+        Ok(completed_project(&c, true))
+    })
+    .expect("run single");
+    assert_eq!(code, 0);
+    assert_eq!(store.file.records[0].state, "completed");
+    assert_eq!(store.file.records[1].state, "queued");
+
+    // Pre-cancelled run marks queued record cancelled.
+    control.cancel.store(true, Ordering::Release);
+    let (_, cancel_code) = run_records(&mut store, Some(&rec2.id), 1, false, &control, |c, _| {
+        Ok(completed_project(&c, true))
+    })
+    .expect("run cancelled");
+    assert_eq!(cancel_code, 5);
+    assert_eq!(store.file.records[1].state, "cancelled");
+
+    // Running entry cannot be removed or cleared.
+    store.file.records[0].state = "running".into();
+    assert!(remove_record(&mut store, &rec.id).is_err());
+    let cleared = clear_records(&mut store, "all").expect("clear non-running");
+    assert_eq!(cleared, 1);
+    assert_eq!(store.file.records.len(), 1);
+
+    // Queue entry limit (100) enforced.
+    while store.file.records.len() < MAX_ENTRIES {
+        let mut r = store.file.records[0].clone();
+        r.id = format!("pad-{}", store.file.records.len());
+        store.file.records.push(r);
+    }
+    assert!(add_record(&mut store, &dir, make_args(video, dir.join("overflow.srt"))).is_err());
+
+    drop(store);
+    let _ = std::fs::remove_dir_all(&dir);
+}

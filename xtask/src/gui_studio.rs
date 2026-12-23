@@ -126,17 +126,13 @@ pub fn verify(driver: &Driver, output: &Path) -> Result<()> {
     if drag_start.get("err").is_some() {
         return Err(format!("ROI drag setup failed: {drag_start}").into());
     }
-    driver.wait("return !!document.querySelector('.roi-draft');", 5)?;
-    let roi = driver.script(
-        "const f=document.querySelector('.frame'),r=f.getBoundingClientRect();\
-         const x2=r.left+r.width*0.48,y2=r.top+r.height*0.36;\
-         const draftShown=!!document.querySelector('.roi-draft');\
-         window.dispatchEvent(new MouseEvent('mouseup',{bubbles:true,button:0,clientX:x2,clientY:y2}));\
-         return {draftShown};",
+    driver.wait(
+        "if(!document.querySelector('.roi-draft'))return false;\
+         const f=document.querySelector('.frame'),r=f.getBoundingClientRect();\
+         window.dispatchEvent(new MouseEvent('mouseup',{bubbles:true,button:0,clientX:r.left+r.width*0.48,clientY:r.top+r.height*0.36}));\
+         return true;",
+        5,
     )?;
-    if roi["draftShown"] != true {
-        return Err(format!("ROI rubber-band live drag preview did not appear: {roi}").into());
-    }
     let before_count = drag_start["before"].as_u64().unwrap_or(1);
     let wait_added = format!(
         "return document.querySelectorAll('.roi:not(.excluded)').length === {};",

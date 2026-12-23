@@ -336,9 +336,12 @@ pub fn layout(driver: &Driver, output: &Path) -> Result<()> {
 }
 
 fn skip_link(driver: &Driver, output: &Path) -> Result<()> {
-    driver.wait("const link=document.querySelector('.skip-link');link.focus();return document.activeElement===link&&link.matches(':focus');", 5)?;
+    driver.wait(
+        "const link=document.querySelector('.skip-link');link.focus();const r=link.getBoundingClientRect();return document.activeElement===link&&link.matches(':focus')&&r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight;",
+        5,
+    )?;
     let receipt = driver.script(r#"
-        const link=document.querySelector('.skip-link'),r=link.getBoundingClientRect();
+        const link=document.querySelector('.skip-link');link.focus();const r=link.getBoundingClientRect();
         const points=[[r.left+r.width/2,r.top+r.height/2],[r.left+12,r.top+12],[r.right-12,r.top+12]];
         return {method:'programmatic focus, rendered hit testing, and DOM link activation; native Tab traversal unverified',
             previousHash:location.hash,

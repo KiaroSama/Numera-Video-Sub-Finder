@@ -574,3 +574,27 @@ impl Ui {
         }
     }
 }
+
+#[cfg(test)]
+mod ruler_unit_tests {
+    use super::RulerUnit;
+
+    #[test]
+    fn ruler_unit_labels_codes_and_formatting_cover_all_units() {
+        let expected = [
+            ("px", "Pixels"),
+            ("mm", "Millimeters"),
+            ("cm", "Centimeters"),
+            ("in", "Inches"),
+            ("pt", "Points"),
+            ("pc", "Picas"),
+            ("%", "Percent"),
+        ];
+        for (unit, (code, label)) in RulerUnit::ALL.iter().zip(expected) {
+            assert_eq!(unit.code(), code);
+            assert_eq!(unit.label(), label);
+            assert!(unit.per_pixel(1000.0) > 0.0);
+            assert!(!unit.format(96.0, 192.0).is_empty());
+        }
+    }
+}

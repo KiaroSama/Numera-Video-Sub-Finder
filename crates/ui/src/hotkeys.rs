@@ -627,4 +627,82 @@ mod tests {
             Some(Action::Extract)
         );
     }
+
+    #[test]
+    fn physical_keys_alt_shortcuts_and_composition_guards_cover_mappings() {
+        let cases = [
+            ("", "x", "x"),
+            ("KeyA", "", "a"),
+            ("KeyB", "", "b"),
+            ("KeyC", "", "c"),
+            ("KeyD", "", "d"),
+            ("KeyE", "", "e"),
+            ("KeyF", "", "f"),
+            ("KeyG", "", "g"),
+            ("KeyH", "", "h"),
+            ("KeyI", "", "i"),
+            ("KeyJ", "", "j"),
+            ("KeyK", "", "k"),
+            ("KeyL", "", "l"),
+            ("KeyM", "", "m"),
+            ("KeyN", "", "n"),
+            ("KeyO", "", "o"),
+            ("KeyP", "", "p"),
+            ("KeyQ", "", "q"),
+            ("KeyR", "", "r"),
+            ("KeyS", "", "s"),
+            ("KeyT", "", "t"),
+            ("KeyU", "", "u"),
+            ("KeyV", "", "v"),
+            ("KeyW", "", "w"),
+            ("KeyX", "", "x"),
+            ("KeyY", "", "y"),
+            ("KeyZ", "", "z"),
+            ("Digit0", "", "0"),
+            ("Numpad0", "", "0"),
+            ("Digit1", "", "1"),
+            ("Digit2", "", "2"),
+            ("Digit3", "", "3"),
+            ("Digit4", "", "4"),
+            ("Digit5", "", "5"),
+            ("Digit6", "", "6"),
+            ("Backquote", "", "`"),
+            ("BracketLeft", "", "["),
+            ("BracketRight", "", "]"),
+            ("Equal", "", "="),
+            ("NumpadAdd", "", "="),
+            ("Minus", "", "-"),
+            ("NumpadSubtract", "", "-"),
+            ("Space", "", " "),
+            ("ArrowLeft", "", "ArrowLeft"),
+            ("ArrowRight", "", "ArrowRight"),
+            ("Home", "", "Home"),
+            ("End", "", "End"),
+            ("Delete", "", "Delete"),
+            ("Backspace", "", "Backspace"),
+            ("Enter", "", "Enter"),
+            ("Escape", "", "Escape"),
+            ("F1", "", "F1"),
+            ("F12", "", ""),
+        ];
+        for (code, key, expected) in cases {
+            assert_eq!(resolve_physical_key(code, key), expected, "{code}");
+        }
+        assert_eq!(
+            shortcut_with_alt("KeyN", "n", false, false, true, false),
+            Some(Action::Notifications)
+        );
+        assert_eq!(
+            shortcut_with_alt("KeyN", "n", true, false, true, false),
+            None
+        );
+        assert_eq!(
+            shortcut_with_alt("KeyX", "x", false, false, true, false),
+            None
+        );
+        assert!(blocks_composition(true, false, false, "KeyA"));
+        assert!(blocks_composition(false, true, true, "KeyA"));
+        assert!(blocks_composition(false, true, false, "F12"));
+        assert!(!blocks_composition(false, true, false, "KeyA"));
+    }
 }
