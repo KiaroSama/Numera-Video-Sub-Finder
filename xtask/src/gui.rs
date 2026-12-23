@@ -108,7 +108,7 @@ impl Driver {
                         notificationsOpen: !!document.querySelector('#notifications-panel:not([hidden])'),
                         updateBannerPresent: !!document.querySelector('.update-banner'),
                         bodyLen: document.body?.innerHTML?.length ?? 0, bodySample: (document.body?.innerHTML || '').slice(0, 240),
-                        hasBindings: !!window.wasmBindings, hasE2e: !!window.__NVSF_E2E__, panic: window.__NVSF_PANIC__ ?? window.__NVSF_JS_ERR__ ?? null,
+                        hasBindings: !!window.wasmBindings, hasE2e: !!window.__NVSF_E2E__, panic: window.__NVSF_PANIC__ ?? window.__NVSF_JS_ERR__ ?? null, step: window.__NVSF_STEP__ ?? null,
                         scripts: [...document.querySelectorAll('script')].map(s => [s.type, s.src || null, s.textContent?.length ?? 0])
                     };
                     "#,

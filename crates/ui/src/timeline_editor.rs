@@ -103,6 +103,7 @@ fn ruler_label(time: u64, step: u64) -> String {
 
 #[component]
 pub(crate) fn TimelineEditor(ui: Ui) -> impl IntoView {
+    crate::app::mount_trace("timeline");
     let selected = RwSignal::new(None::<usize>);
     let razor = RwSignal::new(false);
     let snap = RwSignal::new(true);

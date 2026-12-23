@@ -350,6 +350,7 @@ fn enable_pan(
 
 #[component]
 pub(crate) fn Preview(ui: Ui, #[prop(optional)] editor: bool) -> impl IntoView {
+    crate::app::mount_trace("preview");
     let viewport = NodeRef::<leptos::html::Div>::new();
     let (begin_pan, panning) = enable_pan(ui, viewport);
     let timeline = NodeRef::<leptos::html::Input>::new();

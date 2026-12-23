@@ -37,6 +37,7 @@ const FIT: &str = "tool-reset-view";
 
 #[component]
 pub(crate) fn CanvasTools(ui: Ui) -> impl IntoView {
+    crate::app::mount_trace("canvas-tools");
     let width = ui.studio.tools_width;
     let set_width = move |value: i32| width.set(value.clamp(48, 168));
     let active = RwSignal::new(0_usize);

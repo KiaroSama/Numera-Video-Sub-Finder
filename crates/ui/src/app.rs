@@ -16,6 +16,16 @@ use serde_json::json;
 use wasm_bindgen::{JsCast, closure::Closure};
 use wasm_bindgen_futures::spawn_local;
 
+pub(crate) fn mount_trace(step: &str) {
+    if let Some(window) = web_sys::window() {
+        let _ = js_sys::Reflect::set(
+            &window,
+            &"__NVSF_STEP__".into(),
+            &wasm_bindgen::JsValue::from_str(step),
+        );
+    }
+}
+
 pub fn mount() {
     std::panic::set_hook(Box::new(|info| {
         if let Some(window) = web_sys::window() {
@@ -24,6 +34,27 @@ pub fn mount() {
         }
     }));
     if let Some(window) = web_sys::window() {
+        let on_err = Closure::<dyn FnMut(web_sys::Event)>::new(move |event: web_sys::Event| {
+            if let Some(win) = web_sys::window() {
+                let msg = ["message", "filename", "lineno", "error"]
+                    .iter()
+                    .map(|k| {
+                        let v = js_sys::Reflect::get(&event, &(*k).into())
+                            .map(|v| format!("{v:?}"))
+                            .unwrap_or_default();
+                        format!("{k}={v}")
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let _ = js_sys::Reflect::set(
+                    &win,
+                    &"__NVSF_JS_ERR__".into(),
+                    &wasm_bindgen::JsValue::from_str(&msg),
+                );
+            }
+        });
+        let _ = window.add_event_listener_with_callback("error", on_err.as_ref().unchecked_ref());
+        on_err.forget();
         let on_rej = Closure::<dyn FnMut(web_sys::Event)>::new(move |event: web_sys::Event| {
             if let Some(win) = web_sys::window() {
                 let reason = js_sys::Reflect::get(&event, &"reason".into())
@@ -60,7 +91,9 @@ pub fn mount() {
     {
         let _ = root.set_attribute("data-theme", &theme);
     }
+    mount_trace("before-mount");
     leptos::mount::mount_to_body(move || view! {<App initial_theme=theme.clone()/>});
+    mount_trace("after-mount");
 }
 
 fn listen_native(ui: Ui, drop_ready: RwSignal<bool>, initial_theme: String) {
@@ -199,6 +232,7 @@ fn listen_native(ui: Ui, drop_ready: RwSignal<bool>, initial_theme: String) {
 
 #[component]
 fn App(initial_theme: String) -> impl IntoView {
+    mount_trace("app-start");
     let ui = Ui::new(initial_theme.clone());
     let drop_ready = RwSignal::new(false);
     crate::maintenance::watch(ui);
@@ -336,6 +370,7 @@ fn App(initial_theme: String) -> impl IntoView {
             ui.studio.loading_video.set(false);
         }
     });
+    mount_trace("app-view");
     view! {
         <a class="skip-link" href="#main-content">"Skip to workspace"</a>
         <div class="app-shell shell" class:focus-mode=move ||ui.studio.focus_mode.get()

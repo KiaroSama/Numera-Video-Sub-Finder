@@ -13,6 +13,7 @@ use wasm_bindgen::JsCast;
 
 #[component]
 pub fn Extract(ui: Ui) -> impl IntoView {
+    crate::app::mount_trace("extract");
     let language_search = RwSignal::new(LanguageSearch::default());
     let language_matches = Memo::new(move |_| language_search.with(LanguageSearch::options));
     let language_input = NodeRef::<leptos::html::Input>::new();
