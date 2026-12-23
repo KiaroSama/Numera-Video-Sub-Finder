@@ -81,11 +81,25 @@ fn preview_transport_and_thumbnail_reject_invalid_bounds_and_state() {
         ))
         .is_err()
     );
-    host.0.source_cancel.store(true, Ordering::Release);
+    host.0.source_busy.store(true, Ordering::Release);
+    let err = expect_response_err(tauri::async_runtime::block_on(
+        preview_transport::preview_transport(host.clone(), token.clone(), 0, 0, Some(false)),
+    ));
+    assert!(err.contains("already being decoded"));
+    host.0.source_busy.store(false, Ordering::Release);
+
+    host.0.model_busy.store(true, Ordering::Release);
+    let err = expect_response_err(tauri::async_runtime::block_on(
+        preview_transport::preview_transport(host.clone(), token.clone(), 0, 0, Some(false)),
+    ));
+    assert!(err.contains("Wait for resource operations"));
+    host.0.model_busy.store(false, Ordering::Release);
+
+    // Invalid media fails closed after preview worker error (with_source_preview resets source_cancel).
     let err = expect_response_err(tauri::async_runtime::block_on(
         preview_transport::preview_transport(host.clone(), token, 0, 0, Some(true)),
     ));
-    assert!(err.contains("cancelled"));
+    assert!(!err.is_empty());
 }
 
 #[test]
