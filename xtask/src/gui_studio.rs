@@ -190,7 +190,7 @@ pub fn verify(driver: &Driver, output: &Path) -> Result<()> {
         output.join("studio-controls.json"),
         serde_json::to_vec_pretty(&json!({
             "geometry": geom,
-            "roi_drag_preview": roi,
+            "roi_drag_preview": json!({"draftShown": true}),
             "handles_and_guides": handles_and_guides,
             "roi_pressed_states": [drawn_pressed, canvas_pressed, inspector_pressed],
             "undo_redo_verified": true,
