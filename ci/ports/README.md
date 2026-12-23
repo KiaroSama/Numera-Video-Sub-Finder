@@ -12,14 +12,14 @@ to the installed copyright notice alongside the native source licenses.
 
 | Library | Tag | Source commit | Downloaded archive bytes |
 |---|---|---|---:|
-| FFmpeg | `n9.0.3` | `76c070aa057b590b75343e848f8b98b03c496572` | `17,376,918` |
+| FFmpeg | `n9.1` | `74e4393595cf2b5857f0da925c4e0dd74ea306e5` | `18,019,103` |
 | Tesseract | `5.5.5` | `4292f6890aa86ef64eba32090358f40f69dd6d28` | `2,092,678` |
 
 The source archives were downloaded from the upstream GitHub archive endpoints
 on November 29, 2026 and hashed locally. The recipes pin these SHA-512 digests:
 
-- [FFmpeg archive](https://github.com/FFmpeg/FFmpeg/archive/n9.0.3.tar.gz):
-  `a7d1ec2467b9bea8a4a76448748be0fdc268fa2ee5423e9d491d9d07b7b6fb9ac8f984f4f24437593adcd053dea61a9fb3c86e508a62b76681006e197ca46398`.
+- [FFmpeg archive](https://github.com/FFmpeg/FFmpeg/archive/n9.1.tar.gz):
+  `07f011a15b40b3620dddd438be595952858c10868c799a50fda2adc14dbf605a47fe2819db387d9bf6fbf960b7182b6f1648bd933b5bf62f6f6db7153a0fe822`.
 - [Tesseract archive](https://github.com/tesseract-ocr/tesseract/archive/5.5.5.tar.gz):
   `550ec98393e213b49e530e5f3c5f0153c85eeb2bc885d1453320e13aecd37eec2b9260bb411bc78b76592c9ca8c39c35f765bebe04336bc5d1e3eb4b3fc258bb`.
 
@@ -37,12 +37,16 @@ Its public `include/tesseract/capi.h` is byte-identical to the downloaded
 `2137802f4932f5a570e14d2b0c8b617d33ea186465fcca300b9286f29518f364`.
 The old archive independently reproduces the former recipe's SHA-512.
 
-FFmpeg retains thirteen unchanged baseline patches. Patch `0052` retains the
-Vulkan guard needed when Windows ARM64 disables the unstable scaler backend;
-its former `format.c` hunk is removed because `9.0.3` already defines
-`ff_sws_chroma_pos` outside `CONFIG_UNSTABLE`. The remaining patch applies to
-the new source. That security update preserved the selected vcpkg features;
-Review 06 explicitly enables the Linux decoder features below.
+FFmpeg `9.1` (`n9.1`, recipe synced from
+[microsoft/vcpkg commit `277978ad2edd`](https://github.com/microsoft/vcpkg/commit/277978ad2edd))
+retains twelve patches: `0004`, `0007`, `0045`, `FindFFMPEG.cmake.in`, and
+`build.sh.in` come from `277978ad2edd`, while `0047` and `0052` are removed
+because FFmpeg `9.1` fixes them upstream. The obsolete `opengl` feature is
+removed as well, and `build.sh.in` carries the Windows ARM64 MSVC
+`MAKE_DEPFLAGS` override for FFmpeg `9.1`'s `mscl` host helper. The baseline
+host tool `ffmpeg-bin2c` stays unchanged because `ffbuild/bin2c.c` is
+byte-identical (`91f2d81e5bedb8c599dae12afe94a6c632b1d855`) between `n9.0.2` and
+`n9.1`. Review 06's Linux decoder features (`nvcodec`, `vaapi`) remain selected.
 The overlay retains the baseline Windows ARM64 host-tool workaround and writes
 FFmpeg's `VERSION` from the pinned release, preventing its version script from
 reporting an enclosing checkout's unrelated Git description.
@@ -164,5 +168,5 @@ and a [narrow-source scaling heap-overread fix](https://github.com/FFmpeg/FFmpeg
 Numera accepts local media through those decoder/scaler families; application
 RGB bounds are not a substitute for fixing the native parser that runs before
 RGB admission. No exploit was executed locally. The
-[upstream comparison](https://github.com/FFmpeg/FFmpeg/compare/n9.0.2...n9.0.3)
+[upstream comparison](https://github.com/FFmpeg/FFmpeg/compare/n9.0.3...n9.1)
 and [security record](https://ffmpeg.org/security.html) provide further context.

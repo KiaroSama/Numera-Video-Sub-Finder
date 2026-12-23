@@ -37,7 +37,7 @@ fn health_reports_real_versions_and_matching_native_abi() {
     assert!(!release.is_null());
     // SAFETY: the non-null release pointer references FFmpeg's NUL-terminated static string.
     let release = unsafe { std::ffi::CStr::from_ptr(release) };
-    assert_eq!(release.to_str().unwrap(), "9.0.3");
+    assert_eq!(release.to_str().unwrap(), "9.1");
     let capabilities = health
         .decode_capabilities
         .expect("The current adapter reports compiled capabilities");

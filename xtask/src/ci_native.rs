@@ -35,11 +35,9 @@ const OVERLAYS: &[&str] = &[
     "ci/ports/ffmpeg/0040-ffmpeg-add-av_stream_get_first_dts-for-chromium.patch",
     "ci/ports/ffmpeg/0045-use-prebuilt-bin2c.patch",
     "ci/ports/ffmpeg/0046-fix-msvc-detection.patch",
-    "ci/ports/ffmpeg/0047-fix-msvc-utf8.patch",
     "ci/ports/ffmpeg/0049-fix-twolame-pkgconfig.patch",
     "ci/ports/ffmpeg/0050-fix-test-ld-absolute-lib-paths.patch",
     "ci/ports/ffmpeg/0051-fix-msvc-undef-flags.patch",
-    "ci/ports/ffmpeg/0052-fix-disable-unstable-swscale-link.patch",
     "ci/ports/ffmpeg/FindFFMPEG.cmake.in",
     "ci/ports/ffmpeg/LICENSE.vcpkg.txt",
     "ci/ports/ffmpeg/build.sh.in",
@@ -185,7 +183,7 @@ impl Native {
             );
         }
         if lock["vcpkg_revision"] != BASELINE
-            || lock["ffmpeg"] != "9.0.3"
+            || lock["ffmpeg"] != "9.1"
             || ffmpeg["version"] != lock["ffmpeg"]
             || lock["tesseract"] != "5.5.5"
             || port["version"] != lock["tesseract"]
@@ -227,7 +225,7 @@ impl Native {
         }
         let fields = json!({"schema":1, "target":self.target.id, "source_sha":self.source,
             "rust_target":self.target.triple, "cargo_lock_sha256":lock_sha, "vcpkg_commit":BASELINE,
-            "ffmpeg_version":lock["ffmpeg"], "ffmpeg_source_commit":"76c070aa057b590b75343e848f8b98b03c496572",
+            "ffmpeg_version":lock["ffmpeg"], "ffmpeg_source_commit":"74e4393595cf2b5857f0da925c4e0dd74ea306e5",
             "ffmpeg_preview_decode_requirements":lock["ffmpeg_preview_decode"][&self.target.os],
             "tesseract_version":lock["tesseract"], "tesseract_source_commit":"4292f6890aa86ef64eba32090358f40f69dd6d28",
             "overlay_port_inputs":overlay_inputs, "ort_version":"1.31.0", "overlay_triplet":self.target.triplet,
@@ -445,8 +443,8 @@ impl Native {
             || record["rust_target"] != self.target.triple
             || record["cargo_lock_sha256"] != lock
             || record["vcpkg_commit"] != BASELINE
-            || record["ffmpeg_version"] != "9.0.3"
-            || record["ffmpeg_source_commit"] != "76c070aa057b590b75343e848f8b98b03c496572"
+            || record["ffmpeg_version"] != "9.1"
+            || record["ffmpeg_source_commit"] != "74e4393595cf2b5857f0da925c4e0dd74ea306e5"
             || record["ffmpeg_preview_decode_requirements"]
                 != native_lock["ffmpeg_preview_decode"][self.target.os.as_str()]
             || record["tesseract_version"] != "5.5.5"

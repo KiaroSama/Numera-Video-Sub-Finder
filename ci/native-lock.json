@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "vcpkg_revision": "e456309491fd875487bf02b8a0dca76c1b1b00cc",
-  "ffmpeg": "9.0.3",
+  "ffmpeg": "9.1",
   "ffmpeg_preview_decode": {
     "linux": ["cuda", "vaapi"],
     "windows": ["d3d11va"]
