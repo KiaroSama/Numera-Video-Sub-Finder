@@ -1,8 +1,6 @@
 /* FilmCraft & EffectCraft inspired Premiere-style OCR Timeline */
 .ocr-timeline {
   flex: none;
-  width: 100%;
-  max-width: 100%;
   min-width: 0;
   border: 1px solid var(--border);
   border-radius: var(--radius);
