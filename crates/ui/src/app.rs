@@ -17,6 +17,31 @@ use wasm_bindgen::{JsCast, closure::Closure};
 use wasm_bindgen_futures::spawn_local;
 
 pub fn mount() {
+    std::panic::set_hook(Box::new(|info| {
+        if let Some(window) = web_sys::window() {
+            let msg = wasm_bindgen::JsValue::from_str(&info.to_string());
+            let _ = js_sys::Reflect::set(&window, &"__NVSF_PANIC__".into(), &msg);
+        }
+    }));
+    if let Some(window) = web_sys::window() {
+        let on_rej = Closure::<dyn FnMut(web_sys::Event)>::new(move |event: web_sys::Event| {
+            if let Some(win) = web_sys::window() {
+                let reason = js_sys::Reflect::get(&event, &"reason".into())
+                    .map(|v| format!("{v:?}"))
+                    .unwrap_or_else(|_| "unknown rejection".into());
+                let _ = js_sys::Reflect::set(
+                    &win,
+                    &"__NVSF_JS_ERR__".into(),
+                    &wasm_bindgen::JsValue::from_str(&reason),
+                );
+            }
+        });
+        let _ = window.add_event_listener_with_callback(
+            "unhandledrejection",
+            on_rej.as_ref().unchecked_ref(),
+        );
+        on_rej.forget();
+    }
     #[cfg(feature = "e2e")]
     if let Some(window) = web_sys::window() {
         let _ = js_sys::Reflect::set(
