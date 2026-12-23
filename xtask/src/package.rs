@@ -67,7 +67,7 @@ pub fn assemble(
             }
         }
     }
-    for file in ["LICENSE", "THIRD_PARTY_NOTICES.md", "README.md"] {
+    for file in ["LICENSE", "README.md"] {
         std::fs::copy(file, root.join(file))?;
     }
     std::fs::create_dir_all(root.join("assets"))?;

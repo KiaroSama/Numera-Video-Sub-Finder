@@ -102,7 +102,7 @@ pub(crate) fn detector(image: &RgbImage) -> Result<Array4<f32>> {
     if let Some(slice) = input.as_slice_mut() {
         let (ch0, rest) = slice.split_at_mut(plane);
         let (ch1, ch2) = rest.split_at_mut(plane);
-        for (i, rgb) in resized.as_raw().chunks_exact(3).enumerate() {
+        for (i, rgb) in resized.as_raw().as_chunks::<3>().0.iter().enumerate() {
             ch0[i] = lut0[usize::from(rgb[2])];
             ch1[i] = lut1[usize::from(rgb[1])];
             ch2[i] = lut2[usize::from(rgb[0])];
@@ -128,7 +128,7 @@ pub(crate) fn recognition(crop: &RgbImage) -> Result<Array4<f32>> {
         for y in 0..48 {
             let dst_row = y * pad;
             let src_row = &raw[y * src_stride..(y + 1) * src_stride];
-            for (x, rgb) in src_row.chunks_exact(3).enumerate() {
+            for (x, rgb) in src_row.as_chunks::<3>().0.iter().enumerate() {
                 let idx = dst_row + x;
                 ch0[idx] = lut[usize::from(rgb[2])];
                 ch1[idx] = lut[usize::from(rgb[1])];

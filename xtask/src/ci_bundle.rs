@@ -305,7 +305,6 @@ impl Bundle {
             self.gui_name(),
             self.cli_name(),
             "LICENSE",
-            "THIRD_PARTY_NOTICES.md",
             "README.md",
             "portable.flag",
             "assets/logo.svg",
@@ -359,10 +358,7 @@ impl Bundle {
             ]
             .iter()
             .any(|prefix| name.starts_with(prefix))
-                || matches!(
-                    name.as_str(),
-                    "LICENSE" | "THIRD_PARTY_NOTICES.md" | "README.md"
-                )
+                || matches!(name.as_str(), "LICENSE" | "README.md")
                 || (cfg!(windows)
                     && !name.contains('/')
                     && name.to_ascii_lowercase().ends_with(".dll"))
