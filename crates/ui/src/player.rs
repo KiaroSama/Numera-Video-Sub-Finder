@@ -350,7 +350,6 @@ fn enable_pan(
 
 #[component]
 pub(crate) fn Preview(ui: Ui, #[prop(optional)] editor: bool) -> impl IntoView {
-    crate::app::mount_trace("preview");
     let viewport = NodeRef::<leptos::html::Div>::new();
     let (begin_pan, panning) = enable_pan(ui, viewport);
     let timeline = NodeRef::<leptos::html::Input>::new();
@@ -408,13 +407,13 @@ pub(crate) fn Preview(ui: Ui, #[prop(optional)] editor: bool) -> impl IntoView {
             </Show>
             {editor.then(||view! { <crate::extract::FocusHud ui/> })}
         </div>
-    };
+    }.into_any();
     view! {
         {if editor {view! {
             <crate::extract::VideoStage>
                 <div class="stage-body">{stage}</div>
             </crate::extract::VideoStage>
-        }.into_any()} else {stage.into_any()}}
+        }.into_any()} else {stage}}
         {editor.then(||view! {
             <Show when=move ||ui.studio.loading_video.get()>
                 <div id="video-drop-loader" class="drop-spinner-bar" role="status" aria-live="polite">
@@ -425,6 +424,7 @@ pub(crate) fn Preview(ui: Ui, #[prop(optional)] editor: bool) -> impl IntoView {
                 </div>
             </Show>
         })}
+        {view! {
         <div class="transport" role="group" aria-label="Playback">
             <div class="transport-scrub">
                 <div class="transport-scrub-wrap">
@@ -464,7 +464,9 @@ pub(crate) fn Preview(ui: Ui, #[prop(optional)] editor: bool) -> impl IntoView {
                 <PlaybackSpeed ui editor/>
             </div>
         </div>
-        {editor.then(||view! { <crate::timeline_editor::TimelineEditor ui/> })}
+        }.into_any()}
+        {editor.then(||view! { <crate::timeline_editor::TimelineEditor ui/> }.into_any())}
+        {view! {
         <div class="stage-options">
         <div class="button-row preview-controls" role="group" aria-label="Preview navigation">
             <label>"Zoom"<span class="preview-zoom-control"><select id={editor.then_some("preview-zoom")} aria-label="Preview zoom"
@@ -503,7 +505,8 @@ pub(crate) fn Preview(ui: Ui, #[prop(optional)] editor: bool) -> impl IntoView {
             <label class="check guides-toggle" title="Toggle guides (G)"><input type="checkbox" prop:checked=move ||ui.studio.guides.get() on:change=move |_|ui.toggle_guides()/><span>"Guides"</span></label>
         </div>})}
         </div>
-    }
+        }.into_any()}
+    }.into_any()
 }
 
 #[component]

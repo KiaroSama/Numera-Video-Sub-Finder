@@ -13,7 +13,6 @@ use wasm_bindgen::JsCast;
 
 #[component]
 pub fn Extract(ui: Ui) -> impl IntoView {
-    crate::app::mount_trace("extract");
     let language_search = RwSignal::new(LanguageSearch::default());
     let language_matches = Memo::new(move |_| language_search.with(LanguageSearch::options));
     let language_input = NodeRef::<leptos::html::Input>::new();
@@ -70,9 +69,11 @@ pub fn Extract(ui: Ui) -> impl IntoView {
     view! {
         <div class="extract-grid" node_ref=split style=move ||format!("--inspector-w:{}px",inspector.get().unwrap_or(320).min(inspector_max.get()))>
             <ResizeHandle edge=Edge::Left size=sidebar max=sidebar_max/>
-            <aside id="tools-dock" class="tools-dock panel" aria-label="Canvas tools dock">
-                <crate::canvas_tools::CanvasTools ui/>
-            </aside>
+            {view! {
+                <aside id="tools-dock" class="tools-dock panel" aria-label="Canvas tools dock">
+                    <crate::canvas_tools::CanvasTools ui/>
+                </aside>
+            }.into_any()}
             <div class="extract-center">
             <section class="panel source-panel" aria-label="Video stage">
                 <div class="panel-tabbar source-line">
@@ -80,10 +81,11 @@ pub fn Extract(ui: Ui) -> impl IntoView {
                     <strong class="source-name" dir="auto" title=move ||ui.source.with(|s|s.as_ref().map(|s|s.name.clone()).unwrap_or_default())>{move ||ui.source.with(|s|s.as_ref().map(|s|s.name.clone()).unwrap_or_else(||"No video selected".into()))}</strong>
                     <span class="muted mono source-meta">{move ||ui.source.with(|s|s.as_ref().map(|s|format!("{} × {} · {}",s.media.width,s.media.height,s.media.codec)).unwrap_or_default())}</span>
                 </div>
-                <Preview ui editor=true/>
+                {view! { <Preview ui editor=true/> }.into_any()}
             </section>
             </div>
             <ResizeHandle edge=Edge::Right size=inspector max=inspector_max/>
+            {view! {
             <section id="extract-inspector" class="panel settings-panel" aria-label="Extraction inspector">
                 <div class="panel-tabbar"><span class="panel-tab active">"Recognition"</span></div>
                 <div class="inspector-section">
@@ -220,8 +222,9 @@ pub fn Extract(ui: Ui) -> impl IntoView {
                     <button id="extract-queue" class="wide" title="Add to queue (Ctrl+Q)" disabled=move ||ui.busy.get()||ui.source.with(Option::is_none)||ui.output.with(Option::is_none) on:click=move |_|ui.add_queue()>"Add to queue"</button>
                 </div>
             </section>
+            }.into_any()}
         </div>
-    }
+    }.into_any()
 }
 
 fn window_width() -> i32 {

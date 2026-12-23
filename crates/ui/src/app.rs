@@ -232,7 +232,6 @@ fn listen_native(ui: Ui, drop_ready: RwSignal<bool>, initial_theme: String) {
 
 #[component]
 fn App(initial_theme: String) -> impl IntoView {
-    mount_trace("app-start");
     let ui = Ui::new(initial_theme.clone());
     let drop_ready = RwSignal::new(false);
     crate::maintenance::watch(ui);
@@ -370,7 +369,6 @@ fn App(initial_theme: String) -> impl IntoView {
             ui.studio.loading_video.set(false);
         }
     });
-    mount_trace("app-view");
     view! {
         <a class="skip-link" href="#main-content">"Skip to workspace"</a>
         <div class="app-shell shell" class:focus-mode=move ||ui.studio.focus_mode.get()
@@ -395,12 +393,12 @@ fn App(initial_theme: String) -> impl IntoView {
                 <main id="main-content" tabindex="-1" node_ref=main class:extract-workspace=move ||ui.route.get()=="Extract">
                     {fixture_controls}
                     <Show when=move ||ui.error.with(Option::is_some)><div class="message error" role="alert"><strong>"Action could not complete"</strong><p>{move ||ui.error.get().unwrap_or_default()}</p><button on:click=move |_|ui.error.set(None)>"Dismiss error"</button></div></Show>
-                    <div class="extract-route" hidden=move ||ui.route.get()!="Extract"><Extract ui/></div>
-                    <div hidden=move ||ui.route.get()!="Queue"><Queue ui/></div>
-                    <div hidden=move ||ui.route.get()!="Review"><Review ui/></div>
-                    <div hidden=move ||ui.route.get()!="Models"><Models ui/></div>
-                    <div hidden=move ||ui.route.get()!="History"><History ui/></div>
-                    <div hidden=move ||ui.route.get()!="Settings"><Settings ui/></div>
+                    <div class="extract-route" hidden=move ||ui.route.get()!="Extract">{view! { <Extract ui/> }.into_any()}</div>
+                    <div hidden=move ||ui.route.get()!="Queue">{view! { <Queue ui/> }.into_any()}</div>
+                    <div hidden=move ||ui.route.get()!="Review">{view! { <Review ui/> }.into_any()}</div>
+                    <div hidden=move ||ui.route.get()!="Models">{view! { <Models ui/> }.into_any()}</div>
+                    <div hidden=move ||ui.route.get()!="History">{view! { <History ui/> }.into_any()}</div>
+                    <div hidden=move ||ui.route.get()!="Settings">{view! { <Settings ui/> }.into_any()}</div>
                 </main>
                 <footer class="statusbar" role="status">{move ||if ui.busy.get(){"Native operation in progress"}else if ui.active(){"Extraction active"}else{"No active extraction"}}</footer>
             </div>

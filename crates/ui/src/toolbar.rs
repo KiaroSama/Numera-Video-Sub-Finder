@@ -3,7 +3,6 @@ use leptos::prelude::*;
 
 #[component]
 pub(crate) fn Topbar(ui: Ui) -> impl IntoView {
-    crate::app::mount_trace("topbar");
     let project_busy =
         move || ui.busy.get() || ui.active() || ui.review_loading.get() || ui.closing.get();
     let unsaved = move || ui.dirty.get() || ui.draft_dirty.get() || ui.extract_dirty();

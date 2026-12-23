@@ -483,7 +483,6 @@ mod dom {
 
     #[component]
     pub(crate) fn Regions(ui: Ui) -> impl IntoView {
-        crate::app::mount_trace("regions");
         let value = RwSignal::new("0,0.7,1,0.3".to_string());
         let exclude = RwSignal::new(false);
         let rows = move |excluded| {
@@ -529,7 +528,7 @@ mod dom {
                     }}>"Add region"</button>
                 </div>
             </details>
-        }
+        }.into_any()
     }
 }
 

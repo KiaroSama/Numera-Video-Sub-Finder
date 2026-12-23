@@ -103,7 +103,6 @@ fn ruler_label(time: u64, step: u64) -> String {
 
 #[component]
 pub(crate) fn TimelineEditor(ui: Ui) -> impl IntoView {
-    crate::app::mount_trace("timeline");
     let selected = RwSignal::new(None::<usize>);
     let razor = RwSignal::new(false);
     let snap = RwSignal::new(true);
@@ -457,5 +456,5 @@ pub(crate) fn TimelineEditor(ui: Ui) -> impl IntoView {
             </div>
             <p class="ocr-timeline-help">"Drag a clip to move it or its edges to trim. C cuts; V selects. I/O marks create clips. Ctrl+Z undoes an edit. Source timing stays unchanged."</p>
         </section>
-    }
+    }.into_any()
 }
