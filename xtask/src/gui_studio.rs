@@ -382,7 +382,7 @@ pub(super) fn verify_language_packs(driver: &Driver, output: &Path) -> Result<()
 fn roi_pressed(driver: &Driver, count: u64, selected: u64) -> Result<serde_json::Value> {
     driver.wait(
         &format!(
-            "const groups=['.roi:not(.excluded) .roi-pick','.region-list .region-select'].map(selector=>Array.from(document.querySelectorAll(selector)));return groups.every(buttons=>buttons.length==={count}&&buttons.every((button,index)=>button.getAttribute('aria-pressed')===(index==={selected}?'true':'false')&&button.parentElement.classList.contains('selected')===(index==={selected})));"
+            "const groups=['.roi:not(.excluded) .roi-pick','.region-list .region-select'].map(selector=>Array.from(document.querySelectorAll(selector)));return groups.every(buttons=>buttons.length==={count}&&buttons.every((button,index)=>button.getAttribute('aria-pressed')===(index==={selected}?'true':'false')&&button.closest('.roi, .region-row')?.classList.contains('selected')===(index==={selected})));"
         ),
         5,
     )?;

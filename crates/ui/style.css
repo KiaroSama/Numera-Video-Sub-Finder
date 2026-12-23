@@ -430,7 +430,7 @@ summary { cursor: pointer; font-weight: 600; font-size: .78rem; padding-block: 5
 .region-row .region-select { flex: 1; justify-content: flex-start; min-height: 24px; padding: 2px 7px; font-size: .75rem; background: transparent; border-color: transparent; }
 .region-row .region-select[aria-pressed="true"] { color: var(--studio-text); font-weight: 650; }
 .region-row .region-remove { flex: none; min-height: 24px; padding: 1px 7px; font-size: .72rem; }
-.region-row .region-coords { width: 100%; min-height: 26px; padding: 2px 7px; font-size: .74rem; letter-spacing: -.01em; }
+.region-row .region-coords { width: 100%; min-height: 26px; padding: 2px 6px; font-size: .7rem; letter-spacing: -.02em; }
 .region-add { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 8px 0 4px; font-size: .74rem; }
 .region-add > input { flex: 1 1 140px; min-width: 0; font-family: 'Cascadia Mono', Consolas, monospace; font-size: .74rem; }
 
