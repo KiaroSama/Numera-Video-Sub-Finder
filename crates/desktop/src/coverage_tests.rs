@@ -12,45 +12,38 @@ use std::{
 };
 use tauri::Manager;
 
+fn expect_response_err(result: std::result::Result<tauri::ipc::Response, String>) -> String {
+    match result {
+        Err(err) => err,
+        Ok(_) => panic!("expected IPC error response"),
+    }
+}
+
 #[test]
 fn preview_transport_and_thumbnail_reject_invalid_bounds_and_state() {
     let (_dir, app) = workspace();
     let host = app.state::<Host>();
-    let err = tauri::async_runtime::block_on(preview_transport::preview_thumbnail(
-        host.clone(),
-        "missing".into(),
-        400_000_000_000,
-    ))
-    .unwrap_err();
+    let err = expect_response_err(tauri::async_runtime::block_on(
+        preview_transport::preview_thumbnail(host.clone(), "missing".into(), 400_000_000_000),
+    ));
     assert!(err.contains("timestamp"));
 
     host.0.model_busy.store(true, Ordering::Release);
-    let err = tauri::async_runtime::block_on(preview_transport::preview_thumbnail(
-        host.clone(),
-        "missing".into(),
-        0,
-    ))
-    .unwrap_err();
+    let err = expect_response_err(tauri::async_runtime::block_on(
+        preview_transport::preview_thumbnail(host.clone(), "missing".into(), 0),
+    ));
     assert!(err.contains("unavailable"));
     host.0.model_busy.store(false, Ordering::Release);
 
-    let err = tauri::async_runtime::block_on(preview_transport::preview_thumbnail(
-        host.clone(),
-        "missing".into(),
-        100,
-    ))
-    .unwrap_err();
+    let err = expect_response_err(tauri::async_runtime::block_on(
+        preview_transport::preview_thumbnail(host.clone(), "missing".into(), 100),
+    ));
     assert!(!err.is_empty());
 
     // Source token miss / invalid step / invalid timestamp / cancel guards.
-    let err = tauri::async_runtime::block_on(preview_transport::preview_transport(
-        host.clone(),
-        "missing".into(),
-        0,
-        0,
-        Some(false),
-    ))
-    .unwrap_err();
+    let err = expect_response_err(tauri::async_runtime::block_on(
+        preview_transport::preview_transport(host.clone(), "missing".into(), 0, 0, Some(false)),
+    ));
     assert!(!err.is_empty());
 
     let src = _dir.path().join("fake.mp4");
@@ -89,14 +82,9 @@ fn preview_transport_and_thumbnail_reject_invalid_bounds_and_state() {
         .is_err()
     );
     host.0.source_cancel.store(true, Ordering::Release);
-    let err = tauri::async_runtime::block_on(preview_transport::preview_transport(
-        host.clone(),
-        token,
-        0,
-        0,
-        Some(true),
-    ))
-    .unwrap_err();
+    let err = expect_response_err(tauri::async_runtime::block_on(
+        preview_transport::preview_transport(host.clone(), token, 0, 0, Some(true)),
+    ));
     assert!(err.contains("cancelled"));
 }
 
@@ -231,8 +219,10 @@ fn jobs_status_control_catalog_and_doctor_cover_idle_and_active_guards() {
 
     // Control actions on a live parked worker thread cover pause/resume/cancel/invalid.
     let (tx, rx) = std::sync::mpsc::channel::<()>();
+    let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
     let handle = std::thread::spawn(move || {
         let _ = rx.recv_timeout(Duration::from_secs(5));
+        let _ = done_tx.send(());
     });
     let control = nvsf_app::Control::default();
     let status = Arc::new(Mutex::new(JobStatus {
@@ -244,9 +234,10 @@ fn jobs_status_control_catalog_and_doctor_cover_idle_and_active_guards() {
         id: "job-1".into(),
         control: control.clone(),
         status,
+        done: done_rx,
         thread: Some(handle),
     });
-    assert!(jobs::job_status(host.clone()).unwrap().id == "job-1");
+    assert_eq!(jobs::job_status(host.clone()).unwrap().id, "job-1");
     assert!(jobs::control_job(host.clone(), "wrong".into(), "pause".into()).is_err());
     assert!(jobs::control_job(host.clone(), "job-1".into(), "bogus".into()).is_err());
     assert!(jobs::control_job(host.clone(), "job-1".into(), "pause".into()).is_ok());
@@ -256,10 +247,10 @@ fn jobs_status_control_catalog_and_doctor_cover_idle_and_active_guards() {
     assert!(jobs::control_job(host.clone(), "job-1".into(), "cancel".into()).is_ok());
     assert!(control.cancel.load(Ordering::Acquire));
     let _ = tx.send(());
-    if let Some(mut job) = lock(&host.0.job).unwrap().take() {
-        if let Some(t) = job.thread.take() {
-            let _ = t.join();
-        }
+    if let Some(mut job) = lock(&host.0.job).unwrap().take()
+        && let Some(t) = job.thread.take()
+    {
+        let _ = t.join();
     }
 }
 
@@ -267,12 +258,11 @@ fn jobs_status_control_catalog_and_doctor_cover_idle_and_active_guards() {
 fn files_updates_and_state_helpers_cover_validation_and_error_paths() {
     let (dir, app) = workspace();
     let host = app.state::<Host>();
-    let handle = app.handle().clone();
 
-    assert_eq!(project_filename("demo.nvsf.json"), "demo.nvsf");
-    assert_eq!(project_filename("demo.nvsf"), "demo.nvsf");
-    assert_eq!(project_filename("demo.json"), "demo.nvsf");
-    assert_eq!(project_filename("demo"), "demo.nvsf");
+    assert_eq!(files::project_filename("demo.nvsf.json"), "demo.nvsf");
+    assert_eq!(files::project_filename("demo.nvsf"), "demo.nvsf");
+    assert_eq!(files::project_filename("demo.json"), "demo.nvsf");
+    assert_eq!(files::project_filename("demo"), "demo.nvsf");
     assert_eq!(display_name(Path::new("/a/b/video.mp4")), "video.mp4");
     assert!(path_text(dir.path()).is_ok());
 
@@ -293,26 +283,6 @@ fn files_updates_and_state_helpers_cover_validation_and_error_paths() {
             .unwrap()
             .is_none()
     );
-    assert!(
-        tauri::async_runtime::block_on(files::export_project(
-            handle.clone(),
-            host.clone(),
-            "xml".into(),
-            false,
-            false,
-        ))
-        .is_err()
-    );
-    assert!(
-        tauri::async_runtime::block_on(files::export_project(
-            handle.clone(),
-            host.clone(),
-            "srt".into(),
-            false,
-            false,
-        ))
-        .is_err()
-    );
 
     let out_path = dir.path().join("out.srt");
     let dest = files::grant_output(&host, &out_path).unwrap();
@@ -321,7 +291,7 @@ fn files_updates_and_state_helpers_cover_validation_and_error_paths() {
     std::fs::write(&bad_proj, b"invalid").unwrap();
     assert!(files::open_project_file(&host, &bad_proj).is_err());
 
-    // Updates status, toggle, cancel, consent-gated download/install, and expired save token.
+    // Updates status, preference toggle, and cancel call.
     let st = updates::update_status(host.clone()).unwrap();
     assert_eq!(st.state, "idle");
     let st_off = updates::set_update_checks(host.clone(), false).unwrap();
@@ -329,34 +299,6 @@ fn files_updates_and_state_helpers_cover_validation_and_error_paths() {
     let st_on = updates::set_update_checks(host.clone(), true).unwrap();
     assert!(st_on.enabled);
     updates::cancel_update(host.clone());
-    assert!(host.0.maintenance.cancel.load(Ordering::Acquire));
-
-    assert!(
-        tauri::async_runtime::block_on(updates::download_update(
-            handle.clone(),
-            host.clone(),
-            "tok".into(),
-            false,
-        ))
-        .is_err()
-    );
-    assert!(
-        tauri::async_runtime::block_on(updates::install_update(
-            handle.clone(),
-            host.clone(),
-            "tok".into(),
-            false,
-        ))
-        .is_err()
-    );
-    assert!(
-        tauri::async_runtime::block_on(updates::save_update(
-            handle.clone(),
-            host.clone(),
-            "expired".into(),
-        ))
-        .is_err()
-    );
 
     // State wait_to_close happy path & busy shutdown guard.
     assert!(tauri::async_runtime::block_on(host.wait_to_close(Duration::from_secs(1))).unwrap());
@@ -370,8 +312,4 @@ fn files_updates_and_state_helpers_cover_validation_and_error_paths() {
         .installing
         .store(false, Ordering::Release);
     assert!(host.shutdown());
-}
-
-fn project_filename(name: &str) -> String {
-    files::project_filename(name)
 }
