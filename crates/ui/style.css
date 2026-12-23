@@ -157,6 +157,8 @@ main { position: relative; flex: 1; min-height: 0; min-width: 0; overflow: auto;
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
+  overflow: hidden;
   min-height: var(--panel-header-h);
   padding: 0 8px;
   background: var(--surface-2);
@@ -264,7 +266,7 @@ main { position: relative; flex: 1; min-height: 0; min-width: 0; overflow: auto;
   position: relative;
   flex: 0 0 auto;
   width: var(--inspector-w, 320px);
-  max-width: calc(100% - 326px);
+  max-width: calc(100% - 390px);
   min-height: 0;
   overflow: auto;
   padding: 0 0 10px;
@@ -348,7 +350,7 @@ main { position: relative; flex: 1; min-height: 0; min-width: 0; overflow: auto;
 
 /* Compact Program Transport Bar & Scrub */
 .transport { flex: none; min-width: 0; padding: 2px 4px 0; }
-.transport-scrub { display: flex; align-items: center; gap: 8px; }
+.transport-scrub { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .transport-scrub-wrap { position: relative; flex: 1; min-width: 60px; display: flex; align-items: center; }
 .transport-scrub input {
   --selected-track: color-mix(in srgb, var(--studio) 35%, var(--border-strong));

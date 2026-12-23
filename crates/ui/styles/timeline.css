@@ -39,6 +39,7 @@
 }
 .ocr-edit-tools, .ocr-timeline-zoom {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 3px;
   min-width: 0;
@@ -302,19 +303,26 @@
   margin: 6px 0 4px;
 }
 .ocr-timeline-actions .button-row { flex-wrap: wrap; gap: 4px; margin: 0; }
-.ocr-io-marks { display: inline-flex; align-items: center; gap: 5px; font-size: .72rem; color: var(--muted); }
+.ocr-io-marks { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: .72rem; color: var(--muted); }
 .ocr-io-marks b { color: var(--studio-text); font-weight: 700; margin-inline-start: 4px; }
 .ocr-io-marks b:first-child { margin-inline-start: 0; }
 .ocr-timeline-controls {
-  display: grid;
-  grid-template-columns: minmax(120px, 1.3fr) repeat(2, minmax(84px, .8fr)) auto auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
   gap: 6px 8px;
-  align-items: end;
 }
-.ocr-timeline-controls label { margin: 0; font-size: .72rem; }
-.ocr-timeline-controls input:not([type="checkbox"]), .ocr-timeline-controls select { min-height: 26px; padding: 2px 6px; font-size: .76rem; }
-.ocr-timeline-help { font-size: .7rem; color: var(--muted); margin: 5px 0 0; }
-
-@media (max-width: 900px) {
-  .ocr-timeline-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ocr-timeline-controls > label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  font-size: .72rem;
 }
+.ocr-timeline-controls > label:first-child { flex: 1 1 140px; }
+.ocr-timeline-controls > label:nth-child(2),
+.ocr-timeline-controls > label:nth-child(3) { flex: 0 1 104px; }
+.ocr-timeline-controls > label.check { flex-direction: row; align-items: center; min-height: 26px; font-size: .74rem; }
+.ocr-timeline-controls input:not([type="checkbox"]), .ocr-timeline-controls select { min-height: 26px; padding: 2px 6px; font-size: .76rem; max-width: 100%; }
+.ocr-timeline-help { font-size: .7rem; color: var(--muted); margin: 5px 0 0; max-width: 100%; }

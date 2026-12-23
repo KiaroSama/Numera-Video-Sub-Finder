@@ -44,10 +44,10 @@ pub fn Extract(ui: Ui) -> impl IntoView {
     let resize = window_event_listener(ev::resize, move |_| viewport_width.set(window_width()));
     on_cleanup(move || resize.remove());
     let inspector_max = Signal::derive(move || {
-        (viewport_width.get() - sidebar.get().unwrap_or(168) - 346).clamp(240, 520)
+        (viewport_width.get() - sidebar.get().unwrap_or(168) - 410).clamp(240, 520)
     });
     let sidebar_max = Signal::derive(move || {
-        (viewport_width.get() - inspector.get().unwrap_or(320).min(inspector_max.get()) - 346)
+        (viewport_width.get() - inspector.get().unwrap_or(320).min(inspector_max.get()) - 410)
             .clamp(56, 260)
     });
     Effect::new(move |_| {
