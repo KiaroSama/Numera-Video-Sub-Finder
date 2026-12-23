@@ -214,14 +214,20 @@ fn queue_add_checkpoint_running_guards_and_run_options() {
     ok_args.checkpoint = Some(cp.clone());
     ok_args.roi = vec![Rect::default()];
     let rec = add_record(&mut store, &dir, ok_args).expect("add with checkpoint");
-    assert_eq!(rec.checkpoint.as_deref(), Some(cp.as_path()));
+    assert_eq!(
+        rec.checkpoint.as_ref().and_then(|p| p.canonicalize().ok()),
+        Some(cp.canonicalize().expect("canon cp"))
+    );
 
     // Auto-detected existing checkpoint succeeds when checkpoint arg is None.
     let out2 = dir.join("sample2.srt");
     let cp2 = out2.with_extension("nvsf.json");
     storage::save_project(&project, &cp2).expect("save auto cp");
     let rec2 = add_record(&mut store, &dir, make_args(video.clone(), out2)).expect("auto cp");
-    assert_eq!(rec2.checkpoint.as_deref(), Some(cp2.as_path()));
+    assert_eq!(
+        rec2.checkpoint.as_ref().and_then(|p| p.canonicalize().ok()),
+        Some(cp2.canonicalize().expect("canon cp2"))
+    );
 
     // Invalid concurrency rejected.
     let control = Control::default();

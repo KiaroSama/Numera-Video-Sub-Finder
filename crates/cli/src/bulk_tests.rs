@@ -442,7 +442,7 @@ fn bulk_validation_extensions_inputs_planning_and_exit_codes() {
 
 #[test]
 fn discover_inputs_execute_pool_cancel_and_batch_concurrent_paths() {
-    let dir = temp_root();
+    let dir = temp_dir();
     let empty_args = BulkArgs {
         inputs: vec![],
         inputs_file: None,
