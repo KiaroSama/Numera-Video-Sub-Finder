@@ -51,7 +51,6 @@ jobs:
               "label": "coverage",
               "message": msg,
               "color": color,
-              "namedLogo": "",
               "style": "flat-square",
           }
           out_dir = pathlib.Path("_site/badges")

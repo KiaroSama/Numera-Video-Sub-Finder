@@ -1,6 +1,16 @@
 # Validation status
 
-Updated: 2026-12-03. Older results below apply to the commits they name.
+Updated: 2026-12-24. Older results below apply to the commits they name.
+
+## v0.9.1 verification and native upgrade
+
+Commit `fd59a81597cc1c43c631198a53592141de0271fe` passed all 14 jobs in [Final verification (51548008195)](https://github.com/KiaroSama/Numera-Video-Sub-Finder/actions/runs/51548008195) across `windows-x64`, `windows-arm64`, `linux-x64`, and `linux-arm64`, alongside the non-skipped [Gitleaks push scan (51547994739)](https://github.com/KiaroSama/Numera-Video-Sub-Finder/actions/runs/51547994739).
+
+- **Native coverage:** Linux x64 reached **85.47%** overall (16,535 / 19,347 lines) and **91.61%** for critical code, clearing the 85% floor without touching any hash-pinned exclusion file.
+- **FFmpeg 9.1:** Bundled FFmpeg moved from `9.0.3` to `9.1` (`n9.1`, commit `74e4393595cf2b5857f0da925c4e0dd74ea306e5`, recipe synced from `microsoft/vcpkg` `277978ad2edd`). Patches `0047` and `0052` and the obsolete `opengl` feature were removed; all 12 remaining patches apply cleanly, and `nvsf.exe doctor` reports the FFmpeg `9.1` native adapter (`avcodec 63`), Tesseract `5.5.5`, and ONNX Runtime `1.31.0` verified.
+- **Studio v5 desktop UI:** Moved the vertical tool dock (`#tools-dock`) completely outside the video frame into its own column, switched to neutral graphite dark and light chrome with Studio Blue active accents and Numera Crimson reserved for the brand mark and `Extract subtitles`, uncluttered the topbar and transport controls, fixed narrow-viewport timeline wrapping, and heap-boxed large Leptos views to eliminate a 1 MiB WASM stack overflow. Moving `container-type: size` off the scrolling `.preview-viewport` onto `.preview-shell` stopped classic Windows scrollbars from skewing 400% zoom ratios.
+- **Local Windows 11 checks:** Replaced the portable build in `bin/desktop/` (keeping `bin/desktop/data/` and installed OCR models intact), pointed both Desktop and Start Menu shortcuts at `C:\ProgramData\ShortcutIcons\Numera Video Sub Finder.ico`, confirmed `nvsf-cli 0.9.1`, probed real English (`853x480`, h264, `4,927,189 ms`) and Persian (`637x358`, h264, `4,685,100 ms`) videos, and ran bounded CPU extractions (`EN 120s-150s`: 68.00s, 355 raw frame cues; `FA 180s-210s` with `--normalize-persian`: readable Persian cues alongside expected untuned background noise). Live `agent-desktop` inspection captured [the refreshed desktop screenshot](../assets/screenshot-desktop.png) with zero errors in the startup log.
+- **Repository cleanup:** Removed `THIRD_PARTY_NOTICES.md` from Git and local builds, tightened `README.md`, synced all 14 multi-harness plugin manifests to `0.9.1`, deleted the merged `fix/studio-v4-review-20261203` branch, and removed the empty `namedLogo` field from `.github/workflows/pages-badges.yml` so Shields.io renders the live coverage badge cleanly.
 
 ## v0.9.0 verification and release
 
