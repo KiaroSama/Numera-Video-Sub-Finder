@@ -283,6 +283,8 @@ main { position: relative; flex: 1; min-height: 0; min-width: 0; overflow: auto;
 .stage-body { flex: 1; min-height: 0; min-width: 0; display: flex; }
 .preview-shell {
   --ruler-size: 24px;
+  --vp-inset: 0px;
+  container-type: size;
   position: relative;
   flex: 1;
   min-width: 0;
@@ -293,15 +295,16 @@ main { position: relative; flex: 1; min-height: 0; min-width: 0; overflow: auto;
   background: var(--pasteboard);
   color-scheme: only dark;
 }
+.preview-shell.has-rulers { --vp-inset: var(--ruler-size); }
 .editor-panel .preview-shell { height: clamp(160px, 34vh, 460px); }
 .preview-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: #b5b5b5; padding: 16px; }
 .preview-empty svg { width: 32px; height: 32px; margin-bottom: 6px; color: #8c8c8c; }
 .preview-empty p { color: #8c8c8c; margin: 3px 0 0; font-size: .78rem; }
 .preview-loading { position: absolute; z-index: 5; bottom: 8px; left: 8px; background: #171717; color: #fafafa; border: 1px solid var(--border-strong); padding: 4px 8px; border-radius: var(--radius-sm); font-size: .75rem; }
-.preview-viewport { position: absolute; inset: 0; container-type: size; display: grid; grid-template: minmax(100%, max-content) / minmax(100%, max-content); place-items: center; overflow: auto; background: var(--pasteboard); }
+.preview-viewport { position: absolute; inset: 0; display: grid; grid-template: minmax(100%, max-content) / minmax(100%, max-content); place-items: center; overflow: auto; background: var(--pasteboard); }
 .preview-viewport:focus-visible { outline-offset: -3px; }
 .has-rulers :is(.preview-viewport, .preview-empty) { inset: var(--ruler-size) 0 0 var(--ruler-size); }
-.frame { position: relative; margin: auto; width: calc(min(100cqw, 100cqh * var(--frame-ratio, 1.7778)) * var(--zoom-scale, 1)); aspect-ratio: var(--frame-ratio, 1.7778); overflow: clip; user-select: none; }
+.frame { position: relative; margin: auto; width: calc(min(100cqw - var(--vp-inset), (100cqh - var(--vp-inset)) * var(--frame-ratio, 1.7778)) * var(--zoom-scale, 1)); aspect-ratio: var(--frame-ratio, 1.7778); overflow: clip; user-select: none; }
 .source-frame { position: absolute; inset: 0; display: block; width: 100%; height: 100%; max-width: 100%; max-height: 100%; object-fit: contain; filter: none; opacity: 1; }
 .roi { position: absolute; border: 2px solid var(--roi); background: color-mix(in srgb, var(--roi) 14%, transparent); cursor: move; }
 .roi.excluded { border-color: var(--exclude); background: color-mix(in srgb, var(--exclude) 18%, transparent); }
