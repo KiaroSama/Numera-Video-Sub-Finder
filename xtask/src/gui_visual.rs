@@ -173,6 +173,14 @@ pub fn cue_selection(driver: &Driver, output: &Path) -> Result<()> {
 }
 
 pub fn preview_navigation(driver: &Driver, output: &Path) -> Result<()> {
+    driver.wait(
+        "const s=document.querySelector('.preview-shell'),f=document.querySelector('.frame');\
+         if(!s||!f||s.clientWidth<=0||s.clientHeight<=0)return false;\
+         const ratio=parseFloat(f.style.getPropertyValue('--frame-ratio'))||(16/9);\
+         const expected=Math.min(s.clientWidth,s.clientHeight*ratio);\
+         return Math.abs(f.getBoundingClientRect().width-expected)<2;",
+        5,
+    )?;
     let fitted_width = driver
         .script("return document.querySelector('.frame')?.getBoundingClientRect().width;")?
         .as_f64()
