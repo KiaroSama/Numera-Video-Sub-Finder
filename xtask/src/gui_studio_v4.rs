@@ -182,6 +182,11 @@ fn rulers(driver: &Driver) -> Result<Value> {
     driver.wait("return !document.querySelector('.canvas-guide');", 5)?;
     driver.script(shortcut)?;
     driver.wait(hidden, 5)?;
+    driver.wait(
+        "const s=document.querySelector('.preview-shell'),v=document.querySelector('.preview-viewport');\
+         return !!s&&!!v&&!s.classList.contains('has-rulers')&&Math.abs(v.getBoundingClientRect().width-s.clientWidth)<2&&Math.abs(v.getBoundingClientRect().height-s.clientHeight)<2;",
+        5,
+    )?;
     Ok(
         json!({"units":units,"guides":["horizontal","vertical"],"cleared":true,"menu_and_shortcut":true}),
     )
