@@ -456,6 +456,8 @@ pub(crate) fn TimelineEditor(ui: Ui) -> impl IntoView {
                                             class:inverted=move || segment().invert
                                             style=move || style().unwrap_or_default()>
                                             <button type="button" class="ocr-timeline-segment"
+                                                class:skipped=move || !segment().enabled
+                                                class:inverted=move || segment().invert
                                                 aria-label=format!("OCR clip {}", index + 1)
                                                 aria-pressed=move || (selected.get() == Some(index)).to_string()
                                                 disabled=disabled
