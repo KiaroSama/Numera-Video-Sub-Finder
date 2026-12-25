@@ -104,16 +104,6 @@ pub fn probe(path: &Path) -> Result<MediaInfo> {
     })
 }
 
-pub fn decode(
-    path: &Path,
-    start_ms: u64,
-    end_ms: Option<u64>,
-    include_preroll: bool,
-    mut consume: impl FnMut(DecodedFrame) -> Result<bool>,
-) -> Result<()> {
-    decode_with_policy(path, start_ms, end_ms, include_preroll, false, &mut consume)
-}
-
 pub fn decode_with_policy(
     path: &Path,
     start_ms: u64,
