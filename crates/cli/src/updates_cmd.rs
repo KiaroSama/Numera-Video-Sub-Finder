@@ -36,18 +36,50 @@ pub(crate) fn run_preferences(paths: &Paths, command: PreferencesCommand) -> Res
                     "schema": prefs.schema,
                     "update_checks_enabled": prefs.enabled,
                     "last_update_attempt": prefs.last_attempt,
+                    "accent": prefs.accent,
+                    "projects_dir": prefs.projects_dir,
+                    "temp_dir": prefs.temp_dir,
+                    "cache_dir": prefs.cache_dir,
+                    "exports_dir": prefs.exports_dir,
+                    "gpu_decode": prefs.gpu_decode,
                     "data_root": paths.root,
                 }))?
             );
             Ok(())
         }
+        PreferencesCommand::Reset => {
+            let mut prefs = updates::preferences(paths)?;
+            prefs.projects_dir = None;
+            prefs.temp_dir = None;
+            prefs.cache_dir = None;
+            prefs.exports_dir = None;
+            prefs.accent = "crimson".into();
+            prefs.gpu_decode = true;
+            updates::save_preferences(paths, &prefs)?;
+            println!("{}", serde_json::to_string_pretty(&prefs)?);
+            Ok(())
+        }
         PreferencesCommand::Set {
             update_checks,
             reset_last_attempt,
+            accent,
+            projects_dir,
+            temp_dir,
+            cache_dir,
+            exports_dir,
+            gpu_decode,
         } => {
-            if update_checks.is_none() && !reset_last_attempt {
+            if update_checks.is_none()
+                && !reset_last_attempt
+                && accent.is_none()
+                && projects_dir.is_none()
+                && temp_dir.is_none()
+                && cache_dir.is_none()
+                && exports_dir.is_none()
+                && gpu_decode.is_none()
+            {
                 return Err(AppError::InvalidConfig(
-                    "preferences set requires --update-checks or --reset-last-attempt".into(),
+                    "preferences set requires at least one flag".into(),
                 ));
             }
             let mut prefs = updates::preferences(paths)?;
@@ -57,15 +89,29 @@ pub(crate) fn run_preferences(paths: &Paths, command: PreferencesCommand) -> Res
             if reset_last_attempt {
                 prefs.last_attempt = None;
             }
+            if let Some(value) = accent {
+                prefs.accent = value;
+            }
+            if let Some(value) = projects_dir {
+                prefs.projects_dir = (!value.trim().is_empty()).then_some(value);
+            }
+            if let Some(value) = temp_dir {
+                prefs.temp_dir = (!value.trim().is_empty()).then_some(value);
+            }
+            if let Some(value) = cache_dir {
+                prefs.cache_dir = (!value.trim().is_empty()).then_some(value);
+            }
+            if let Some(value) = exports_dir {
+                prefs.exports_dir = (!value.trim().is_empty()).then_some(value);
+            }
+            if let Some(value) = gpu_decode {
+                prefs.gpu_decode = value;
+            }
+            prefs
+                .validate()
+                .map_err(|e| AppError::InvalidConfig(e.to_string()))?;
             updates::save_preferences(paths, &prefs)?;
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&json!({
-                    "schema": prefs.schema,
-                    "update_checks_enabled": prefs.enabled,
-                    "last_update_attempt": prefs.last_attempt,
-                }))?
-            );
+            println!("{}", serde_json::to_string_pretty(&prefs)?);
             Ok(())
         }
     }

@@ -16,8 +16,7 @@ html[data-glimm-transition]::view-transition-new(root) { z-index: 1; }
 html[data-glimm-transition]::view-transition-group(glimm-layer) { z-index: 2147483647; }
 html[data-glimm-transition]::view-transition-old(glimm-layer) { display: none; }
 
-/* Frame video & ROI overlay precision states */
-.frame.editable { cursor: crosshair; }
+/* Frame video & ROI overlay precision states (tool cursors live in cursors.css) */
 .frame.ocr-inverted > .source-frame, .frame.ocr-inverted > video { filter: invert(1); }
 .source-video { position: absolute; inset: 0; z-index: 1; display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; opacity: 0; }
 .source-video.visible { opacity: 1; }

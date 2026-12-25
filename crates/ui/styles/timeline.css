@@ -1,7 +1,10 @@
 /* FilmCraft & EffectCraft inspired Premiere-style OCR Timeline */
 .ocr-timeline {
-  flex: none;
+  flex: 0 1 auto;
   min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 6px 8px;
@@ -134,16 +137,25 @@
   border-bottom: 0;
 }
 
+/* When the video stage is dragged shorter, expand the timeline into the freed space (Item 36). */
+.source-panel:has(.stage-frame[style*="--stage-height"]) .ocr-timeline {
+  flex: 1 1 auto;
+}
+.source-panel:has(.stage-frame[style*="--stage-height"]) .ocr-timeline-workbench {
+  flex: 1 1 auto;
+  min-height: 116px;
+}
+
 .ocr-timeline-scroll {
   min-width: 0;
-  overflow-x: auto;
-  overflow-y: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
   scrollbar-color: var(--scroll-thumb) var(--input);
   scrollbar-width: thin;
   overscroll-behavior-x: contain;
 }
 .ocr-timeline-scroll:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.ocr-timeline-canvas { position: relative; min-width: 100%; height: 116px; user-select: none; }
+.ocr-timeline-canvas { position: relative; width: 100%; min-width: 100%; min-height: 116px; user-select: none; }
 .ocr-timeline-ruler {
   position: relative;
   height: 28px;

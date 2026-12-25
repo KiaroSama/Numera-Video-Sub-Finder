@@ -1,5 +1,5 @@
 name: numera-video-sub-finder
-version: "0.9.1"
+version: "0.9.2"
 description: Extract burned-in subtitles locally, resume batches, and review or export subtitle projects with the nvsf CLI.
 author: Kiaro Sama
 license: GPL-3.0-or-later

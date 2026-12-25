@@ -25,6 +25,7 @@ fn legacy(config: ExtractConfig) -> Project {
             time_base_den: 1_000,
             subtitle_streams: 0,
             rotation: 0,
+            fps: None,
         },
         cues: vec![],
         processed_ms: 0,

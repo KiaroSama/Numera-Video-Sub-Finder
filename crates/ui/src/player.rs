@@ -190,10 +190,10 @@ pub(crate) fn watch_playback(ui: Ui) {
         }
         if ui.studio.playing.get() {
             schedule_playback(ui, frame);
-        } else if ui.studio.native_playing.get_untracked() {
-            if let Some(time) = player_media::pause(ui) {
-                ui.seek(time);
-            }
+        } else if ui.studio.native_playing.get_untracked()
+            && let Some(time) = player_media::pause(ui)
+        {
+            ui.seek(time);
         }
     });
     Effect::watch(
@@ -390,10 +390,13 @@ pub(crate) fn Preview(ui: Ui, #[prop(optional)] editor: bool) -> impl IntoView {
             data-displayed-time-ms=move || ui.studio.transport.with(|transport| transport.displayed()).map(|time| time.to_string())
             data-frame-duration-ms=move || ui.studio.frame_duration.get().map(|duration| duration.to_string())>
             <Show when=move || (editor||ui.review_source_linked())&&!ui.preview_url.get().is_empty() fallback=move ||view! {
-                <div class="preview-empty">
+                <button type="button" id="preview-empty-open" class="preview-empty"
+                    aria-label=if editor { "Open a video to preview" } else { "Link the original video to preview" }
+                    disabled=move || ui.busy.get() || ui.closing.get()
+                    on:click=move |_| if editor { ui.open_video(); } else { ui.pick_source(); }>
                     <svg viewBox="0 0 48 48" aria-hidden="true"><rect x="7" y="12" width="34" height="24" rx="3"/><path d="m20 18 10 6-10 6z"/></svg>
-                    <strong>"No frame to display"</strong><p>{if editor {"Open or drop a video to preview it."} else {"Link the original video to preview it."}}</p>
-                </div>
+                    <strong>"No frame to display"</strong><p>{if editor {"Click, open, or drop a video to preview it."} else {"Click to link the original video."}}</p>
+                </button>
             }>
                 <div class="preview-viewport" class:zoomed={move || ui.studio.zoom.get() > 100} class:panning=move ||panning.get() node_ref=viewport tabindex="0" role="region" aria-label="Source frame viewport"
                     on:wheel=move |e|zoom_tool::wheel(ui,viewport,e) on:mousedown=begin_pan
@@ -558,7 +561,7 @@ fn PlaybackSpeed(ui: Ui, editor: bool) -> impl IntoView {
             <button id={editor.then_some("playback-rate")} type="button" class="speed-trigger" aria-haspopup="dialog"
                 node_ref=trigger aria-controls={editor.then_some("speed-popover")} aria-expanded=move ||open.get().to_string()
                 title="Playback speed (0.1× to 10×)" aria-label=move ||format!("Playback speed: {}",format_playback_rate(ui.studio.playback_rate.get()))
-                disabled=move ||!ui.preview_controls_available() on:click=move |_|open.update(|value|*value=!*value)>
+                disabled=move ||!ui.preview_controls_available() on:click=move |_|open.update(|value|*value = !*value)>
                 {move ||format_playback_rate(ui.studio.playback_rate.get())}
             </button>
             <Show when=move ||open.get()>

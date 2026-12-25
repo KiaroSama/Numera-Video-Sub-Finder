@@ -47,6 +47,12 @@ pub fn probe(path: &Path) -> Result<MediaInfo> {
     let tb = stream.time_base();
     let duration_ms = if input.duration() > 0 {
         Some(input.duration() as u64 / 1000)
+    } else if stream.duration() > 0 && tb.numerator() > 0 && tb.denominator() > 0 {
+        let micros = (i128::from(stream.duration()) * i128::from(tb.numerator()) * 1_000_000)
+            / i128::from(tb.denominator());
+        u64::try_from((micros / 1_000).max(0))
+            .ok()
+            .filter(|&ms| ms > 0)
     } else {
         None
     };
@@ -61,6 +67,27 @@ pub fn probe(path: &Path) -> Result<MediaInfo> {
     };
     let (width, height) = display_size(codec.width(), codec.height(), sar.into())?;
     let (width, height) = transform.dimensions(width, height);
+    // SAFETY: input and stream are live; null frame guesses stream nominal FPS safely.
+    let guessed = unsafe {
+        ffmpeg::ffi::av_guess_frame_rate(
+            input.as_ptr().cast_mut(),
+            stream.as_ptr().cast_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    let ratio_fps = |num: i32, den: i32| -> Option<f64> {
+        if num > 0 && den > 0 {
+            let value = f64::from(num) / f64::from(den);
+            (value.is_finite() && (0.1..=1000.0).contains(&value)).then_some(value)
+        } else {
+            None
+        }
+    };
+    let avg = stream.avg_frame_rate();
+    let rate = stream.rate();
+    let fps = ratio_fps(guessed.num, guessed.den)
+        .or_else(|| ratio_fps(avg.numerator(), avg.denominator()))
+        .or_else(|| ratio_fps(rate.numerator(), rate.denominator()));
     Ok(MediaInfo {
         width,
         height,
@@ -73,6 +100,7 @@ pub fn probe(path: &Path) -> Result<MediaInfo> {
             .filter(|s| s.parameters().medium() == Type::Subtitle)
             .count(),
         rotation: transform.rotation(),
+        fps,
     })
 }
 
@@ -83,8 +111,18 @@ pub fn decode(
     include_preroll: bool,
     mut consume: impl FnMut(DecodedFrame) -> Result<bool>,
 ) -> Result<()> {
-    // OCR consumes the original software-decoded pixels, independent of the preview device.
-    let mut decoder = Decoder::open_with(path, false)?;
+    decode_with_policy(path, start_ms, end_ms, include_preroll, false, &mut consume)
+}
+
+pub fn decode_with_policy(
+    path: &Path,
+    start_ms: u64,
+    end_ms: Option<u64>,
+    include_preroll: bool,
+    allow_hardware: bool,
+    mut consume: impl FnMut(DecodedFrame) -> Result<bool>,
+) -> Result<()> {
+    let mut decoder = Decoder::open_with(path, allow_hardware)?;
     if start_ms > 0 && decoder.origin.is_some() {
         decoder.seek(start_ms)?;
     }
@@ -178,7 +216,11 @@ impl PreviewFrames {
 
 fn hardware_candidates(id: codec::Id, disabled: Option<&OsStr>) -> &'static [ffi::AVHWDeviceType] {
     use ffi::AVHWDeviceType::*;
-    if id == codec::Id::RAWVIDEO || disabled == Some(OsStr::new("1")) {
+    if matches!(
+        id,
+        codec::Id::RAWVIDEO | codec::Id::GIF | codec::Id::APNG | codec::Id::WEBP
+    ) || disabled == Some(OsStr::new("1"))
+    {
         return &[];
     }
     #[cfg(windows)]

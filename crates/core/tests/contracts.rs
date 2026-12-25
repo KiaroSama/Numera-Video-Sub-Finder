@@ -151,6 +151,7 @@ fn project_rejects_duplicate_cue_identities() {
             time_base_den: 1000,
             subtitle_streams: 0,
             rotation: 0,
+            fps: None,
         },
         cues: vec![cue.clone()],
         processed_ms: 100,

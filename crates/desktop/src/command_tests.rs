@@ -42,6 +42,7 @@ pub(crate) fn project() -> Project {
             time_base_den: 1000,
             subtitle_streams: 0,
             rotation: 0,
+            fps: None,
         },
         cues: vec![Cue::new(1, 0, 0, 1000, "Original".into()).unwrap()],
         processed_ms: 1500,

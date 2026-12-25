@@ -30,6 +30,7 @@ fn fake_project(cfg: &ExtractConfig, reviewed: bool) -> Project {
             time_base_den: 1000,
             subtitle_streams: 0,
             rotation: 0,
+            fps: None,
         },
         cues: vec![cue],
         processed_ms: 500,

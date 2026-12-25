@@ -401,6 +401,7 @@ mod dom {
             view! {
                 <div class="roi" class:excluded=excluded class:editable=editor
                     class:selected=move ||editor&&ui.studio.roi.get()==Some(id)
+                    class:roi-inactive=move ||!rect.active_at(ui.time.get())
                     style=move ||helpers::region_style(if editor {displayed(ui,id,rect)} else {rect})
                     on:mousedown=move |e|if editor {begin_edit(ui,bounds,&e,id,(0,0))}
                     on:dblclick=move |e|if editor {e.stop_propagation();}>
@@ -421,7 +422,10 @@ mod dom {
             <div class="frame" class:editable=editor node_ref=bounds
                 class:ocr-inverted=inverted data-ocr-inverted=move ||inverted().to_string()
                 class:select-tool-active=move ||ui.studio.tool.get() == CanvasTool::Select
+                class:tool-select=move ||ui.studio.tool.get() == CanvasTool::Select
                 class:region-tool-active=move ||ui.studio.tool.get() == CanvasTool::Region
+                class:tool-region=move ||ui.studio.tool.get() == CanvasTool::Region
+                class:tool-exclude=move ||ui.studio.tool.get() == CanvasTool::Region && ui.studio.exclusion_mode.get()
                 class:hand-tool-active=move ||ui.studio.tool.get() == CanvasTool::Hand
                 class:zoom-tool-active=move ||ui.studio.tool.get() == CanvasTool::Zoom
                 class:panning=move ||panning.get()
@@ -454,6 +458,16 @@ mod dom {
                 }>
                 <img class="source-frame" src=move ||ui.preview_url.get() alt=move ||if inverted(){"Color-inverted preview for OCR; original video is unchanged"}else{"Original decoded source frame"} draggable="false"/>
                 <SourceVideo ui editor/>
+                {editor.then(|| view! {
+                    <Show when=move || ui.studio.guides.get()>
+                        <div class="safe-guides-overlay" aria-hidden="true">
+                            <div class="action-safe"></div>
+                            <div class="title-safe"></div>
+                            <div class="center-h"></div>
+                            <div class="center-v"></div>
+                        </div>
+                    </Show>
+                })}
                 {move ||regions(false)}{move ||regions(true)}
                 {editor.then(||view! {{move ||ui.studio.zoom_hud.get().map(|zoom|view! {
                     <span class="zoom-hud mono" aria-hidden="true">{format!("{zoom}%")}</span>
@@ -504,9 +518,62 @@ mod dom {
                     <input class="region-coords mono" aria-label=field prop:value=format!("{:.4}, {:.4}, {:.4}, {:.4}",rect.x,rect.y,rect.width,rect.height)
                         on:focus=move |_|ui.studio.roi.set(Some(id))
                         on:change={move |e|match event_target_value(&e).parse::<Rect>() {
-                            Ok(rect)=>ui.update_region(id,rect),
+                            Ok(mut next)=>{
+                                if next.start_ms.is_none() { next.start_ms = rect.start_ms; }
+                                if next.end_ms.is_none() { next.end_ms = rect.end_ms; }
+                                ui.update_region(id,next);
+                            },
                             Err(error)=>ui.error.set(Some(error.to_string())),
                         }}/>
+                    <div class="region-timing">
+                        <input type="number" min="0" placeholder="Start ms" aria-label=format!("{kind} {number} start ms")
+                            prop:value=rect.start_ms.map(|v| v.to_string()).unwrap_or_default()
+                            on:change=move |e| {
+                                let v = event_target_value(&e);
+                                let parsed = if v.trim().is_empty() { Ok(None) } else { v.trim().parse::<u64>().map(Some) };
+                                match parsed {
+                                    Ok(s) => match rect.with_window(s, rect.end_ms) {
+                                        Ok(next) => ui.update_region(id, next),
+                                        Err(err) => ui.error.set(Some(err.to_string())),
+                                    },
+                                    Err(_) => ui.error.set(Some("Start ms must be a non-negative integer".into())),
+                                }
+                            }/>
+                        <input type="number" min="0" placeholder="End ms" aria-label=format!("{kind} {number} end ms")
+                            prop:value=rect.end_ms.map(|v| v.to_string()).unwrap_or_default()
+                            on:change=move |e| {
+                                let v = event_target_value(&e);
+                                let parsed = if v.trim().is_empty() { Ok(None) } else { v.trim().parse::<u64>().map(Some) };
+                                match parsed {
+                                    Ok(end) => match rect.with_window(rect.start_ms, end) {
+                                        Ok(next) => ui.update_region(id, next),
+                                        Err(err) => ui.error.set(Some(err.to_string())),
+                                    },
+                                    Err(_) => ui.error.set(Some("End ms must be a non-negative integer".into())),
+                                }
+                            }/>
+                    </div>
+                    <div class="region-timing-actions">
+                        <button type="button" on:click=move |_| {
+                            let now = ui.time.get_untracked();
+                            let end = rect.end_ms.filter(|&e| e > now);
+                            if let Ok(next) = rect.with_window(Some(now), end) {
+                                ui.update_region(id, next);
+                            }
+                        }>"In=CTI"</button>
+                        <button type="button" on:click=move |_| {
+                            let now = ui.time.get_untracked();
+                            let start = rect.start_ms.filter(|&s| s < now);
+                            if let Ok(next) = rect.with_window(start, Some(now)) {
+                                ui.update_region(id, next);
+                            }
+                        }>"Out=CTI"</button>
+                        <button type="button" on:click=move |_| {
+                            if let Ok(next) = rect.with_window(None, None) {
+                                ui.update_region(id, next);
+                            }
+                        }>"All"</button>
+                    </div>
                 </div>
             }
         }).collect_view()

@@ -81,7 +81,7 @@ See [agent plugins](docs/installation.md#agent-plugins) for the other 13 harness
 
 ## Docs
 
-[Installation](docs/installation.md) · [Architecture](docs/architecture.md) · [Validation](docs/validation.md) · [OCR models](docs/ocr-models.md) · [Testing](docs/testing.md) · [Troubleshooting](docs/troubleshooting.md) · [CI matrix](docs/ci-matrix.md) · [References](docs/references.md)
+[Tools & workflow guide](docs/tools-guide.md) · [Installation](docs/installation.md) · [Architecture](docs/architecture.md) · [Validation](docs/validation.md) · [OCR models](docs/ocr-models.md) · [Testing](docs/testing.md) · [Troubleshooting](docs/troubleshooting.md) · [CI matrix](docs/ci-matrix.md) · [References](docs/references.md)
 
 ## Author
 

@@ -83,6 +83,7 @@ fn project(text: &str) -> Project {
             time_base_den: 1000,
             subtitle_streams: 0,
             rotation: 0,
+            fps: None,
         },
         cues: vec![Cue::new(1, 0, 100, 500, text.into()).expect("cue")],
         processed_ms: 4000,

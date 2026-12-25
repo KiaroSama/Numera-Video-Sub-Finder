@@ -171,6 +171,8 @@ pub struct MediaInfo {
     pub time_base_den: i32,
     pub subtitle_streams: usize,
     pub rotation: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fps: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

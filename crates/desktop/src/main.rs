@@ -13,6 +13,7 @@ mod jobs;
 mod language_manager;
 mod media_stream;
 mod model_manager;
+mod preferences;
 mod preview_transport;
 mod queue;
 #[cfg(test)]
@@ -401,6 +402,11 @@ fn main() {
             language_manager::install_language,
             language_manager::import_language,
             language_manager::export_language,
+            language_manager::remove_language,
+            preferences::get_preferences,
+            preferences::save_preferences,
+            preferences::pick_folder,
+            preferences::clear_cache,
             model_manager::install_models,
             model_manager::cancel_model_install,
             model_manager::import_model,

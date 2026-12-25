@@ -237,6 +237,17 @@ pub(crate) fn run(paths: &Paths, command: ProjectCommand, control: &Control) -> 
             println!("{}", serde_json::to_string_pretty(&value)?);
             Ok(0)
         }
+        ProjectCommand::Regions { project } => {
+            let loaded = storage::load_project(&project)?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&json!({
+                    "regions": loaded.config.regions,
+                    "exclusions": loaded.config.exclusions,
+                }))?
+            );
+            Ok(0)
+        }
     }
 }
 
@@ -465,6 +476,7 @@ mod tests {
                 time_base_den: 1000,
                 subtitle_streams: 0,
                 rotation: 0,
+                fps: None,
             },
             cues: vec![cue],
             processed_ms: 10_000,

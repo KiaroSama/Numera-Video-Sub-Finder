@@ -215,6 +215,8 @@ pub fn verify(fixture_dir: &Path, data_root: &Path, output: &Path) -> Result<()>
             projects: root.join("projects"),
             logs: root.join("logs"),
             cache: root.join("cache"),
+            temp: root.join("temp"),
+            exports: None,
             root,
             runtimes,
         };

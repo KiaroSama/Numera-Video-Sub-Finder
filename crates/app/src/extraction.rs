@@ -371,10 +371,16 @@ fn run_inner(
                 return Err(AppError::Cancelled);
             }
             let region = config.regions[i];
+            let active_exclusions: Vec<_> = config
+                .exclusions
+                .iter()
+                .copied()
+                .filter(|ex| ex.active_at(slice.start_ms))
+                .collect();
             let crop = crate::preprocessing::region_crop(
                 &frame.image,
                 region,
-                &config.exclusions,
+                &active_exclusions,
                 slice.invert,
             )?;
             let signature = vision::signature(&crop);
@@ -389,16 +395,25 @@ fn run_inner(
                 || slice.start_ms.saturating_sub(cache.last_ocr_ms) >= refresh
             {
                 let boxes = ocr.detect(&crop)?;
+                let text_crops: Vec<_> = boxes
+                    .iter()
+                    .map(|&(bx, by, bw, bh)| {
+                        image::imageops::crop_imm(&crop, bx, by, bw, bh).to_image()
+                    })
+                    .collect();
+                let recognized = ocr.recognize_batch(&text_crops)?;
                 let mut lines = Vec::new();
                 let mut scores = Vec::new();
-                for (bx, by, bw, bh) in boxes {
-                    let text_crop = image::imageops::crop_imm(&crop, bx, by, bw, bh).to_image();
-                    let mut r = ocr.recognize(&text_crop)?;
+                for ((&(_, _, bw, bh), text_crop), mut r) in boxes
+                    .iter()
+                    .zip(text_crops.iter())
+                    .zip(recognized)
+                {
                     if r.confidence
                         .is_none_or(|score| score < config.min_confidence)
                     {
                         if let Some(s) = &mut specialist {
-                            let candidate = s.recognize(&text_crop)?;
+                            let candidate = s.recognize(text_crop)?;
                             if r.text.trim().is_empty() {
                                 r.text = candidate.text;
                                 r.confidence = None;
@@ -409,7 +424,7 @@ fn run_inner(
                         if let Some(t) = &mut fallback
                             && adjudicate_verifier(
                                 &mut r,
-                                t.recognize(&text_crop, bh > bw.saturating_mul(2)),
+                                t.recognize(text_crop, bh > bw.saturating_mul(2)),
                             )
                             .is_err()
                         {
@@ -434,7 +449,7 @@ fn run_inner(
                         crate::preprocessing::region_crop(
                             &frame.image,
                             region,
-                            &config.exclusions,
+                            &active_exclusions,
                             false,
                         )
                     }).transpose()?;
@@ -527,10 +542,23 @@ fn run_inner(
             }
             Ok(!boundary)
         };
-        if config.timeline.is_empty() {
-            runtime.decode(&input, start, config.end_ms, receive)
+        let allow_hardware = config.device != "cpu"
+            && crate::updates::preferences(&paths).map_or(true, |p| p.gpu_decode);
+        let has_timed_regions = config
+            .regions
+            .iter()
+            .chain(&config.exclusions)
+            .any(|r| r.is_timed());
+        if config.timeline.is_empty() && !has_timed_regions {
+            runtime.decode_with_hardware(&input, start, config.end_ms, allow_hardware, receive)
         } else {
-            runtime.decode_with_preroll(&input, start, config.end_ms, receive)
+            runtime.decode_with_preroll_policy(
+                &input,
+                start,
+                config.end_ms,
+                allow_hardware,
+                receive,
+            )
         }
     };
     let mut decoded = decoded;

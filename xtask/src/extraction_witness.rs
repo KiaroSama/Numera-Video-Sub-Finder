@@ -223,6 +223,8 @@ pub fn verify(input: &Path, data: &Path, root: &Path) -> Result<()> {
         projects: seed_root.join("projects"),
         logs: seed_root.join("logs"),
         cache: seed_root.join("cache"),
+        temp: seed_root.join("temp"),
+        exports: None,
         root: seed_root,
         runtimes: bundled.join("runtimes"),
     };

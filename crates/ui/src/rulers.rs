@@ -260,7 +260,7 @@ mod dom {
                     {move ||geometry.get().and_then(|value|ticks(ui,value,false))}
                 </svg>
             </Show>
-            <Show when=move || geometry.with(Option::is_some) && (ui.studio.show_rulers.get() || !ui.studio.canvas_guides.with(Vec::is_empty))>
+            <Show when=move || ui.studio.guides.get() && geometry.with(Option::is_some) && (ui.studio.show_rulers.get() || !ui.studio.canvas_guides.with(Vec::is_empty))>
                 <div class="canvas-guides-layer" style=move ||geometry.get().map(|g| box_style(g.view))>
                     <div class="canvas-guides-frame" style=move ||geometry.get().map(|g| frame_style(g.frame))>
                         {move ||ui.studio.canvas_guides.get().into_iter().map(|guide| {

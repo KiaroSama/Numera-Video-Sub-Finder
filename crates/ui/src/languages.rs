@@ -97,8 +97,26 @@ pub fn LanguagePacks(ui: Ui) -> impl IntoView {
                     } else {
                         view! {<ul class="installed-languages-grid">{rows.into_iter().map(|row| {
                             let name = nvsf_core::languages::find(&row.code).map_or_else(|| row.code.clone(), |language| language.name.clone());
+                            let code_rm = row.code.clone();
+                            let code_lbl = row.code.clone();
                             view! {<li><span>{format!("{name} ({})", row.code)}</span><small>{pack_size(row.bytes)}</small>
-                                <span class="state-chip">{if row.verified {"Verified"} else {"Invalid"}}</span></li>}
+                                <span class="state-chip">{if row.verified {"Verified"} else {"Invalid"}}</span>
+                                <button type="button" class="danger" data-testid=format!("remove-lang-{code_lbl}")
+                                    aria-label=format!("Remove {name} ({code_lbl}) language pack")
+                                    disabled=move || ui.busy.get() || ui.active()
+                                    on:click=move |_| {
+                                        let code = code_rm.clone();
+                                        ui.busy.set(true);
+                                        spawn_local(async move {
+                                            match ipc::call::<bool>("remove_language", json!({"language": code})).await {
+                                                Ok(true) => ui.push_notice(format!("Removed language pack: {code}")),
+                                                Ok(false) => ui.push_notice(format!("Language pack not found: {code}")),
+                                                Err(e) => ui.error.set(Some(e)),
+                                            }
+                                            ui.busy.set(false);
+                                            refresh();
+                                        });
+                                    }>"Remove"</button></li>}
                         }).collect_view()}</ul>}.into_any()
                     }}
                 }.into_any()

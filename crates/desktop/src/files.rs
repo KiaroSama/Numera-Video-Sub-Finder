@@ -56,10 +56,8 @@ pub async fn pick_source(
             .file()
             .set_title("Open subtitle video")
             .add_filter(
-                "Video",
-                &[
-                    "mp4", "mkv", "mov", "avi", "webm", "m4v", "ts", "mpeg", "wmv",
-                ],
+                "Video & Animated Images",
+                nvsf_core::media_formats::VIDEO_EXTENSIONS,
             )
             .blocking_pick_file()
         else {
@@ -652,7 +650,7 @@ pub async fn list_history(
                 entries.push((path.clone(), modified_at(path), Some(fingerprint.clone())));
             }
         }
-        entries.sort_by(|a, b| b.1.cmp(&a.1));
+        entries.sort_by_key(|a| std::cmp::Reverse(a.1));
         let mut grants = lock(&host.0.history)?;
         grants.clear();
         paths.recent_grants.clear();

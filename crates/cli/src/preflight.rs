@@ -271,15 +271,33 @@ pub fn validate(cli: &Cli) -> Result<()> {
             UpdatesCommand::Config { .. } => {}
         },
         Commands::Preferences { command } => match command {
-            PreferencesCommand::Get => {}
+            PreferencesCommand::Get | PreferencesCommand::Reset => {}
             PreferencesCommand::Set {
                 update_checks,
                 reset_last_attempt,
+                accent,
+                projects_dir,
+                temp_dir,
+                cache_dir,
+                exports_dir,
+                gpu_decode,
             } => {
-                if update_checks.is_none() && !reset_last_attempt {
-                    return Err(invalid(
-                        "preferences set requires --update-checks or --reset-last-attempt",
-                    ));
+                if update_checks.is_none()
+                    && !reset_last_attempt
+                    && accent.is_none()
+                    && projects_dir.is_none()
+                    && temp_dir.is_none()
+                    && cache_dir.is_none()
+                    && exports_dir.is_none()
+                    && gpu_decode.is_none()
+                {
+                    return Err(invalid("preferences set requires at least one flag"));
+                }
+                if let Some(a) = accent
+                    && a != "crimson"
+                    && a != "blue"
+                {
+                    return Err(invalid("Accent theme must be 'crimson' or 'blue'"));
                 }
             }
         },
@@ -305,7 +323,8 @@ pub fn validate(cli: &Cli) -> Result<()> {
                 LanguageCommand::Install { code }
                 | LanguageCommand::Verify { code }
                 | LanguageCommand::Import { code, .. }
-                | LanguageCommand::Export { code, .. } => Some(code),
+                | LanguageCommand::Export { code, .. }
+                | LanguageCommand::Remove { code } => Some(code),
             };
             if code.is_some_and(|code| nvsf_core::languages::find(code).is_none()) {
                 return Err(invalid("Select a language from the official catalog"));

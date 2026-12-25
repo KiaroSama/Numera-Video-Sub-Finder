@@ -31,6 +31,8 @@ enum Action {
     AddQueue,
     Route(usize),
     Notifications,
+    Preferences,
+    ToolsGuide,
     Help,
     Escape,
 }
@@ -76,6 +78,7 @@ fn resolve_physical_key<'a>(code: &'a str, key: &'a str) -> &'a str {
         "BracketRight" => "]",
         "Equal" | "NumpadAdd" => "=",
         "Minus" | "NumpadSubtract" => "-",
+        "Comma" => ",",
         "Space" => " ",
         "ArrowLeft" | "ArrowRight" | "Home" | "End" | "Delete" | "Backspace" | "Enter"
         | "Escape" | "F1" => code,
@@ -118,7 +121,9 @@ fn shortcut(
     let key = resolve_physical_key(code, key);
     match (key, control, shift) {
         ("Escape", _, _) => Some(Escape),
-        ("F1", false, _) => Some(Help),
+        ("F1", false, true) => Some(ToolsGuide),
+        ("F1", false, false) => Some(Help),
+        (",", true, false) => Some(Preferences),
         ("o" | "O", true, false) => Some(OpenVideo),
         ("o" | "O", true, true) => Some(OpenProject),
         ("s" | "S", true, false) => Some(Save),
@@ -307,6 +312,8 @@ mod browser {
                 Action::Notifications if !ui.studio.focus_mode.get_untracked() => {
                     ui.toggle_notifications();
                 }
+                Action::Preferences => ui.studio.preferences_open.update(|open| *open = !*open),
+                Action::ToolsGuide => ui.studio.tools_guide_open.update(|open| *open = !*open),
                 Action::Help => ui.studio.shortcuts.update(|open| *open = !*open),
                 Action::Escape if ui.studio.shortcuts.get_untracked() => {
                     ui.studio.shortcuts.set(false)
@@ -344,6 +351,8 @@ mod browser {
                     ),
                     ("Switch theme", "Ctrl+Shift+T"),
                     ("Notifications", "Alt+N"),
+                    ("Preferences", "Ctrl+,"),
+                    ("Tools & workflow guide", "Shift+F1"),
                     ("Keyboard shortcuts", "F1"),
                     ("Close overlay, exit Focus mode, or cancel drawing", "Esc"),
                     ("Move focus", "Tab / Shift+Tab"),
@@ -502,6 +511,14 @@ mod tests {
         assert_eq!(
             shortcut("", "F1", false, false, false, true),
             Some(Action::Help)
+        );
+        assert_eq!(
+            shortcut("", "F1", false, true, false, false),
+            Some(Action::ToolsGuide)
+        );
+        assert_eq!(
+            shortcut("Comma", ",", true, false, false, false),
+            Some(Action::Preferences)
         );
         assert_eq!(
             shortcut("", "Escape", false, false, false, true),

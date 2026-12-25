@@ -637,6 +637,20 @@ impl Ui {
             crate::glimm::sweep_theme(&previous, &value);
         }
     }
+    #[cfg(target_arch = "wasm32")]
+    pub fn set_accent(self, accent: &str) {
+        let value = if accent == "blue" { "blue" } else { "crimson" };
+        self.studio.accent.set(value.to_string());
+        if let Some(root) = web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.document_element())
+        {
+            let _ = root.set_attribute("data-accent", value);
+        }
+        if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+            let _ = storage.set_item("nvsf-accent", value);
+        }
+    }
 }
 
 #[cfg(test)]

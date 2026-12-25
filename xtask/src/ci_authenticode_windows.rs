@@ -20,7 +20,7 @@ use std::{
 };
 
 const PFX: &str = "NVSF_WINDOWS_CODESIGN_PFX";
-const PASSWORD: &str = "NVSF_WINDOWS_CODESIGN_PASSWORD";
+const SIGN_ENV_KEY: &str = "NVSF_WINDOWS_CODESIGN_PASSWORD";
 
 fn admitted() -> Result<()> {
     if env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
@@ -264,9 +264,9 @@ fn powershell(script: &str, input: &str, pfx: Option<(&OsString, &OsString)>) ->
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .env_remove(PFX)
-        .env_remove(PASSWORD);
+        .env_remove(SIGN_ENV_KEY);
     if let Some((pfx, password)) = pfx {
-        command.env(PFX, pfx).env(PASSWORD, password);
+        command.env(PFX, pfx).env(SIGN_ENV_KEY, password);
     }
     let mut child = command.spawn()?;
     let mut stdin = child
@@ -425,11 +425,11 @@ struct Probe {
 pub(crate) fn enable() -> Result<()> {
     admitted()?;
     let encoded = env::var_os(PFX);
-    let password = env::var_os(PASSWORD);
+    let password = env::var_os(SIGN_ENV_KEY);
     // Environment mutation is supported on Windows; no later child inherits the original inputs.
     unsafe {
         env::remove_var(PFX);
-        env::remove_var(PASSWORD);
+        env::remove_var(SIGN_ENV_KEY);
     }
     let (Some(encoded), Some(password)) = (
         encoded.filter(|v| !v.is_empty()),
@@ -527,7 +527,7 @@ pub(crate) fn sign(path: &Path) -> Result<Value> {
         ])
         .arg(std::path::absolute(path)?)
         .env_remove(PFX)
-        .env_remove(PASSWORD)
+        .env_remove(SIGN_ENV_KEY)
         .output()?;
     if !output.status.success() {
         return Err(format!(

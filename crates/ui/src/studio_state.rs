@@ -115,6 +115,9 @@ pub(crate) struct Studio {
     pub(crate) canvas_guides: RwSignal<Vec<CanvasGuide>>,
     pub(crate) next_guide_id: RwSignal<u64>,
     pub(crate) donate_open: RwSignal<bool>,
+    pub(crate) accent: RwSignal<String>,
+    pub(crate) preferences_open: RwSignal<bool>,
+    pub(crate) tools_guide_open: RwSignal<bool>,
     pub(crate) tool: RwSignal<CanvasTool>,
     pub(crate) zoom_hud: RwSignal<Option<u32>>,
     pub(crate) zoom_tool: RwSignal<bool>,
@@ -160,6 +163,9 @@ impl Studio {
             canvas_guides: RwSignal::new(Vec::new()),
             next_guide_id: RwSignal::new(1),
             donate_open: RwSignal::new(false),
+            accent: RwSignal::new("crimson".into()),
+            preferences_open: RwSignal::new(false),
+            tools_guide_open: RwSignal::new(false),
             tool: RwSignal::new(CanvasTool::Select),
             zoom_hud: RwSignal::new(None),
             zoom_tool: RwSignal::new(false),
@@ -252,11 +258,26 @@ impl Studio {
         batch(|| {
             self.zoom.set(100);
             self.fit_mode.set(true);
+            self.zoom_hud.set(Some(100));
         });
         if let Ok(Some(viewport)) = document().query_selector(".preview-viewport") {
             viewport.set_scroll_left(0);
             viewport.set_scroll_top(0);
         }
+        request_animation_frame(move || {
+            if let Ok(Some(viewport)) = document().query_selector(".preview-viewport") {
+                viewport.set_scroll_left(0);
+                viewport.set_scroll_top(0);
+            }
+        });
+        gloo_timers::callback::Timeout::new(400, move || {
+            if self.zoom_hud.try_get_untracked() == Some(Some(100))
+                && self.fit_mode.try_get_untracked() == Some(true)
+            {
+                self.zoom_hud.set(None);
+            }
+        })
+        .forget();
     }
 
     pub(crate) fn set_zoom_percent(self, percent: u32) {

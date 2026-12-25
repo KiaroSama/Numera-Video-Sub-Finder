@@ -23,6 +23,8 @@ fn extract_setup_saves_and_loads_without_cues() {
         y: 0.1,
         width: 0.2,
         height: 0.2,
+        start_ms: None,
+        end_ms: None,
     });
     setup.cues.clear();
     setup.model_hash.clear();

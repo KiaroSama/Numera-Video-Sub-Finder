@@ -6,6 +6,8 @@ mod timeline_edit;
 mod timeline_editor;
 #[cfg(target_arch = "wasm32")]
 mod timeline_gestures;
+#[cfg(any(target_arch = "wasm32", test))]
+mod timeline_viewport;
 
 #[cfg(any(target_arch = "wasm32", test))]
 mod source_admission;
@@ -24,6 +26,8 @@ mod hotkeys;
 mod player;
 #[cfg(target_arch = "wasm32")]
 mod player_media;
+#[cfg(target_arch = "wasm32")]
+mod preferences_modal;
 #[cfg(any(target_arch = "wasm32", test))]
 mod project_save;
 #[cfg(any(target_arch = "wasm32", test))]
@@ -38,6 +42,8 @@ mod studio_state;
 mod thumbnail_queue;
 #[cfg(target_arch = "wasm32")]
 mod toolbar;
+#[cfg(target_arch = "wasm32")]
+mod tools_guide_modal;
 #[cfg(any(target_arch = "wasm32", test))]
 mod transport;
 #[cfg(any(target_arch = "wasm32", test))]

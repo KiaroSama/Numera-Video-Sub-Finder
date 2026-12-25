@@ -781,6 +781,6 @@ fn verify_about(driver: &Driver, output: &Path) -> Result<()> {
 fn click_about(driver: &Driver) -> Result<()> {
     // The pinned click endpoint focuses after dispatch, overriding the menu's focus restoration.
     // Match the browser's focus-before-click order while retaining the actual button handler.
-    driver.script("const item=document.querySelector('#menu-item-help-1');if(!item||item.disabled||!item.getClientRects().length)throw new Error('About menu item is not available');item.focus();item.click();return true;")?;
+    driver.script("const item=document.querySelector('#menu-help-about');if(!item||item.disabled||!item.getClientRects().length)throw new Error('About menu item is not available');item.focus();item.click();return true;")?;
     Ok(())
 }

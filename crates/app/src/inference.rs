@@ -296,6 +296,90 @@ impl Ocr {
         self.recognize_inner(crop, None)
     }
 
+    /// Batch multiple line crops into one ORT session dispatch when the recognizer
+    /// accepts dynamic batch dimensions; falls back transparently to single-crop
+    /// inference on shape mismatch or Tesseract CPU mode.
+    pub fn recognize_batch(&mut self, crops: &[RgbImage]) -> Result<Vec<Recognition>> {
+        if crops.is_empty() {
+            return Ok(Vec::new());
+        }
+        if crops.len() == 1 || self.tesseract.is_some() {
+            return crops.iter().map(|crop| self.recognize(crop)).collect();
+        }
+        let mut tensors = Vec::with_capacity(crops.len());
+        let mut max_w = 0usize;
+        let mut height = 0usize;
+        for crop in crops {
+            if crop.width() == 0 || crop.height() == 0 {
+                return Err(fail("Empty recognition crop"));
+            }
+            let input = crate::preprocessing::recognition(crop)?;
+            let shape = input.shape();
+            if shape.len() != 4 || shape[0] != 1 || shape[1] != 3 {
+                return crops.iter().map(|c| self.recognize(c)).collect();
+            }
+            height = shape[2];
+            max_w = max_w.max(shape[3]);
+            tensors.push(input);
+        }
+        if tensors.iter().any(|t| t.shape()[2] != height) {
+            return crops.iter().map(|c| self.recognize(c)).collect();
+        }
+        let batch = tensors.len();
+        let mut packed = ndarray::Array4::<f32>::zeros((batch, 3, height, max_w));
+        for (i, t) in tensors.iter().enumerate() {
+            let w = t.shape()[3];
+            let view = t
+                .view()
+                .into_dimensionality::<ndarray::Ix4>()
+                .map_err(|e| fail(e.to_string()))?;
+            packed
+                .slice_mut(ndarray::s![i, .., .., ..w])
+                .assign(&view.slice(ndarray::s![0, .., .., ..w]));
+        }
+        let dyn_packed = packed.into_dyn();
+        let batch_result: Result<Vec<Recognition>> = (|| {
+            let outputs = self
+                .recognizer
+                .as_mut()
+                .ok_or_else(|| fail("Recognition backend is not initialized"))?
+                .run(ort::inputs![
+                    TensorRef::from_array_view(&dyn_packed).map_err(|e| fail(e.to_string()))?
+                ])
+                .map_err(|e| fail(e.to_string()))?;
+            let output = outputs[0]
+                .try_extract_array::<f32>()
+                .map_err(|e| fail(e.to_string()))?;
+            let shape = output.shape();
+            if shape.len() != 3 || shape[0] != batch || shape[2] != self.dictionary.len() {
+                return Err(fail("Recognizer batch dimension unsupported"));
+            }
+            let is_fa = nvsf_core::languages::paddle_model(&self.language) == Some("fa");
+            let mut results = Vec::with_capacity(batch);
+            for i in 0..batch {
+                let sample = output
+                    .index_axis(ndarray::Axis(0), i)
+                    .insert_axis(ndarray::Axis(0));
+                let (text, confidence) = decode_ctc(sample, &self.dictionary)?;
+                let text = if is_fa {
+                    arabic_model_order(&text)
+                } else {
+                    text
+                };
+                results.push(Recognition {
+                    text,
+                    confidence: Some(confidence),
+                    crop: None,
+                });
+            }
+            Ok(results)
+        })();
+        match batch_result {
+            Ok(results) => Ok(results),
+            Err(_) => crops.iter().map(|crop| self.recognize(crop)).collect(),
+        }
+    }
+
     pub fn recognize_observed(
         &mut self,
         crop: &RgbImage,

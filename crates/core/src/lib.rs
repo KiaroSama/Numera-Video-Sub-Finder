@@ -5,6 +5,7 @@ mod geometry;
 pub mod languages;
 pub mod maintenance;
 pub mod media_abi;
+pub mod media_formats;
 mod refinement;
 mod time;
 mod timeline;

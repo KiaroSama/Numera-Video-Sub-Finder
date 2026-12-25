@@ -126,17 +126,15 @@ pub fn launch(host: &Host, config: ExtractConfig, queue_id: Option<String>) -> R
                 )
             }
         };
-        if let Some(id) = &running_queue {
-            if let Err(e) =
-                crate::queue::mark(&host_clone, id, &final_state, final_error.clone())
-            {
-                final_error = Some(format!("Job stopped but durable queue update failed: {e}"));
-                host_clone.0.log.event(
-                    "ERROR",
-                    "QUEUE",
-                    "Durable job status could not be saved; previous queue state preserved",
-                );
-            }
+        if let Some(id) = &running_queue
+            && let Err(e) = crate::queue::mark(&host_clone, id, &final_state, final_error.clone())
+        {
+            final_error = Some(format!("Job stopped but durable queue update failed: {e}"));
+            host_clone.0.log.event(
+                "ERROR",
+                "QUEUE",
+                "Durable job status could not be saved; previous queue state preserved",
+            );
         }
         if let Ok(mut snapshot) = worker_status.lock() {
             snapshot.project_ready = project_ready;

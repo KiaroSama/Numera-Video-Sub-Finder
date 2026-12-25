@@ -1,12 +1,12 @@
 ---
 name: numera-video-sub-finder
 description: Use when extracting burned-in subtitles with the nvsf CLI, previewing subtitle regions, running or resuming a queue, reviewing .nvsf projects, exporting subtitles, or checking local OCR resources.
-compatibility: Requires nvsf CLI v0.9.1 on 64-bit Windows or Linux. Extraction and review run locally. Provisioning and update commands can use the network.
+compatibility: Requires nvsf CLI v0.9.2 on 64-bit Windows or Linux. Extraction and review run locally. Provisioning and update commands can use the network.
 ---
 
 # Numera Video Sub Finder CLI
 
-Use `nvsf` v0.9.1 for local, non-interactive video subtitle extraction, cue review, and batch or bulk processing. Every subcommand writes structured JSON to stdout (or plain confirmation text for legacy maintenance commands) and sends progress lines to stderr.
+Use `nvsf` v0.9.2 for local, non-interactive video subtitle extraction, cue review, and batch or bulk processing. Every subcommand writes structured JSON to stdout (or plain confirmation text for legacy maintenance commands) and sends progress lines to stderr.
 
 Install the plugin in Claude Code, Codex, Cursor, Antigravity or an Agent Plugins 1.0 host using the [installation guide](../../docs/installation.md#agent-plugins). The host runs the local CLI; no MCP server is required.
 
@@ -49,8 +49,10 @@ Pass `--data-root <DIR>` before any subcommand to isolate models, projects, queu
    nvsf models install
    nvsf languages list
    nvsf languages install en
+   nvsf languages remove fra
+   nvsf formats
    ```
-4. Probe a source video for dimensions, codec, duration, and rotation:
+4. Probe a source video or animated image (GIF, APNG, WebP) for dimensions, frame rate (`fps`), codec, duration, and rotation:
    ```sh
    nvsf probe path/to/video.mp4
    ```
@@ -81,7 +83,7 @@ Pass `--data-root <DIR>` before any subcommand to isolate models, projects, queu
    nvsf resume out.nvsf.json
    ```
 
-For a Premiere-style OCR timeline, pass `--segment START_MS:END_MS:ocr|invert|skip` once per span, in chronological order without overlap. Gaps are skipped. Use `invert` for spans that need inverted colors during OCR; the source video is unchanged. `extract`, `benchmark`, `bulk`, and `queue add` accept these flags.
+For a Premiere-style OCR timeline, pass `--segment START_MS:END_MS:ocr|invert|skip` once per span, in chronological order without overlap. Gaps are skipped. Use `invert` for spans that need inverted colors during OCR; the source video is unchanged. You can also append `@START_MS..END_MS` to `--roi` or `--exclude` so a region or exclusion applies only during that window. `extract`, `benchmark`, `bulk`, and `queue add` accept these flags.
 
 ### 3. Concurrent multi-video extraction
 
@@ -151,10 +153,17 @@ Every `project` mutation validates cues against `nvsf-core` invariants and write
   nvsf updates download --token <token> --consent --output update.zip --overwrite
   nvsf updates verify --token <token>
   ```
-- `preferences` reads and writes `<data-root>/updates.json`:
+- `preferences` reads and writes `<data-root>/updates.json` (accent theme, Premiere-style folder overrides, GPU decoding, and update checks):
   ```sh
   nvsf preferences get
-  nvsf preferences set --update-checks false
+  nvsf preferences set --update-checks false --accent crimson --gpu-decode true
+  nvsf preferences reset
+  nvsf cache status
+  nvsf cache clear
+  ```
+- Inspect timed regions and exclusions stored in a saved project:
+  ```sh
+  nvsf project regions out.nvsf.json
   ```
 
 ## Safety rules

@@ -115,11 +115,13 @@ struct GlEngine {
     origin_ms: f64,
 }
 
+type FrameCallback = (i32, Closure<dyn FnMut(f64)>);
+
 #[derive(Default)]
 struct SweepState {
     engine: Option<Rc<GlEngine>>,
     generation: u64,
-    frame: Option<(i32, Closure<dyn FnMut(f64)>)>,
+    frame: Option<FrameCallback>,
     transition: Option<JsValue>,
     deadline: Option<Timeout>,
 }

@@ -469,6 +469,14 @@ pub fn generate(target: &str, runtimes: &Path, output: &Path) -> Result<()> {
         .ok_or("Missing runtime files")?
     {
         let name = item["file"].as_str().ok_or("Missing native filename")?;
+        if name.is_empty()
+            || name.contains(['/', '\\', ':', '\0'])
+            || name == "."
+            || name == ".."
+            || name.contains("..")
+        {
+            return Err(format!("Refusing unsafe runtime filename: {name}").into());
+        }
         std::fs::copy(runtimes.join(name), stage.as_path().join(name))?;
     }
     archive_notices(

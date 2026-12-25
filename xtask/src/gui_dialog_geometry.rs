@@ -125,7 +125,7 @@ fn open(driver: &Driver, id: &str, case: &mut Value) -> Result<()> {
         "about-modal" => {
             driver.click("#menu-trigger-help")?;
             // Preserve the menu's focus-before-click order when dispatching its real action.
-            driver.script("const button=document.querySelector('#menu-item-help-1');if(!button||button.disabled||!button.getClientRects().length)throw new Error('About command is unavailable');button.focus();button.click();return true;")?;
+            driver.script("const button=document.querySelector('#menu-help-about');if(!button||button.disabled||!button.getClientRects().length)throw new Error('About command is unavailable');button.focus();button.click();return true;")?;
         }
         "shortcuts-modal" => driver.click("#header-shortcuts")?,
         "close-modal" => {

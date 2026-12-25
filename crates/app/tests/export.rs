@@ -21,6 +21,7 @@ fn project(cues: Vec<Cue>) -> Project {
             time_base_den: 1000,
             subtitle_streams: 0,
             rotation: 0,
+            fps: None,
         },
         cues,
         processed_ms: 5_000,

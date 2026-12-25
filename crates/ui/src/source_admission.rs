@@ -33,6 +33,15 @@ impl Ui {
         #[cfg(not(target_arch = "wasm32"))]
         let _ = from_saved_project;
         self.admit_video(source, true);
+        #[cfg(target_arch = "wasm32")]
+        if self.studio.roi.get_untracked().is_none()
+            && self.config.with_untracked(|c| !c.regions.is_empty())
+        {
+            self.studio.roi.set(Some(crate::undo::RegionId {
+                excluded: false,
+                index: 0,
+            }));
+        }
     }
 
     pub(crate) fn replace_source(self, source: Option<Source>) {

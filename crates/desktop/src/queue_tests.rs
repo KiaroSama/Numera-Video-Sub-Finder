@@ -55,6 +55,7 @@ fn queue_registration_preserves_grants_and_rolls_back_failed_persistence() {
         time_base_den: 1000,
         subtitle_streams: 0,
         rotation: 0,
+        fps: None,
     };
     let config = ExtractConfig::default();
     assert!(
@@ -185,6 +186,7 @@ fn queue_regrant_rechecks_workspace_and_record_after_external_selection() {
                 time_base_den: 1000,
                 subtitle_streams: 0,
                 rotation: 0,
+                fps: None,
             },
         },
         output: Destination {

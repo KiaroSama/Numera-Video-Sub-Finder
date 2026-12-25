@@ -129,6 +129,8 @@ fn build(
             builder = builder
                 .with_execution_providers([ort::ep::CUDA::default()
                     .with_conv_algorithm_search(ort::ep::cuda::ConvAlgorithmSearch::Heuristic)
+                    .with_arena_extend_strategy(ort::ep::ArenaExtendStrategy::SameAsRequested)
+                    .with_conv_max_workspace(true)
                     .build()
                     .error_on_failure()])
                 .map_err(|e| AppError::Provider(e.to_string()))?;

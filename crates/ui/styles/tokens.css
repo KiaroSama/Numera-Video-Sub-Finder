@@ -1,53 +1,70 @@
-/* Studio v5 tokens modeled on FilmCraft & EffectCraft (Apache-2.0):
-   matte neutral graphite surfaces, Studio Blue active/CTI/selection/focus,
-   and Numera Crimson reserved solely for the brand logo and primary Extract CTA. */
+/* Studio v6 tokens modeled on ArtCraft (storytold/craft-libs comfortable.json & artcraft.json):
+   bundled SIL OFL Inter typography with Vazirmatn fallback, soft concentric radii,
+   and 100% cohesive accent theming (Numera Warm Crimson default, ArtCraft Blue optional). */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('fonts/inter/Inter-Regular.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 500 700;
+  font-display: swap;
+  src: url('fonts/inter/Inter-SemiBold.ttf') format('truetype');
+}
+
 :root, :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #111111;
-  --chrome: #1b1b1b;
-  --surface: #212121;
-  --surface-2: #282828;
+  --bg: #181818;
+  --chrome: #202020;
+  --surface: #252525;
+  --surface-2: #2e2e2e;
   --surface-alt: var(--surface-2);
-  --input: #161616;
+  --input: #1b1b1b;
   --pasteboard: #141414;
-  --tl-bg: #181818;
-  --sidebar: #191919;
-  --text: #dcdcdc;
-  --text-bright: #f2f2f2;
-  --muted: #9e9e9e;
-  --border: #2f2f2f;
-  --border-strong: #434343;
-  --strong-border: #6b6b6b;
-  /* Studio Blue (FilmCraft/EffectCraft active tool, CTI, timecode, tabs, selection, focus; >=4.5:1 w/ #fff) */
-  --studio: #1d6ec2;
-  --studio-hover: #2174c9;
-  --studio-text: #62abff;
-  --studio-soft: #1b314a;
-  --focus: #4aa0f5;
-  /* Numera Crimson (logo & primary Extract subtitles CTA only) */
+  --tl-bg: #1c1c1c;
+  --sidebar: #1f1f1f;
+  --text: #e2e2e2;
+  --text-bright: #f5f5f5;
+  --muted: #a6a6a6;
+  --border: #333333;
+  --border-strong: #4a4a4a;
+  --strong-border: #686868;
+  /* Default cohesive accent: Numera Warm Crimson (>=4.5:1 with #fff) */
+  --studio: #C63D3D;
+  --studio-hover: #CC4343;
+  --studio-pressed: #A83030;
+  --studio-text: #F28B82;
+  --studio-soft: #3D1A1C;
+  --focus: #E05A5A;
   --accent: #C63D3D;
-  --accent-hover: #CB4242;
-  --accent-pressed: #AF3333;
+  --accent-hover: #CC4343;
+  --accent-pressed: #A83030;
   --accent-soft: var(--studio-soft);
   --on-accent: #FFFFFF;
-  --scroll-thumb: #595959;
+  --scroll-thumb: #5c5c5c;
   --error: #fca5a5;
   --error-bg: #2a1215;
   --dirty: #facc15;
-  --roi: #38BDF8;
+  --roi: #E86A58;
   --exclude: #F59E0B;
-  --radius-sm: 3px;
-  --radius: 4px;
-  --radius-lg: 6px;
+  /* Harmonious soft concentric radii (Item 41) */
+  --radius-sm: 6px;
+  --radius: 8px;
+  --radius-lg: 10px;
+  --radius-hud: 12px;
   --radius-pill: 999px;
-  --dock-gap: 4px;
-  --panel-header-h: 30px;
-  --topbar-h: 38px;
+  --dock-gap: 5px;
+  --panel-header-h: 34px;
+  --topbar-h: 40px;
   --shadow-sm: 0 1px 2px #0004;
   --shadow-md: 0 6px 18px #0006;
   --shadow-lg: 0 14px 36px #0008;
-  font-family: 'Segoe UI Variable Text', 'Segoe UI', Inter, Vazirmatn, Vazir, system-ui, -apple-system, sans-serif;
-  font-size: 100%;
+  font-family: 'Inter', 'Vazirmatn', 'Vazir', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  font-size: 13px;
   background: var(--bg);
   color: var(--text);
   scrollbar-color: var(--scroll-thumb) transparent;
@@ -55,48 +72,78 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #bcbcbc;
-  --chrome: #d8d8d8;
-  --surface: #e8e8e8;
-  --surface-2: #dedede;
+  --bg: #d4d4d4;
+  --chrome: #e2e2e2;
+  --surface: #f0f0f0;
+  --surface-2: #e4e4e4;
   --surface-alt: var(--surface-2);
-  --input: #fafafa;
-  --pasteboard: #b0b0b0;
-  --tl-bg: #d4d4d4;
-  --sidebar: #e0e0e0;
-  --text: #1e1e1e;
+  --input: #ffffff;
+  --pasteboard: #c8c8c8;
+  --tl-bg: #dcdcdc;
+  --sidebar: #e6e6e6;
+  --text: #1c1c1c;
   --text-bright: #101010;
   --muted: #4a4a4a;
-  --border: #bcbcbc;
-  --border-strong: #888888;
+  --border: #c6c6c6;
+  --border-strong: #929292;
   --strong-border: #767676;
-  --studio: #005a9c;
-  --studio-hover: #004980;
-  --studio-text: #004c84;
-  --studio-soft: #c4dcf2;
-  --focus: #005a9c;
-  --accent: #C63D3D;
-  --accent-hover: #CB4242;
-  --accent-pressed: #AF3333;
+  /* Default cohesive light accent: Numera Warm Crimson (>=4.5:1 with #fff) */
+  --studio: #B52B2B;
+  --studio-hover: #9E2222;
+  --studio-pressed: #8A1C1C;
+  --studio-text: #9E2222;
+  --studio-soft: #F9DCDC;
+  --focus: #B52B2B;
+  --accent: #B52B2B;
+  --accent-hover: #9E2222;
+  --accent-pressed: #8A1C1C;
   --accent-soft: var(--studio-soft);
   --on-accent: #FFFFFF;
   --scroll-thumb: #7a7a7a;
   --error: #991b1b;
   --error-bg: #fee2e2;
   --dirty: #92400e;
-  --roi: #0369a1;
+  --roi: #B52B2B;
   --exclude: #b45309;
   --shadow-sm: 0 1px 2px #0002;
   --shadow-md: 0 6px 18px #0003;
   --shadow-lg: 0 14px 36px #0004;
 }
 
-/* Base reset & accessible typography */
+/* Optional 100% cohesive ArtCraft Blue accent (zero red/blue clash) */
+:root[data-theme="dark"][data-accent="blue"] {
+  --studio: #1D6EC2;
+  --studio-hover: #2174C9;
+  --studio-pressed: #1659A1;
+  --studio-text: #78B4FF;
+  --studio-soft: #1B314A;
+  --focus: #4AA0F5;
+  --accent: #1D6EC2;
+  --accent-hover: #2174C9;
+  --accent-pressed: #1659A1;
+  --accent-soft: var(--studio-soft);
+  --roi: #38BDF8;
+}
+
+:root[data-theme="light"][data-accent="blue"] {
+  --studio: #0E5EB8;
+  --studio-hover: #0B4C96;
+  --studio-pressed: #083D78;
+  --studio-text: #0B4C96;
+  --studio-soft: #DCEAF9;
+  --focus: #0E5EB8;
+  --accent: #0E5EB8;
+  --accent-hover: #0B4C96;
+  --accent-pressed: #083D78;
+  --accent-soft: var(--studio-soft);
+  --roi: #0369A1;
+}
+
+/* Base reset & ArtCraft comfortable.json typography */
 *, *::before, *::after { box-sizing: border-box; }
 html, body, .shell { height: 100%; margin: 0; overflow: hidden; }
-body { font-size: .875rem; line-height: 1.4; background: var(--bg); color: var(--text); }
+body { font-size: 13px; line-height: 18px; background: var(--bg); color: var(--text); }
 :focus-visible, #header-theme:focus { outline: 2px solid var(--focus); outline-offset: 1px; }
-/* Do not wrap the entire center workspace in a giant box when programmatically focused. */
 #main-content:focus { outline: none; }
 #main-content:focus-visible { outline: 1px solid color-mix(in srgb, var(--focus) 45%, transparent); outline-offset: -1px; }
 
@@ -105,28 +152,32 @@ input:not([type="checkbox"]):not([type="range"]), select, textarea {
   background: var(--input);
   border: 1px solid var(--strong-border);
   border-radius: var(--radius-sm);
-  padding: 5px 8px;
+  padding: 5px 9px;
   font: inherit;
+  font-size: 12.5px;
+  line-height: 18px;
   min-height: 30px;
   width: 100%;
   min-width: 0;
 }
+select { cursor: pointer; }
 textarea { resize: vertical; min-height: 88px; }
-label { display: block; font-size: .78rem; color: var(--muted); margin: 8px 0 4px; font-weight: 500; }
-label.check { display: flex; align-items: center; gap: 7px; color: var(--text); font-size: .8rem; cursor: pointer; min-height: 28px; }
-label.check input { width: 15px; height: 15px; margin: 0; flex: none; accent-color: var(--studio); }
-input[type="range"] { accent-color: var(--studio); }
+label { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 4px; font-weight: 500; }
+label.check { display: flex; align-items: center; gap: 7px; color: var(--text); font-size: 12.5px; cursor: pointer; min-height: 28px; }
+label.check input { width: 15px; height: 15px; margin: 0; flex: none; accent-color: var(--studio); cursor: pointer; }
+input[type="range"] { accent-color: var(--studio); cursor: pointer; }
 
 button {
   appearance: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  min-height: 28px;
-  padding: 3px 9px;
+  gap: 6px;
+  min-height: 30px;
+  padding: 4px 10px;
   font: inherit;
-  font-size: .8rem;
+  font-size: 12.5px;
+  line-height: 18px;
   font-weight: 500;
   color: var(--text);
   background: var(--surface-2);
@@ -144,17 +195,17 @@ button.primary:active:not(:disabled) { background: var(--accent-pressed); border
 button.danger { color: var(--error); border-color: color-mix(in srgb, var(--error) 55%, var(--border)); }
 button.ghost { background: transparent; border-color: transparent; }
 button.ghost:hover:not(:disabled) { background: var(--surface-2); border-color: var(--border); }
-button svg, .nav-item svg { width: 15px; height: 15px; flex: none; }
+button svg, .nav-item svg { width: 16px; height: 16px; flex: none; }
 h1, h2, h3, p { margin: 0; }
-h1 { font-size: .95rem; font-weight: 650; color: var(--text-bright); }
-h2 { font-size: .85rem; font-weight: 650; color: var(--text-bright); }
-h3 { font-size: .8rem; font-weight: 650; margin: 8px 0 6px; color: var(--text-bright); }
+h1 { font-size: 14px; line-height: 20px; font-weight: 600; color: var(--text-bright); }
+h2 { font-size: 17px; line-height: 24px; font-weight: 600; color: var(--text-bright); }
+h3 { font-size: 13px; line-height: 18px; font-weight: 600; margin: 8px 0 6px; color: var(--text-bright); }
 p { margin-bottom: 8px; }
 hr { border: 0; border-top: 1px solid var(--border); margin: 10px 0; }
 svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .muted, .hint { color: var(--muted); }
-.hint { font-size: .75rem; margin: 5px 0 8px; }
-.mono, kbd { font-family: 'Cascadia Mono', 'JetBrains Mono', ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+.hint { font-size: 11.5px; line-height: 16px; margin: 5px 0 8px; }
+.mono, kbd { font-family: 'Cascadia Mono', 'JetBrains Mono', ui-monospace, Consolas, monospace; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .eyebrow { display: none; }
 .wide { width: 100%; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }

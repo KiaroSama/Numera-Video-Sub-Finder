@@ -3,7 +3,7 @@ description: Inspect, populate or resume the durable subtitle extraction queue.
 argument-hint: "[list | add | run | resume] [video or queue ID]"
 ---
 
-Requires nvsf CLI v0.9.1 on 64-bit Windows or Linux.
+Requires nvsf CLI v0.9.2 on 64-bit Windows or Linux.
 
 Use the `numera-video-sub-finder` skill for `$ARGUMENTS`. Check that the CLI uses the intended data root, then run `nvsf queue list` and consult the saved ID, state, source and checkpoint before making changes.
 

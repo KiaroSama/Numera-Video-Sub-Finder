@@ -18,6 +18,7 @@ pub(crate) fn apply(config: &mut ExtractConfig, timeline: Vec<TimelineSegment>) 
     config.timeline = timeline;
 }
 
+#[cfg(test)]
 pub(crate) fn pointer_time(client_x: f64, left: f64, width: f64, duration: u64) -> Option<u64> {
     if ![client_x, left, width]
         .iter()
@@ -35,8 +36,9 @@ pub(crate) fn pointer_time(client_x: f64, left: f64, width: f64, duration: u64) 
 }
 
 /// Chooses a 1/2/5 decimal step with about five to ten divisions in an ordinary view.
+#[cfg(test)]
 pub(crate) fn ruler_step(visible_ms: u64) -> u64 {
-    let target = (visible_ms / 10 + u64::from(visible_ms % 10 != 0)).max(1);
+    let target = (visible_ms / 10 + u64::from(!visible_ms.is_multiple_of(10))).max(1);
     let mut magnitude = 1u64;
     while magnitude <= target / 10 {
         magnitude *= 10;

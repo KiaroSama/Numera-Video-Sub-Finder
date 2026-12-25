@@ -144,4 +144,55 @@ impl ExtractConfig {
         }
         slices
     }
+
+    /// Split frame slices further at any timed region or exclusion boundary so
+    /// OCR regions appear and disappear cleanly at millisecond boundaries.
+    pub fn timed_region_slices(&self, start_ms: u64, end_ms: u64) -> Vec<TimelineSlice> {
+        let base = self.timeline_slices(start_ms, end_ms);
+        let has_timed = self
+            .regions
+            .iter()
+            .chain(&self.exclusions)
+            .any(|rect| rect.is_timed());
+        if !has_timed || base.is_empty() {
+            return base;
+        }
+        let mut cuts = Vec::new();
+        for rect in self.regions.iter().chain(&self.exclusions) {
+            if let Some(s) = rect.start_ms {
+                cuts.push(s);
+            }
+            if let Some(e) = rect.end_ms {
+                cuts.push(e);
+            }
+        }
+        cuts.sort_unstable();
+        cuts.dedup();
+        let mut out = Vec::with_capacity(base.len());
+        for slice in base {
+            let mut cursor = slice.start_ms;
+            for &cut in &cuts {
+                if cut <= cursor {
+                    continue;
+                }
+                if cut >= slice.end_ms {
+                    break;
+                }
+                out.push(TimelineSlice {
+                    start_ms: cursor,
+                    end_ms: cut,
+                    ..slice
+                });
+                cursor = cut;
+            }
+            if cursor < slice.end_ms {
+                out.push(TimelineSlice {
+                    start_ms: cursor,
+                    end_ms: slice.end_ms,
+                    ..slice
+                });
+            }
+        }
+        out
+    }
 }

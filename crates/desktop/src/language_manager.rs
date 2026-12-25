@@ -121,6 +121,23 @@ pub(crate) fn export_language_to(
     Ok(display_name(destination))
 }
 
+#[tauri::command]
+pub async fn remove_language(host: tauri::State<'_, Host>, language: String) -> Result<bool> {
+    let language = code(&language)?;
+    let host = host.inner().clone();
+    let operation = begin(&host)?;
+    blocking(move || {
+        let _operation = operation;
+        host.0.log.event(
+            "INFO",
+            "LANGUAGES",
+            "Explicit selected language pack removal requested",
+        );
+        nvsf_app::languages::remove(&host.0.paths, &language).map_err(|e| e.to_string())
+    })
+    .await
+}
+
 #[cfg(test)]
 #[path = "language_manager_import_tests.rs"]
 mod import_tests;

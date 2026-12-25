@@ -124,12 +124,16 @@ fn visual_retry_commands_enforce_opt_in_busy_and_project_guards() {
         y: 0.9,
         width: 0.5,
         height: 0.5,
+        start_ms: None,
+        end_ms: None,
     };
     let good_rect = Rect {
         x: 0.0,
         y: 0.7,
         width: 1.0,
         height: 0.3,
+        start_ms: None,
+        end_ms: None,
     };
     assert!(
         tauri::async_runtime::block_on(visual_retry::propose_visual_retry(
@@ -366,6 +370,8 @@ fn runtime_repair_visual_retry_recognition_and_host_guards_fail_closed() {
         y: 0.9,
         width: 0.5,
         height: 0.5,
+        start_ms: None,
+        end_ms: None,
     };
     assert!(
         tauri::async_runtime::block_on(visual_retry::propose_visual_retry(

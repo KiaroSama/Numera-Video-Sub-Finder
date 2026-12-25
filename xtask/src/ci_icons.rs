@@ -41,15 +41,21 @@ fn circular_logo() -> Result<Rgba32FImage> {
     if source.dimensions() != (1254, 1254) {
         return Err("The approved logo must be 1254 × 1254 pixels".into());
     }
-    Ok(Rgba32FImage::from_fn(1120, 1120, |x, y| {
-        let [r, g, b] = source.get_pixel(x + 56, y + 46).0;
-        // Sample at subpixel centers in eighth-pixel coordinates around the SVG circle.
+    // Crop tightly around the outer red emblem ring (bbox 66,55..1164,1152) to remove
+    // all dark square padding and enlarge taskbar/window icon readability.
+    const ORIGIN_X: u32 = 66;
+    const ORIGIN_Y: u32 = 55;
+    const SIZE: u32 = 1098;
+    const HALF: i32 = (SIZE as i32) / 2;
+    const RADIUS_8: i32 = HALF * 8 - 12;
+    Ok(Rgba32FImage::from_fn(SIZE, SIZE, |x, y| {
+        let [r, g, b] = source.get_pixel(x + ORIGIN_X, y + ORIGIN_Y).0;
         let mut covered = 0;
         for dy in [1, 3, 5, 7] {
             for dx in [1, 3, 5, 7] {
-                let x = x as i32 * 8 + dx - 4480;
-                let y = y as i32 * 8 + dy - 4480;
-                covered += u8::from(x * x + y * y <= 4480 * 4480);
+                let px = x as i32 * 8 + dx - HALF * 8;
+                let py = y as i32 * 8 + dy - HALF * 8;
+                covered += u8::from(px * px + py * py <= RADIUS_8 * RADIUS_8);
             }
         }
         let alpha = f32::from(covered) / 16.0;

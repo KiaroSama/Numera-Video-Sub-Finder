@@ -246,6 +246,7 @@ mod tests {
                 time_base_den: 1000,
                 subtitle_streams: 0,
                 rotation: 0,
+                fps: None,
             },
             cues: vec![c1, c2, c3],
             processed_ms: 10_000,

@@ -233,6 +233,10 @@ fn run(cli: Cli) -> Result<i32> {
             LanguageCommand::Export { code, path } => {
                 nvsf_app::languages::export(&paths, &code, &path)?
             }
+            LanguageCommand::Remove { code } => {
+                let removed = nvsf_app::languages::remove(&paths, &code)?;
+                println!("{}", serde_json::json!({"code": code, "removed": removed}));
+            }
         },
         Commands::Resume { project } => {
             let project = resume::run(&project, &control)?;
@@ -324,6 +328,28 @@ fn run(cli: Cli) -> Result<i32> {
         Commands::Preferences { command } => {
             updates_cmd::run_preferences(&paths, command)?;
         }
+        Commands::Cache { command } => match command {
+            CacheCommand::Status => {
+                let stats = paths.cache_stats();
+                println!(
+                    "{}",
+                    serde_json::json!({"files": stats.files, "bytes": stats.bytes, "temp_dir": stats.temp_dir, "cache_dir": stats.cache_dir})
+                );
+            }
+            CacheCommand::Clear => {
+                let stats = paths.clear_cache()?;
+                println!(
+                    "{}",
+                    serde_json::json!({"cleared_files": stats.files, "cleared_bytes": stats.bytes, "temp_dir": stats.temp_dir, "cache_dir": stats.cache_dir})
+                );
+            }
+        },
+        Commands::Formats => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&nvsf_core::media_formats::VIDEO_EXTENSIONS)?
+            );
+        }
         Commands::Worker { .. } | Commands::NativeRequest { .. } => {
             return Err(nvsf_app::fail("Invalid worker invocation"));
         }
@@ -334,4 +360,84 @@ fn run(cli: Cli) -> Result<i32> {
         &format!("Command completed exit_code={exit_code}"),
     );
     Ok(exit_code)
+}
+
+#[cfg(test)]
+mod v092_cli_tests {
+    use super::*;
+
+    #[test]
+    fn parses_new_v092_cli_parity_commands_and_timed_roi() {
+        let cli = Cli::try_parse_from(["nvsf", "formats"]).expect("formats");
+        assert!(matches!(cli.command, Commands::Formats));
+
+        let cli = Cli::try_parse_from(["nvsf", "cache", "status"]).expect("cache status");
+        assert!(matches!(
+            cli.command,
+            Commands::Cache {
+                command: CacheCommand::Status
+            }
+        ));
+
+        let cli =
+            Cli::try_parse_from(["nvsf", "languages", "remove", "fra"]).expect("languages remove");
+        assert!(matches!(
+            cli.command,
+            Commands::Languages {
+                command: LanguageCommand::Remove { .. }
+            }
+        ));
+
+        let cli = Cli::try_parse_from([
+            "nvsf",
+            "preferences",
+            "set",
+            "--accent",
+            "blue",
+            "--gpu-decode",
+            "false",
+        ])
+        .expect("preferences set");
+        assert!(matches!(
+            cli.command,
+            Commands::Preferences {
+                command: PreferencesCommand::Set { .. }
+            }
+        ));
+
+        let cli = Cli::try_parse_from(["nvsf", "preferences", "reset"]).expect("prefs reset");
+        assert!(matches!(
+            cli.command,
+            Commands::Preferences {
+                command: PreferencesCommand::Reset
+            }
+        ));
+
+        let cli = Cli::try_parse_from([
+            "nvsf",
+            "extract",
+            "--input",
+            "a.mp4",
+            "--output",
+            "a.srt",
+            "--roi",
+            "0.05,0.72,0.9,0.2@1000..5000",
+        ])
+        .expect("timed roi");
+        if let Commands::Extract(args) = cli.command {
+            assert_eq!(args.roi[0].start_ms, Some(1000));
+            assert_eq!(args.roi[0].end_ms, Some(5000));
+        } else {
+            panic!("expected extract");
+        }
+
+        let cli =
+            Cli::try_parse_from(["nvsf", "project", "regions", "a.nvsf"]).expect("project regions");
+        assert!(matches!(
+            cli.command,
+            Commands::Project {
+                command: ProjectCommand::Regions { .. }
+            }
+        ));
+    }
 }

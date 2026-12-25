@@ -83,11 +83,12 @@ pub unsafe extern "C" fn nvsf_media_decode_v1(
         }
         let callback = response.ok_or_else(|| fail("Missing media frame callback"))?;
         let mut stopped = false;
-        decoder::decode(
+        decoder::decode_with_policy(
             Path::new(&request.path),
             request.start_ms,
             request.end_ms,
             request.include_preroll,
+            request.allow_hardware,
             |frame| {
                 checked_rgb_len(
                     frame.image.width(),

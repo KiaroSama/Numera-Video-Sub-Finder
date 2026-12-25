@@ -7,9 +7,6 @@ use std::{
 pub(super) const MAX_DROP_DEPTH: usize = 4;
 pub(super) const MAX_DROP_FILES: usize = crate::queue::MAX_ENTRIES;
 const MAX_SCAN_ENTRIES: usize = 4096;
-const VIDEO_EXTENSIONS: &[&str] = &[
-    "mp4", "mkv", "mov", "avi", "webm", "m4v", "ts", "mts", "m2ts", "mpeg", "wmv",
-];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct DropResolution {
@@ -42,13 +39,7 @@ fn bounded_children(
 }
 
 fn is_supported_video(path: &Path) -> bool {
-    path.extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| {
-            VIDEO_EXTENSIONS
-                .iter()
-                .any(|allowed| ext.eq_ignore_ascii_case(allowed))
-        })
+    nvsf_core::media_formats::is_supported_media_path(path)
 }
 
 pub(super) fn resolve_dropped_paths(inputs: &[PathBuf]) -> DropResolution {

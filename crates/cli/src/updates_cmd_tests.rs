@@ -42,6 +42,12 @@ fn preferences_round_trip_and_updates_config_share_store() {
             PreferencesCommand::Set {
                 update_checks: None,
                 reset_last_attempt: false,
+                accent: None,
+                projects_dir: None,
+                temp_dir: None,
+                cache_dir: None,
+                exports_dir: None,
+                gpu_decode: None,
             },
         )
         .is_err()
@@ -52,6 +58,12 @@ fn preferences_round_trip_and_updates_config_share_store() {
         PreferencesCommand::Set {
             update_checks: Some(false),
             reset_last_attempt: true,
+            accent: None,
+            projects_dir: None,
+            temp_dir: None,
+            cache_dir: None,
+            exports_dir: None,
+            gpu_decode: None,
         },
     )
     .expect("disable via preferences");

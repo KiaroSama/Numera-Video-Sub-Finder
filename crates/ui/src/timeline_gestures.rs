@@ -1,9 +1,11 @@
 use crate::{
     state::Ui,
     timeline_edit::{self, DragKind},
+    timeline_viewport::TimelineViewport,
+    undo::RegionId,
 };
 use leptos::{ev, html, prelude::*};
-use nvsf_core::{ExtractConfig, TimelineSegment};
+use nvsf_core::{ExtractConfig, Rect, TimelineSegment};
 use std::sync::Arc;
 use wasm_bindgen::JsCast;
 use web_sys::{MouseEvent, PointerEvent};
@@ -29,9 +31,53 @@ struct ClipDrag {
 }
 
 #[derive(Clone)]
+struct RegionDrag {
+    id: RegionId,
+    orig: Rect,
+    kind: DragKind,
+    start_ms: u64,
+    start_x: i32,
+    generation: u64,
+}
+
+#[derive(Clone)]
+struct PlayheadDrag {
+    generation: u64,
+    start_y: i32,
+    start_span: u64,
+    anchor_ms: u64,
+    zooming: bool,
+}
+
+#[derive(Clone)]
 enum Drag {
-    Playhead(u64),
+    Playhead(PlayheadDrag),
     Clip(ClipDrag),
+    Region(RegionDrag),
+}
+
+fn shift_region_window(orig: Rect, kind: DragKind, delta_ms: i64, duration_ms: u64) -> Rect {
+    let min_len = 50_u64.min(duration_ms.max(1));
+    let s0 = orig.start_ms.unwrap_or(0) as i128;
+    let e0 = orig.end_ms.unwrap_or(duration_ms).min(duration_ms) as i128;
+    let dur = duration_ms.max(1) as i128;
+    let d = i128::from(delta_ms);
+    let (ns, ne) = match kind {
+        DragKind::Move => {
+            let len = (e0 - s0).max(i128::from(min_len));
+            let s = (s0 + d).clamp(0, (dur - len).max(0));
+            (s as u64, (s + len).min(dur) as u64)
+        }
+        DragKind::TrimStart => {
+            let max_s = (e0 - i128::from(min_len)).max(0);
+            ((s0 + d).clamp(0, max_s) as u64, e0.max(0) as u64)
+        }
+        DragKind::TrimEnd => {
+            let min_e = (s0 + i128::from(min_len)).min(dur);
+            (s0.max(0) as u64, (e0 + d).clamp(min_e, dur) as u64)
+        }
+    };
+    orig.with_window(Some(ns), Some(ne)).unwrap_or(orig)
 }
 
 #[derive(Clone, Copy)]
@@ -39,12 +85,15 @@ pub(crate) struct Gestures {
     ui: Ui,
     bounds: Div,
     scroller: Div,
+    viewport: RwSignal<TimelineViewport>,
     selected: RwSignal<Option<usize>>,
     razor: RwSignal<bool>,
     snap: RwSignal<bool>,
     drag: RwSignal<Option<Drag>>,
-    playhead_pointer: RwSignal<Option<i32>>,
+    active_pointer: RwSignal<Option<i32>>,
+    mouse_active: RwSignal<bool>,
     draft: RwSignal<Option<(Vec<TimelineSegment>, usize)>>,
+    region_draft: RwSignal<Option<(RegionId, Rect)>>,
 }
 
 impl Gestures {
@@ -52,6 +101,7 @@ impl Gestures {
         ui: Ui,
         bounds: Div,
         scroller: Div,
+        viewport: RwSignal<TimelineViewport>,
         selected: RwSignal<Option<usize>>,
         razor: RwSignal<bool>,
         snap: RwSignal<bool>,
@@ -60,53 +110,53 @@ impl Gestures {
             ui,
             bounds,
             scroller,
+            viewport,
             selected,
             razor,
             snap,
             drag: RwSignal::new(None),
-            playhead_pointer: RwSignal::new(None),
+            active_pointer: RwSignal::new(None),
+            mouse_active: RwSignal::new(false),
             draft: RwSignal::new(None),
+            region_draft: RwSignal::new(None),
         };
-        let motion = window_event_listener(ev::mousemove, move |event| {
-            if this.playhead_pointer.get_untracked().is_none()
-                && this.drag.with_untracked(Option::is_some)
-            {
-                let available = this.drag.with_untracked(|drag| match drag {
-                    Some(Drag::Playhead(_)) => seekable(ui),
-                    _ => editable(ui),
-                });
-                if event.buttons() & 1 == 0 || !available {
-                    this.cancel();
-                } else {
-                    event.prevent_default();
-                    this.scroll_edge(event.client_x());
-                    this.update(&event);
-                }
+        let pointer_motion = window_event_listener(ev::pointermove, move |event| {
+            if this.active_pointer.get_untracked() != Some(event.pointer_id()) {
+                return;
             }
+            if event.buttons() & 1 == 0 {
+                this.finish();
+                return;
+            }
+            this.update(event.client_x(), event.client_y());
         });
-        let release = window_event_listener(ev::mouseup, move |event| {
-            if event.button() == 0
-                && this.playhead_pointer.get_untracked().is_none()
-                && this.drag.with_untracked(Option::is_some)
-            {
-                this.update(&event);
+        let pointer_release = window_event_listener(ev::pointerup, move |event| {
+            if this.active_pointer.get_untracked() == Some(event.pointer_id()) {
+                this.update(event.client_x(), event.client_y());
                 this.finish();
             }
         });
-        let pointer_motion = window_event_listener(ev::pointermove, move |event| {
-            if this.playhead_pointer.get_untracked() == Some(event.pointer_id()) {
-                this.scroll_edge(event.client_x());
-                this.update(&event);
+        // Synthetic MouseEvent fallback only when no real PointerEvent drag is active (WebDriver E2E).
+        let mouse_motion = window_event_listener(ev::mousemove, move |event| {
+            if this.mouse_active.get_untracked() && this.active_pointer.get_untracked().is_none() {
+                if event.buttons() & 1 == 0 {
+                    this.finish();
+                    return;
+                }
+                this.update(event.client_x(), event.client_y());
             }
         });
-        let pointer_release = window_event_listener(ev::pointerup, move |event| {
-            if this.playhead_pointer.get_untracked() == Some(event.pointer_id()) {
-                this.update(&event);
+        let mouse_release = window_event_listener(ev::mouseup, move |event| {
+            if event.button() == 0
+                && this.mouse_active.get_untracked()
+                && this.active_pointer.get_untracked().is_none()
+            {
+                this.update(event.client_x(), event.client_y());
                 this.finish();
             }
         });
         let cancel = window_event_listener(ev::pointercancel, move |event| {
-            if this.playhead_pointer.get_untracked() == Some(event.pointer_id()) {
+            if this.active_pointer.get_untracked() == Some(event.pointer_id()) {
                 this.cancel();
             }
         });
@@ -123,6 +173,7 @@ impl Gestures {
                 this.drag.with_untracked(|drag| match drag {
                     Some(Drag::Playhead(_)) => !can_seek,
                     Some(Drag::Clip(drag)) => !can_edit || config != drag.config.as_ref(),
+                    Some(Drag::Region(_)) => !can_edit,
                     None => false,
                 })
             });
@@ -131,10 +182,10 @@ impl Gestures {
             }
         });
         on_cleanup(move || {
-            motion.remove();
-            release.remove();
             pointer_motion.remove();
             pointer_release.remove();
+            mouse_motion.remove();
+            mouse_release.remove();
             cancel.remove();
             blur.remove();
         });
@@ -155,14 +206,31 @@ impl Gestures {
         })
     }
 
+    pub(crate) fn displayed_region(
+        self,
+        id: RegionId,
+        fallback_start: u64,
+        fallback_end: u64,
+    ) -> (u64, u64) {
+        self.region_draft.with(|draft| match draft {
+            Some((cur, rect)) if *cur == id => (
+                rect.start_ms.unwrap_or(0),
+                rect.end_ms.unwrap_or(fallback_end),
+            ),
+            _ => (fallback_start, fallback_end),
+        })
+    }
+
     pub(crate) fn cancel(self) {
         let scrubbing = self.drag.with_untracked(|drag| match drag {
-            Some(Drag::Playhead(generation)) => Some(*generation),
+            Some(Drag::Playhead(p)) => Some(p.generation),
             _ => None,
         });
         self.drag.set(None);
-        self.playhead_pointer.set(None);
+        self.active_pointer.set(None);
+        self.mouse_active.set(false);
         self.draft.set(None);
+        self.region_draft.set(None);
         if let Some(generation) = scrubbing {
             self.finish_scrub(generation);
         }
@@ -181,11 +249,7 @@ impl Gestures {
         }
     }
 
-    pub(crate) fn begin_pointer_playhead(self, event: PointerEvent) {
-        if !event.is_primary() || !self.start_playhead(&event) {
-            return;
-        }
-        self.playhead_pointer.set(Some(event.pointer_id()));
+    fn capture(event: &PointerEvent) {
         if let Some(element) = event
             .current_target()
             .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
@@ -194,19 +258,10 @@ impl Gestures {
         }
     }
 
-    pub(crate) fn begin_playhead(self, event: MouseEvent) {
-        self.start_playhead(&event);
-    }
-
-    fn start_playhead(self, event: &MouseEvent) -> bool {
-        if event.button() != 0
-            || !seekable(self.ui)
-            || self.playhead_pointer.get_untracked().is_some()
-        {
+    fn start_playhead(self, client_x: i32, client_y: i32) -> bool {
+        if !seekable(self.ui) {
             return false;
         }
-        event.prevent_default();
-        event.stop_propagation();
         if let Some(element) = self
             .bounds
             .get_untracked()
@@ -215,34 +270,137 @@ impl Gestures {
         {
             let _ = element.focus();
         }
-        self.drag.set(Some(Drag::Playhead(
-            self.ui.studio.source_generation.get_untracked(),
-        )));
-        self.update(event);
+        let at_ms = self
+            .pointer_time(client_x)
+            .unwrap_or_else(|| self.ui.time.get_untracked());
+        let vp = self.viewport.get_untracked();
+        self.drag.set(Some(Drag::Playhead(PlayheadDrag {
+            generation: self.ui.studio.source_generation.get_untracked(),
+            start_y: client_y,
+            start_span: vp.span_ms,
+            anchor_ms: at_ms,
+            zooming: false,
+        })));
+        self.ui.scrub(at_ms);
         true
     }
 
-    pub(crate) fn begin_clip(self, event: MouseEvent, index: usize, kind: DragKind) {
-        if event.button() != 0 || !editable(self.ui) {
+    /// Unified Pointer Events playhead drag: horizontal moves CTI; vertical |dy| > 10px scrub-zooms around CTI.
+    pub(crate) fn begin_pointer_playhead(self, event: PointerEvent) {
+        if !event.is_primary()
+            || event.button() != 0
+            || self.active_pointer.get_untracked().is_some()
+        {
             return;
         }
-        event.prevent_default();
-        event.stop_propagation();
+        if self.start_playhead(event.client_x(), event.client_y()) {
+            event.prevent_default();
+            event.stop_propagation();
+            Self::capture(&event);
+            self.active_pointer.set(Some(event.pointer_id()));
+            self.mouse_active.set(false);
+        }
+    }
+
+    /// Synthetic MouseEvent fallback (no-op if a PointerEvent already owns the drag).
+    pub(crate) fn begin_mouse_playhead(self, event: MouseEvent) {
+        if event.button() != 0
+            || self.active_pointer.get_untracked().is_some()
+            || self.drag.with_untracked(Option::is_some)
+        {
+            return;
+        }
+        if self.start_playhead(event.client_x(), event.client_y()) {
+            event.prevent_default();
+            event.stop_propagation();
+            self.mouse_active.set(true);
+        }
+    }
+
+    fn start_clip(self, client_x: i32, index: usize, kind: DragKind) -> bool {
+        if !editable(self.ui) {
+            return false;
+        }
         if let Some(element) = self.scroller.get_untracked() {
             let _ = element.focus();
         }
         self.selected.set(Some(index));
-        let Some(start_ms) = self.pointer_time(event.client_x()) else {
-            return;
+        let Some(start_ms) = self.pointer_time(client_x) else {
+            return false;
         };
         if self.razor.get_untracked() && kind == DragKind::Move {
             self.split(index, start_ms);
-            return;
+            return false;
         }
         self.ui.seek(self.ui.time.get_untracked());
         self.drag.set(Some(Drag::Clip(ClipDrag {
             config: Arc::new(self.ui.config.get_untracked()),
             index,
+            kind,
+            start_ms,
+            start_x: client_x,
+            generation: self.ui.studio.source_generation.get_untracked(),
+        })));
+        true
+    }
+
+    pub(crate) fn begin_clip(self, event: PointerEvent, index: usize, kind: DragKind) {
+        if !event.is_primary()
+            || event.button() != 0
+            || self.active_pointer.get_untracked().is_some()
+        {
+            return;
+        }
+        event.prevent_default();
+        event.stop_propagation();
+        if self.start_clip(event.client_x(), index, kind) {
+            Self::capture(&event);
+            self.active_pointer.set(Some(event.pointer_id()));
+            self.mouse_active.set(false);
+        }
+    }
+
+    pub(crate) fn begin_mouse_clip(self, event: MouseEvent, index: usize, kind: DragKind) {
+        if event.button() != 0
+            || self.active_pointer.get_untracked().is_some()
+            || self.drag.with_untracked(Option::is_some)
+        {
+            return;
+        }
+        event.prevent_default();
+        event.stop_propagation();
+        if self.start_clip(event.client_x(), index, kind) {
+            self.mouse_active.set(true);
+        }
+    }
+
+    pub(crate) fn begin_region(self, event: PointerEvent, id: RegionId, kind: DragKind) {
+        if !event.is_primary()
+            || event.button() != 0
+            || !editable(self.ui)
+            || self.active_pointer.get_untracked().is_some()
+        {
+            return;
+        }
+        let Some(orig) = self
+            .ui
+            .config
+            .with_untracked(|c| id.list(c).get(id.index).copied())
+        else {
+            return;
+        };
+        let Some(start_ms) = self.pointer_time(event.client_x()) else {
+            return;
+        };
+        event.prevent_default();
+        event.stop_propagation();
+        self.ui.studio.roi.set(Some(id));
+        Self::capture(&event);
+        self.active_pointer.set(Some(event.pointer_id()));
+        self.mouse_active.set(false);
+        self.drag.set(Some(Drag::Region(RegionDrag {
+            id,
+            orig,
             kind,
             start_ms,
             start_x: event.client_x(),
@@ -272,48 +430,54 @@ impl Gestures {
 
     fn pointer_time(self, client_x: i32) -> Option<u64> {
         let rect = self.bounds.get_untracked()?.get_bounding_client_rect();
-        timeline_edit::pointer_time(
-            f64::from(client_x),
-            rect.left(),
-            rect.width(),
-            self.ui.duration()?,
+        if rect.width() <= 0.0 {
+            return None;
+        }
+        let frac = ((f64::from(client_x) - rect.left()) / rect.width()).clamp(0.0, 1.0);
+        Some(
+            self.viewport
+                .get_untracked()
+                .pct_to_time(frac, self.ui.duration()?),
         )
     }
 
-    fn scroll_edge(self, client_x: i32) {
-        let Some(scroller) = self.scroller.get_untracked() else {
-            return;
-        };
-        let rect = scroller.get_bounding_client_rect();
-        let x = f64::from(client_x);
-        let delta = if x < rect.left() + 24.0 {
-            -16
-        } else if x > rect.right() - 24.0 {
-            16
-        } else {
-            0
-        };
-        scroller.set_scroll_left(scroller.scroll_left().saturating_add(delta));
+    fn fps(self) -> Option<f64> {
+        self.ui
+            .source
+            .with_untracked(|s| s.as_ref().and_then(|s| s.media.fps))
     }
 
-    fn update(self, event: &MouseEvent) {
-        let Some(at_ms) = self.pointer_time(event.client_x()) else {
-            return;
-        };
-        match self.drag.get_untracked() {
-            Some(Drag::Playhead(generation)) => {
-                if self.ui.studio.source_generation.get_untracked() == generation
-                    && self.ui.route.get_untracked() == "Extract"
-                    && seekable(self.ui)
+    fn update(self, client_x: i32, client_y: i32) {
+        let drag = self.drag.get_untracked();
+        match drag {
+            Some(Drag::Playhead(mut p)) => {
+                if self.ui.studio.source_generation.get_untracked() != p.generation
+                    || self.ui.route.get_untracked() != "Extract"
+                    || !seekable(self.ui)
                 {
-                    self.ui.scrub(at_ms);
-                } else {
                     self.cancel();
+                    return;
+                }
+                let dy = client_y - p.start_y;
+                if p.zooming || dy.abs() > 10 {
+                    p.zooming = true;
+                    // Drag down zooms IN toward single-frame detail; drag up zooms OUT toward Fit.
+                    let dur = self.ui.duration().unwrap_or(1).max(1);
+                    let factor = (-f64::from(dy) * 0.012).exp();
+                    let next_span = (p.start_span as f64 * factor).round().max(1.0) as u64;
+                    let fps = self.fps();
+                    self.viewport.update(|vp| {
+                        *vp = vp.zoom_around_anchor(p.anchor_ms, next_span, dur, fps);
+                    });
+                    self.drag.set(Some(Drag::Playhead(p)));
+                } else if let Some(at_ms) = self.pointer_time(client_x) {
+                    p.anchor_ms = at_ms;
+                    self.drag.set(Some(Drag::Playhead(p)));
+                    self.ui.scrub(at_ms);
                 }
             }
             Some(Drag::Clip(drag)) => {
-                if event.client_x().abs_diff(drag.start_x) < 3
-                    && self.draft.with_untracked(Option::is_none)
+                if client_x.abs_diff(drag.start_x) < 3 && self.draft.with_untracked(Option::is_none)
                 {
                     return;
                 }
@@ -321,6 +485,9 @@ impl Gestures {
                     self.cancel();
                     return;
                 }
+                let Some(at_ms) = self.pointer_time(client_x) else {
+                    return;
+                };
                 let delta = (i128::from(at_ms) - i128::from(drag.start_ms))
                     .clamp(i128::from(i64::MIN), i128::from(i64::MAX))
                     as i64;
@@ -332,9 +499,10 @@ impl Gestures {
                         .map(|element| element.get_bounding_client_rect().width())
                         .unwrap_or(1.0)
                         .max(1.0);
+                    let visible = self.viewport.get_untracked().span_ms.max(1);
                     (
                         self.ui.time.get_untracked(),
-                        ((duration as f64 * 8.0 / width).round() as u64).max(1),
+                        ((visible as f64 * 8.0 / width).round() as u64).max(1),
                     )
                 });
                 match timeline_edit::drag(
@@ -351,6 +519,28 @@ impl Gestures {
                         self.ui.error.set(Some(error));
                     }
                 }
+            }
+            Some(Drag::Region(drag)) => {
+                if client_x.abs_diff(drag.start_x) < 2
+                    && self.region_draft.with_untracked(Option::is_none)
+                {
+                    return;
+                }
+                if self.ui.studio.source_generation.get_untracked() != drag.generation
+                    || !editable(self.ui)
+                {
+                    self.cancel();
+                    return;
+                }
+                let Some(at_ms) = self.pointer_time(client_x) else {
+                    return;
+                };
+                let delta = (i128::from(at_ms) - i128::from(drag.start_ms))
+                    .clamp(i128::from(i64::MIN), i128::from(i64::MAX))
+                    as i64;
+                let duration = self.ui.duration().unwrap_or(1);
+                let next = shift_region_window(drag.orig, drag.kind, delta, duration);
+                self.region_draft.set(Some((drag.id, next)));
             }
             None => {}
         }
@@ -369,16 +559,28 @@ impl Gestures {
     fn finish(self) {
         let drag = self.drag.get_untracked();
         let draft = self.draft.get_untracked();
+        let region_draft = self.region_draft.get_untracked();
         self.drag.set(None);
-        self.playhead_pointer.set(None);
+        self.active_pointer.set(None);
+        self.mouse_active.set(false);
         self.draft.set(None);
+        self.region_draft.set(None);
         match drag {
-            Some(Drag::Playhead(generation)) => self.finish_scrub(generation),
+            Some(Drag::Playhead(p)) => self.finish_scrub(p.generation),
             Some(Drag::Clip(drag)) if self.current(&drag) => {
                 if let Some((timeline, index)) = draft {
                     self.ui
                         .edit_extract(|config| timeline_edit::apply(config, timeline));
                     self.selected.set(Some(index));
+                    self.ui.error.set(None);
+                }
+            }
+            Some(Drag::Region(drag))
+                if self.ui.studio.source_generation.get_untracked() == drag.generation
+                    && editable(self.ui) =>
+            {
+                if let Some((id, next)) = region_draft {
+                    self.ui.update_region(id, next);
                     self.ui.error.set(None);
                 }
             }

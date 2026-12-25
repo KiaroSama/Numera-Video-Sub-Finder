@@ -489,19 +489,18 @@ pub fn verify(driver: &Driver, output: &Path) -> Result<()> {
     if selection_key["prevented"] != true {
         return Err("Timeline selection shortcut propagated into the canvas".into());
     }
-    driver.script("const input=document.querySelector('#timeline-zoom');input.value='2';input.dispatchEvent(new Event('input',{bubbles:true}));return true;")?;
-    driver.wait("const s=document.querySelector('#timeline-scroll');return s.scrollWidth>s.clientWidth*1.8&&document.querySelector('#timeline-zoom').value==='2';",5)?;
-    let zoom = driver.script("const s=document.querySelector('#timeline-scroll');s.scrollLeft=s.scrollWidth;return {width:s.clientWidth,scrollWidth:s.scrollWidth,scrollLeft:s.scrollLeft,outerWidth:document.documentElement.scrollWidth,viewport:innerWidth};")?;
-    if zoom["scrollLeft"].as_f64().unwrap_or(0.0) <= 0.0
-        || zoom["outerWidth"].as_f64().unwrap_or(f64::MAX)
-            > zoom["viewport"].as_f64().unwrap_or(0.0) + 2.0
+    driver.script("const input=document.querySelector('#timeline-zoom');input.value='500';input.dispatchEvent(new Event('input',{bubbles:true}));return true;")?;
+    driver.wait("const fit=document.querySelector('#timeline-fit')?.textContent??'';return document.querySelector('#timeline-zoom').value==='500'&&!fit.startsWith('1.00×');",5)?;
+    let zoom = driver.script("return {fit:document.querySelector('#timeline-fit')?.textContent??'',outerWidth:document.documentElement.scrollWidth,viewport:innerWidth};")?;
+    if zoom["outerWidth"].as_f64().unwrap_or(f64::MAX)
+        > zoom["viewport"].as_f64().unwrap_or(0.0) + 2.0
     {
         return Err(
             format!("Timeline zoom did not stay in its own scroll viewport: {zoom}").into(),
         );
     }
     driver.click("#timeline-fit")?;
-    driver.wait("return document.querySelector('#timeline-zoom').value==='1'&&document.querySelector('#timeline-scroll').scrollLeft===0;",5)?;
+    driver.wait("return document.querySelector('#timeline-zoom').value==='0'&&document.querySelector('#timeline-scroll').scrollLeft===0;",5)?;
     driver.wait(IDLE, 10)?;
     let (stage_layout, stage_resize) = verify_stage_layout(driver)?;
     let screenshot = screenshot(driver, output)?;

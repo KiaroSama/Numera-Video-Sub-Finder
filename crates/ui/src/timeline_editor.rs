@@ -3,7 +3,9 @@ use crate::{
     player_media::ScrubPreview,
     state::Ui,
     timeline_edit::{self, DragKind},
-    timeline_gestures::{Div, Gestures, editable, seekable},
+    timeline_gestures::{Gestures, editable, seekable},
+    timeline_viewport::TimelineViewport,
+    undo::RegionId,
 };
 use leptos::{html, prelude::*};
 use nvsf_core::{MAX_TIMELINE_SEGMENTS, TimelineSegment};
@@ -50,91 +52,62 @@ fn edit_selected(
     publish(ui, selected, Some(index), segment);
 }
 
-fn zoom_to(zoom: RwSignal<u32>, scroller: Div, value: u32) {
-    let value = value.clamp(1, 32);
-    if value == zoom.get_untracked() {
-        return;
-    }
-    let center = scroller
-        .get_untracked()
-        .map(|element| {
-            (f64::from(element.scroll_left()) + f64::from(element.client_width()) / 2.0)
-                / f64::from(element.scroll_width().max(1))
-        })
-        .unwrap_or(0.5);
-    zoom.set(value);
-    request_animation_frame(move || {
-        if let Some(element) = scroller.get_untracked() {
-            element.set_scroll_left(
-                (center * f64::from(element.scroll_width())
-                    - f64::from(element.client_width()) / 2.0)
-                    .round() as i32,
-            );
-        }
-    });
-}
-
-fn span_style(start: u64, end: u64, duration: u64) -> String {
-    if duration == 0 {
-        return "left:0%;width:100%".into();
-    }
-    let duration = duration as f64;
-    format!(
-        "left:{}%;width:{}%",
-        start as f64 / duration * 100.0,
-        end.saturating_sub(start) as f64 / duration * 100.0
-    )
-}
-
-fn ruler_label(time: u64, step: u64) -> String {
-    if step < 1000 {
-        helpers::time_label(time)
-    } else if time >= 3_600_000 {
-        format!(
-            "{:02}:{:02}:{:02}",
-            time / 3_600_000,
-            time / 60_000 % 60,
-            time / 1000 % 60
-        )
-    } else {
-        format!("{:02}:{:02}", time / 60_000, time / 1000 % 60)
-    }
-}
-
 #[component]
 pub(crate) fn TimelineEditor(ui: Ui) -> impl IntoView {
     let selected = RwSignal::new(None::<usize>);
     let razor = RwSignal::new(false);
     let snap = RwSignal::new(true);
-    let zoom = RwSignal::new(1u32);
+    let viewport = RwSignal::new(TimelineViewport::fit(ui.duration().unwrap_or(1)));
     let scroller = NodeRef::<html::Div>::new();
     let bounds = NodeRef::<html::Div>::new();
     let hover = ScrubPreview::new(ui);
+
+    let fps = move || ui.source.with(|s| s.as_ref().and_then(|s| s.media.fps));
+    let dur = move || ui.duration().unwrap_or(1).max(1);
+
+    let zoom_to_span = move |next_span: u64| {
+        let anchor = ui.time.get_untracked();
+        let d = dur();
+        let f = fps();
+        viewport.update(|vp| *vp = vp.zoom_around_anchor(anchor, next_span, d, f));
+    };
+    let zoom_by_factor = move |factor: f64| {
+        let cur = viewport.get_untracked().span_ms as f64;
+        zoom_to_span((cur * factor).round().max(1.0) as u64);
+    };
+
     let move_hover = move |event: web_sys::PointerEvent| {
         if event.pointer_type() == "touch" || event.buttons() != 0 {
             hover.leave();
-        } else if let Some((bounds, scroller)) =
+        } else if let Some((bounds_el, scroller_el)) =
             bounds.get_untracked().zip(scroller.get_untracked())
         {
             let x = f64::from(event.client_x());
-            let ruler = bounds.get_bounding_client_rect();
-            let visible = scroller.get_bounding_client_rect();
-            hover.move_at_fraction(ui, (x - ruler.left()) / ruler.width());
-            hover.position_at((x - visible.left()) / visible.width());
+            let ruler = bounds_el.get_bounding_client_rect();
+            let visible = scroller_el.get_bounding_client_rect();
+            if ruler.width() > 0.0 && visible.width() > 0.0 {
+                let frac = ((x - ruler.left()) / ruler.width()).clamp(0.0, 1.0);
+                let time = viewport.get_untracked().pct_to_time(frac, dur());
+                let full_frac = time as f64 / dur() as f64;
+                hover.move_at_fraction(ui, full_frac);
+                hover.position_at((x - visible.left()) / visible.width());
+            }
         }
     };
-    let gestures = Gestures::new(ui, bounds, scroller, selected, razor, snap);
+
+    let gestures = Gestures::new(ui, bounds, scroller, viewport, selected, razor, snap);
+
     Effect::new(move |_| {
         ui.studio.source_generation.get();
+        let d = ui.duration().unwrap_or(1).max(1);
         selected.set(None);
-        zoom.set(1);
         razor.set(false);
-        if let Some(element) = scroller.get_untracked() {
-            element.set_scroll_left(0);
-        }
+        viewport.set(TimelineViewport::fit(d));
     });
+
     let disabled = move || !editable(ui);
     let selected_disabled = move || disabled() || selected_segment(ui, selected).is_none();
+
     let change_time = move |event: web_sys::Event, end: bool| {
         gestures.cancel();
         match event_target_value(&event).parse::<u64>() {
@@ -149,7 +122,6 @@ pub(crate) fn TimelineEditor(ui: Ui) -> impl IntoView {
                 "Enter a whole millisecond value for the clip boundary.".into(),
             )),
         }
-        // A rejected edit must also restore the native input's displayed value.
         if let Some(input) = event
             .target()
             .and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok())
@@ -164,6 +136,7 @@ pub(crate) fn TimelineEditor(ui: Ui) -> impl IntoView {
             input.set_value(&accepted.map(|value| value.to_string()).unwrap_or_default());
         }
     };
+
     let add_range = move || {
         gestures.cancel();
         publish(
@@ -176,8 +149,8 @@ pub(crate) fn TimelineEditor(ui: Ui) -> impl IntoView {
                     .studio
                     .timeline_out
                     .get_untracked()
-                    .unwrap_or(ui.duration().unwrap_or(0))
-                    .min(ui.duration().unwrap_or(0)),
+                    .unwrap_or(dur())
+                    .min(dur()),
                 enabled: true,
                 invert: false,
             },
@@ -205,6 +178,27 @@ pub(crate) fn TimelineEditor(ui: Ui) -> impl IntoView {
             gestures.split(index, ui.time.get_untracked());
         }
     };
+
+    let on_wheel = move |event: web_sys::WheelEvent| {
+        if event.ctrl_key() || event.alt_key() || event.meta_key() {
+            event.prevent_default();
+            let factor = if event.delta_y() < 0.0 { 0.72 } else { 1.38 };
+            zoom_by_factor(factor);
+        } else if event.delta_x().abs() > 0.0 || event.shift_key() {
+            let vp = viewport.get_untracked();
+            if !vp.is_fit(dur()) {
+                event.prevent_default();
+                let raw = if event.delta_x().abs() > 0.0 {
+                    event.delta_x()
+                } else {
+                    event.delta_y()
+                };
+                let delta_ms = (raw * vp.span_ms as f64 / 600.0).round() as i64;
+                viewport.update(|cur| *cur = cur.pan_by_ms(delta_ms, dur(), fps()));
+            }
+        }
+    };
+
     let keyboard = move |event: web_sys::KeyboardEvent| {
         let editing = event
             .target()
@@ -242,11 +236,11 @@ pub(crate) fn TimelineEditor(ui: Ui) -> impl IntoView {
             }
             "Equal" | "NumpadAdd" | "+" | "=" => {
                 gestures.cancel();
-                zoom_to(zoom, scroller, zoom.get_untracked().saturating_mul(2));
+                zoom_by_factor(0.5);
             }
             "Minus" | "NumpadSubtract" | "-" => {
                 gestures.cancel();
-                zoom_to(zoom, scroller, (zoom.get_untracked() / 2).max(1));
+                zoom_by_factor(2.0);
             }
             "Delete" | "Backspace" => remove(),
             "Escape" => {
@@ -258,6 +252,7 @@ pub(crate) fn TimelineEditor(ui: Ui) -> impl IntoView {
         event.prevent_default();
         event.stop_propagation();
     };
+
     let ruler_keyboard = move |event: web_sys::KeyboardEvent| {
         if event.is_composing() || event.ctrl_key() || event.meta_key() || event.alt_key() {
             return;
@@ -278,22 +273,73 @@ pub(crate) fn TimelineEditor(ui: Ui) -> impl IntoView {
                 "ArrowLeft" => ui.step_frame(-1),
                 "ArrowRight" => ui.step_frame(1),
                 "Home" => ui.seek(0),
-                "End" => ui.seek(ui.duration().unwrap_or(0).saturating_sub(1)),
+                "End" => ui.seek(dur().saturating_sub(1)),
                 _ => {}
             }
         }
     };
-    let step = Memo::new(move |_| {
-        timeline_edit::ruler_step(ui.duration().unwrap_or(1).div_ceil(u64::from(zoom.get())))
-    });
+
+    let slider_val = move || TimelineViewport::span_to_slider(viewport.get().span_ms, dur(), fps());
+    let zoom_label = move || {
+        let z = viewport.get().zoom_factor(dur());
+        if z >= 100.0 {
+            format!("{z:.0}×")
+        } else if z >= 10.0 {
+            format!("{z:.1}×")
+        } else {
+            format!("{z:.2}×")
+        }
+    };
+
+    let timed_regions = move || {
+        ui.config.with(|c| {
+            let mut items = Vec::new();
+            for (i, r) in c.regions.iter().enumerate() {
+                if r.is_timed() {
+                    items.push((
+                        RegionId {
+                            excluded: false,
+                            index: i,
+                        },
+                        format!("R{}", i + 1),
+                        r.start_ms,
+                        r.end_ms,
+                    ));
+                }
+            }
+            for (i, r) in c.exclusions.iter().enumerate() {
+                if r.is_timed() {
+                    items.push((
+                        RegionId {
+                            excluded: true,
+                            index: i,
+                        },
+                        format!("E{}", i + 1),
+                        r.start_ms,
+                        r.end_ms,
+                    ));
+                }
+            }
+            items
+        })
+    };
+
     view! {
         <section class="ocr-timeline" id="ocr-timeline-editor" aria-label="OCR editing timeline" dir="ltr"
-            class:razor=move ||razor.get() class:dragging=move ||gestures.active() on:keydown=keyboard>
+            class:razor=move ||razor.get() class:dragging=move ||gestures.active()
+            on:keydown=keyboard on:wheel=on_wheel>
             <div class="ocr-timeline-heading">
                 <div class="ocr-sequence-title"><strong>"OCR timeline"</strong></div>
-                <span class="ocr-sequence-status">{move ||if ui.config.with(|c|c.timeline.is_empty()) {
-                    "Whole extraction range"
-                } else { "Gaps are skipped" }}</span>
+                <span class="ocr-sequence-status">{move || {
+                    let vp = viewport.get();
+                    if vp.tick_step_ms(fps()) < 1000 {
+                        "Frame view (drag ruler vertically to zoom)".to_owned()
+                    } else if ui.config.with(|c| c.timeline.is_empty()) {
+                        "Whole extraction range".to_owned()
+                    } else {
+                        "Gaps are skipped".to_owned()
+                    }
+                }}</span>
             </div>
             <div class="ocr-timeline-toolbar">
                 <div class="ocr-edit-tools" role="group" aria-label="Timeline tools">
@@ -306,155 +352,232 @@ pub(crate) fn TimelineEditor(ui: Ui) -> impl IntoView {
                         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m3 12 9-9 5 5-9 9-5-1Zm5-1 3-3m-5 7 9-9"/></svg><span>"Razor"</span><kbd>"C"</kbd>
                     </button>
                     <button type="button" id="timeline-snap" title="Snap clip edges to the playhead" disabled=disabled
-                        aria-pressed=move ||snap.get().to_string() on:click=move |_|snap.update(|value|*value=!*value)>"Snap"</button>
+                        aria-pressed=move ||snap.get().to_string() on:click=move |_|snap.update(|value|*value = !*value)>"Snap"</button>
                 </div>
-                <output class="tl-timecode mono" aria-label="Timeline playhead">{move ||helpers::time_label(ui.time.get())}</output>
-                <div class="ocr-timeline-zoom" role="group" aria-label="Timeline zoom">
-                    <button type="button" aria-label="Zoom timeline out" title="Zoom out (-)" disabled=move ||zoom.get()==1
-                        on:click=move |_|{gestures.cancel();zoom_to(zoom,scroller,(zoom.get_untracked()/2).max(1));}>"−"</button>
-                    <input id="timeline-zoom" type="range" min="1" max="32" step="1" aria-label="Timeline zoom level"
-                        prop:value=move ||zoom.get().to_string() on:input=move |event|{
-                            if let Ok(value)=event_target_value(&event).parse() {gestures.cancel();zoom_to(zoom,scroller,value);}
+                <output class="tl-timecode mono" aria-label="Timeline playhead">{move || {
+                    let t = ui.time.get();
+                    if viewport.get().tick_step_ms(fps()) < 1000 {
+                        TimelineViewport::format_tick(t, 40, fps())
+                    } else {
+                        helpers::time_label(t)
+                    }
+                }}</output>
+                <div class="ocr-timeline-zoom" role="group" aria-label="Timeline zoom (anchored at CTI)">
+                    <button type="button" aria-label="Zoom timeline out" title="Zoom out anchored at CTI (-)"
+                        disabled=move || viewport.get().is_fit(dur())
+                        on:click=move |_| { gestures.cancel(); zoom_by_factor(2.0); }>"−"</button>
+                    <input id="timeline-zoom" type="range" min="0" max="1000" step="1"
+                        aria-label="Timeline zoom level (logarithmic, down to single frame)"
+                        prop:value=move || slider_val().to_string()
+                        on:input=move |event| {
+                            if let Ok(value) = event_target_value(&event).parse::<u32>() {
+                                gestures.cancel();
+                                zoom_to_span(TimelineViewport::slider_to_span(value, dur(), fps()));
+                            }
                         }/>
-                    <button type="button" aria-label="Zoom timeline in" title="Zoom in (+)" disabled=move ||zoom.get()==32
-                        on:click=move |_|{gestures.cancel();zoom_to(zoom,scroller,zoom.get_untracked().saturating_mul(2));}>"+"</button>
-                    <button type="button" id="timeline-fit" title="Fit the whole video" on:click=move |_|{gestures.cancel();zoom_to(zoom,scroller,1);}>
-                        {move ||format!("{}×",zoom.get())}" · Fit"
+                    <button type="button" aria-label="Zoom timeline in" title="Zoom in anchored at CTI (+)"
+                        disabled=move || viewport.get().span_ms <= TimelineViewport::min_span_ms(dur(), fps())
+                        on:click=move |_| { gestures.cancel(); zoom_by_factor(0.5); }>"+"</button>
+                    <button type="button" id="timeline-fit" title="Fit the whole video"
+                        on:click=move |_| { gestures.cancel(); viewport.set(TimelineViewport::fit(dur())); }>
+                        {zoom_label}" · Fit"
                     </button>
                 </div>
             </div>
             <div class="ocr-timeline-workbench" id="ocr-timeline">
                 <div class="ocr-track-headers" aria-hidden="true">
                     <div class="ocr-ruler-header">"SOURCE"</div>
-                    <div class="ocr-track-header"><b>"V1"</b><span>"Video"</span><small>"Source"</small></div>
+                    <div class="ocr-track-header"><b>"V1"</b><span>"Video"</span></div>
                     <div class="ocr-track-header ocr-track-header-edit"><b>"OCR1"</b><span>"Subtitles"</span></div>
+                    <For each=timed_regions key=|item|(item.0, item.2, item.3) children=move |item| view! {
+                        <div class="ocr-track-header-region"><b>{item.1}</b><span>"Timed"</span></div>
+                    }/>
                 </div>
-                <div class="ocr-timeline-scroll" id="timeline-scroll" node_ref=scroller tabindex="0" aria-label="Scrollable timeline; V selects, C cuts, plus and minus zoom">
-                    <div class="ocr-timeline-canvas" node_ref=bounds style:width=move ||format!("{}%",zoom.get()*100)>
-                        <div class="ocr-timeline-ruler" id="timeline-ruler" role="slider" tabindex=move ||if seekable(ui){"0"}else{"-1"} aria-label="Source playhead"
-                            aria-disabled=move ||(!seekable(ui)).to_string()
-                            aria-valuemin="0" aria-valuemax=move ||ui.duration().unwrap_or(0).saturating_sub(1).to_string()
-                            aria-valuenow=move ||ui.time.get().to_string() aria-valuetext=move ||helpers::time_label(ui.time.get())
-                            style=move ||format!("--ruler-step:{}%",step.get() as f64/ui.duration().unwrap_or(1).max(1) as f64*100.0)
-                            on:mousedown=move |event|{hover.leave();gestures.begin_playhead(event);}
-                            on:pointerdown=move |event|{hover.leave();gestures.begin_pointer_playhead(event);}
-                            on:pointermove=move_hover on:pointerleave=move |_|hover.leave() on:keydown=ruler_keyboard>
-                            <For each=move ||{
-                                let duration=ui.duration().unwrap_or(0);
-                                let step=step.get().max(1);
-                                (0..=(duration/step).min(2048)).map(|index|index*step).collect::<Vec<_>>()
-                            } key=|at|*at children=move |at|view!{
-                                <span class="ocr-ruler-tick" class:tick-start=move ||at == 0 style:left=move ||format!("{}%",at as f64/ui.duration().unwrap_or(1).max(1) as f64*100.0)>
-                                    {move ||ruler_label(at,step.get())}
-                                </span>
+                <div class="ocr-timeline-scroll" id="timeline-scroll" node_ref=scroller tabindex="0"
+                    aria-label="Virtualized timeline; drag CTI horizontally to scrub, vertically to zoom">
+                    <div class="ocr-timeline-canvas" node_ref=bounds style="width:100%">
+                        <div class="ocr-timeline-ruler" id="timeline-ruler" role="slider"
+                            tabindex=move || if seekable(ui) { "0" } else { "-1" }
+                            aria-label="Source playhead"
+                            aria-disabled=move || (!seekable(ui)).to_string()
+                            aria-valuemin="0"
+                            aria-valuemax=move || dur().saturating_sub(1).to_string()
+                            aria-valuenow=move || ui.time.get().to_string()
+                            aria-valuetext=move || helpers::time_label(ui.time.get())
+                            on:mousedown=move |event| { hover.leave(); gestures.begin_mouse_playhead(event); }
+                            on:pointerdown=move |event| { hover.leave(); gestures.begin_pointer_playhead(event); }
+                            on:pointermove=move_hover on:pointerleave=move |_| hover.leave() on:keydown=ruler_keyboard>
+                            <For each=move || viewport.get().visible_ticks(fps()) key=|at| *at children=move |at| {
+                                let step = viewport.get().tick_step_ms(fps());
+                                let pct = move || viewport.get().time_to_pct(at);
+                                view! {
+                                    <span class="ocr-ruler-tick" class:tick-start=move || pct() < 1.0
+                                        style:left=move || format!("{:.3}%", pct())>
+                                        {TimelineViewport::format_tick(at, step, fps())}
+                                    </span>
+                                }
                             }/>
                         </div>
-                        <div class="ocr-marked-range" aria-hidden="true" style=move ||span_style(
-                            ui.studio.timeline_in.get(),
-                            ui.studio.timeline_out.get().unwrap_or(ui.duration().unwrap_or(0)),
-                            ui.duration().unwrap_or(0))></div>
-                        <div class="ocr-video-track" aria-label="Read-only source video track">
+                        {move || {
+                            let s = ui.studio.timeline_in.get();
+                            let e = ui.studio.timeline_out.get().unwrap_or(dur());
+                            viewport.get().span_style(s, e).map(|style| view! {
+                                <div class="ocr-marked-range" aria-hidden="true" style=style></div>
+                            })
+                        }}
+                        <div class="ocr-video-track">
                             <div class="ocr-source-clip">
-                                <Show when=move ||!ui.preview_url.get().is_empty()>
-                                    <img class="ocr-source-thumb" src=move ||ui.preview_url.get() alt="Representative source frame" draggable="false"/>
-                                </Show>
-                                <span dir="auto">{move ||ui.source.with(|source|source.as_ref().map(|source|source.name.clone()).unwrap_or_else(||"Open a video".into()))}</span>
-                                <small class="mono">{move ||ui.duration().map(helpers::time_label).unwrap_or_default()}</small>
+                                <span dir="auto">{move || ui.source.with(|s| s.as_ref().map(|s| s.name.clone()).unwrap_or_else(|| "Open a video".into()))}</span>
+                                <small class="mono">{move || helpers::time_label(dur())}</small>
                             </div>
                         </div>
-                        <div class="ocr-timeline-track" id="timeline-ocr-track" role="group" aria-label="Editable OCR clips">
-                            <Show when=move ||ui.config.with(|config|config.timeline.is_empty())>
-                                <button class="ocr-whole-range" type="button" disabled=disabled
-                                    style=move ||ui.config.with(|config|span_style(config.start_ms,config.end_ms.unwrap_or(ui.duration().unwrap_or(0)),ui.duration().unwrap_or(0)))
-                                    title="Create an editable OCR clip from the marked I/O range" on:click=move |_|add_range()>
-                                    {move || if ui.duration().is_some() { "Whole range · Add an OCR clip to edit" } else { "Open a video to edit OCR clips" }}
-                                </button>
+                        <div class="ocr-timeline-track">
+                            <Show when=move || ui.config.with(|c| c.timeline.is_empty())>
+                                {move || viewport.get().span_style(ui.studio.timeline_in.get(), ui.studio.timeline_out.get().unwrap_or(dur())).map(|style| view! {
+                                    <button type="button" class="ocr-whole-range" style=style disabled=disabled on:click=move |_| add_range()>
+                                        "Whole range · Add I/O range to split or skip"
+                                    </button>
+                                })}
                             </Show>
-                            <For each=move ||ui.config.with(|config|config.timeline.iter().cloned().enumerate().collect::<Vec<_>>())
-                                key=|(index,segment)|(*index,segment.start_ms,segment.end_ms,segment.enabled,segment.invert)
-                                children=move |(index,segment)|{
-                                    let original=StoredValue::new(segment);
-                                    let displayed=move ||gestures.displayed(index,original.get_value());
-                                    let label=move ||{
-                                        let segment=displayed();
-                                        format!("OCR clip {}: {} to {}, {}{}",index+1,helpers::time_label(segment.start_ms),helpers::time_label(segment.end_ms),
-                                            if segment.enabled {"OCR enabled"}else{"Skipped"},if segment.invert {", inverted colors"}else{""})
-                                    };
-                                    view!{
-                                        <div class="ocr-timeline-clip tl-clip" class:selected=move ||selected.get()==Some(index)
-                                            class:inverted=move ||displayed().invert class:skipped=move ||!displayed().enabled
-                                            style=move ||{let segment=displayed();span_style(segment.start_ms,segment.end_ms,ui.duration().unwrap_or(0))}>
-                                            <button type="button" class="ocr-timeline-segment" class:inverted=move ||displayed().invert class:skipped=move ||!displayed().enabled
-                                                disabled=disabled aria-label=label title=label aria-pressed=move ||(selected.get()==Some(index)).to_string()
-                                                on:mousedown=move |event|gestures.begin_clip(event,index,DragKind::Move)
-                                                on:click=move |event|if event.detail()==0 {selected.set(Some(index));if razor.get_untracked(){gestures.split(index,ui.time.get_untracked());}}>
-                                                <span class="ocr-clip-label">{format!("OCR {}",index+1)}<small>{move ||if !displayed().enabled {"SKIP"}else if displayed().invert {"INVERT"}else{"OCR"}}</small></span>
+                            <For each=move || ui.config.with(|c| (0..c.timeline.len()).collect::<Vec<_>>()) key=|index| *index children=move |index| {
+                                let segment = move || {
+                                    let original = ui.config.with(|c| c.timeline.get(index).cloned()).unwrap_or(TimelineSegment { start_ms: 0, end_ms: 1, enabled: true, invert: false });
+                                    gestures.displayed(index, original)
+                                };
+                                let style = move || {
+                                    let s = segment();
+                                    viewport.get().span_style(s.start_ms, s.end_ms)
+                                };
+                                view! {
+                                    <Show when=move || style().is_some()>
+                                        <div class="ocr-timeline-clip"
+                                            class:selected=move || selected.get() == Some(index)
+                                            class:skipped=move || !segment().enabled
+                                            class:inverted=move || segment().invert
+                                            style=move || style().unwrap_or_default()>
+                                            <button type="button" class="ocr-timeline-segment"
+                                                aria-label=format!("OCR clip {}", index + 1)
+                                                aria-pressed=move || (selected.get() == Some(index)).to_string()
+                                                disabled=disabled
+                                                on:mousedown=move |event| gestures.begin_mouse_clip(event, index, DragKind::Move)
+                                                on:pointerdown=move |event| gestures.begin_clip(event, index, DragKind::Move)
+                                                on:click=move |event| if event.detail() == 0 {
+                                                    selected.set(Some(index));
+                                                    if razor.get_untracked() { gestures.split(index, ui.time.get_untracked()); }
+                                                }>
+                                                <span class="ocr-clip-label">{format!("OCR {}", index + 1)}<small>{move || if !segment().enabled { "SKIP" } else if segment().invert { "INVERT" } else { "OCR" }}</small></span>
                                             </button>
-                                            <button type="button" class="ocr-trim-handle start" aria-label=format!("Trim start of OCR clip {}",index+1)
-                                                disabled=disabled title="Drag to trim the start" on:mousedown=move |event|gestures.begin_clip(event,index,DragKind::TrimStart)
-                                                on:click=move |event|if event.detail()==0 {selected.set(Some(index));crate::menubar::focus("#timeline-start");}></button>
-                                            <button type="button" class="ocr-trim-handle end" aria-label=format!("Trim end of OCR clip {}",index+1)
-                                                disabled=disabled title="Drag to trim the end" on:mousedown=move |event|gestures.begin_clip(event,index,DragKind::TrimEnd)
-                                                on:click=move |event|if event.detail()==0 {selected.set(Some(index));crate::menubar::focus("#timeline-end");}></button>
+                                            <button type="button" class="ocr-trim-handle start"
+                                                aria-label=format!("Trim start of OCR clip {}", index + 1)
+                                                disabled=disabled title="Drag to trim the start"
+                                                on:mousedown=move |event| gestures.begin_mouse_clip(event, index, DragKind::TrimStart)
+                                                on:pointerdown=move |event| gestures.begin_clip(event, index, DragKind::TrimStart)></button>
+                                            <button type="button" class="ocr-trim-handle end"
+                                                aria-label=format!("Trim end of OCR clip {}", index + 1)
+                                                disabled=disabled title="Drag to trim the end"
+                                                on:mousedown=move |event| gestures.begin_mouse_clip(event, index, DragKind::TrimEnd)
+                                                on:pointerdown=move |event| gestures.begin_clip(event, index, DragKind::TrimEnd)></button>
                                         </div>
-                                    }
-                                }/>
+                                    </Show>
+                                }
+                            }/>
                         </div>
-                        <div class="ocr-timeline-playhead tl-playhead" aria-hidden="true"
-                            style:left=move ||format!("clamp(1px, {}%, calc(100% - 1px))",ui.time.get().min(ui.duration().unwrap_or(1)) as f64/ui.duration().unwrap_or(1).max(1) as f64*100.0)>
-                            <span class="tl-cti-line"></span>
-                            <button type="button" class="ocr-playhead-handle tl-cti-cap" title="Drag the playhead" tabindex="-1"
-                                on:mousedown=move |event|{hover.leave();gestures.begin_playhead(event);}
-                                on:pointerdown=move |event|{hover.leave();gestures.begin_pointer_playhead(event);}
-                                on:pointermove=move_hover on:pointerleave=move |_|hover.leave()></button>
-                        </div>
+                        <For each=timed_regions key=|item| (item.0, item.2, item.3) children=move |(id, label, start_ms, end_ms)| {
+                            let s0 = start_ms.unwrap_or(0);
+                            let e0 = end_ms.unwrap_or(dur());
+                            let bar_style = move || {
+                                let (s, e) = gestures.displayed_region(id, s0, e0);
+                                viewport.get().span_style(s, e)
+                            };
+                            let lbl_move = StoredValue::new(label.clone());
+                            let lbl_text = StoredValue::new(label.clone());
+                            let lbl_start = label.clone();
+                            let lbl_end = label.clone();
+                            view! {
+                                <div class="ocr-region-lane">
+                                    <Show when=move || bar_style().is_some()>
+                                        <div class="ocr-region-bar" class:excluded=id.excluded
+                                            style=move || bar_style().unwrap_or_default()
+                                            title=move || {
+                                                let (s, e) = gestures.displayed_region(id, s0, e0);
+                                                format!("{}: {} – {} (drag to move, edges to trim)", lbl_move.get_value(), helpers::time_label(s), helpers::time_label(e))
+                                            }
+                                            on:pointerdown=move |event| gestures.begin_region(event, id, DragKind::Move)>
+                                            <button type="button" class="ocr-trim-handle start"
+                                                aria-label=format!("Trim start of {lbl_start}")
+                                                disabled=disabled
+                                                on:pointerdown=move |event| gestures.begin_region(event, id, DragKind::TrimStart)></button>
+                                            <span>{lbl_text.get_value()}</span>
+                                            <button type="button" class="ocr-trim-handle end"
+                                                aria-label=format!("Trim end of {lbl_end}")
+                                                disabled=disabled
+                                                on:pointerdown=move |event| gestures.begin_region(event, id, DragKind::TrimEnd)></button>
+                                        </div>
+                                    </Show>
+                                </div>
+                            }
+                        }/>
+                        <Show when=move || {
+                            let p = viewport.get().time_to_pct(ui.time.get());
+                            (-1.0..=101.0).contains(&p)
+                        }>
+                            <div class="ocr-timeline-playhead tl-playhead" aria-hidden="true"
+                                style:left=move || format!("clamp(1px, {:.4}%, calc(100% - 1px))", viewport.get().time_to_pct(ui.time.get()))>
+                                <span class="tl-cti-line"></span>
+                                <button type="button" class="ocr-playhead-handle tl-cti-cap"
+                                    title="Drag horizontally to scrub CTI, vertically to scrub-zoom" tabindex="-1"
+                                    on:mousedown=move |event| { hover.leave(); gestures.begin_mouse_playhead(event); }
+                                    on:pointerdown=move |event| { hover.leave(); gestures.begin_pointer_playhead(event); }
+                                    on:pointermove=move_hover on:pointerleave=move |_| hover.leave()></button>
+                            </div>
+                        </Show>
                     </div>
                 </div>
                 <div class="tl-hover-layer">{hover.view(false)}</div>
             </div>
             <div class="ocr-timeline-actions">
                 <span class="ocr-io-marks mono" title="Draft marks for the next OCR clip">
-                    <b>"I"</b>{move ||helpers::time_label(ui.studio.timeline_in.get())}
-                    <b>"O"</b>{move ||helpers::time_label(ui.studio.timeline_out.get().unwrap_or(ui.duration().unwrap_or(0)))}
+                    <b>"I"</b>{move || helpers::time_label(ui.studio.timeline_in.get())}
+                    <b>"O"</b>{move || helpers::time_label(ui.studio.timeline_out.get().unwrap_or(dur()))}
                 </span>
                 <div class="button-row">
-                    <button type="button" id="timeline-add" disabled=move ||disabled()||ui.config.with(|c|c.timeline.len()>=MAX_TIMELINE_SEGMENTS) on:click=move |_|add_range()>"Add I/O range"</button>
-                    <button type="button" id="timeline-split" disabled=selected_disabled on:click=move |_|split()>"Split"</button>
-                    <button type="button" id="timeline-remove" disabled=selected_disabled on:click=move |_|remove()>"Remove"</button>
-                    <button type="button" id="timeline-reset" disabled=move ||disabled()||(ui.config.with(|c|c.timeline.is_empty())&&ui.studio.timeline_in.get()==0&&ui.studio.timeline_out.get().is_none()) on:click=move |_|{
+                    <button type="button" id="timeline-add" disabled=move || disabled() || ui.config.with(|c| c.timeline.len() >= MAX_TIMELINE_SEGMENTS) on:click=move |_| add_range()>"Add I/O range"</button>
+                    <button type="button" id="timeline-split" disabled=selected_disabled on:click=move |_| split()>"Split"</button>
+                    <button type="button" id="timeline-remove" disabled=selected_disabled on:click=move |_| remove()>"Remove"</button>
+                    <button type="button" id="timeline-reset" disabled=move || disabled() || (ui.config.with(|c| c.timeline.is_empty()) && ui.studio.timeline_in.get() == 0 && ui.studio.timeline_out.get().is_none()) on:click=move |_| {
                         if editable(ui) {
-                            gestures.cancel();ui.edit_extract(|config|config.timeline.clear());selected.set(None);
-                            ui.studio.timeline_in.set(0);ui.studio.timeline_out.set(None);
+                            gestures.cancel(); ui.edit_extract(|config| config.timeline.clear()); selected.set(None);
+                            ui.studio.timeline_in.set(0); ui.studio.timeline_out.set(None);
                         }
                     }>"Whole range"</button>
                 </div>
             </div>
             <div class="ocr-timeline-controls">
                 <label>"Clip"
-                    <select aria-label="Selected OCR segment" id="timeline-selection" disabled=move ||disabled()||ui.config.with(|c|c.timeline.is_empty())
-                        prop:value=move ||selected.get().map(|index|index.to_string()).unwrap_or_default()
-                        on:change=move |event|{gestures.cancel();selected.set(event_target_value(&event).parse::<usize>().ok());}>
+                    <select aria-label="Selected OCR segment" id="timeline-selection" disabled=move || disabled() || ui.config.with(|c| c.timeline.is_empty())
+                        prop:value=move || selected.get().map(|index| index.to_string()).unwrap_or_default()
+                        on:change=move |event| { gestures.cancel(); selected.set(event_target_value(&event).parse::<usize>().ok()); }>
                         <option value="">"Select a clip"</option>
-                        <For each=move ||ui.config.with(|c|c.timeline.iter().enumerate().map(|(i,s)|(i,s.start_ms,s.end_ms)).collect::<Vec<_>>())
-                            key=|item|*item children=move |(index,start,end)|view!{
-                                <option value=index.to_string()>{format!("{} · {}–{}",index+1,helpers::time_label(start),helpers::time_label(end))}</option>
+                        <For each=move || ui.config.with(|c| c.timeline.iter().enumerate().map(|(i, s)| (i, s.start_ms, s.end_ms)).collect::<Vec<_>>())
+                            key=|item| *item children=move |(index, start, end)| view! {
+                                <option value=index.to_string()>{format!("{} · {}–{}", index + 1, helpers::time_label(start), helpers::time_label(end))}</option>
                             }/>
                     </select>
                 </label>
-                <label>"Start (ms)"<input type="number" id="timeline-start" min="0" step="1" max=move ||ui.duration().unwrap_or(0).saturating_sub(1).to_string()
-                    disabled=selected_disabled prop:value=move ||selected_segment(ui,selected).map(|s|s.start_ms.to_string()).unwrap_or_default()
-                    on:change=move |event|change_time(event,false)/></label>
-                <label>"End (ms)"<input type="number" id="timeline-end" min="1" step="1" max=move ||ui.duration().unwrap_or(0).to_string()
-                    disabled=selected_disabled prop:value=move ||selected_segment(ui,selected).map(|s|s.end_ms.to_string()).unwrap_or_default()
-                    on:change=move |event|change_time(event,true)/></label>
+                <label>"Start (ms)"<input type="number" id="timeline-start" min="0" step="1" max=move || dur().saturating_sub(1).to_string()
+                    disabled=selected_disabled prop:value=move || selected_segment(ui, selected).map(|s| s.start_ms.to_string()).unwrap_or_default()
+                    on:change=move |event| change_time(event, false)/></label>
+                <label>"End (ms)"<input type="number" id="timeline-end" min="1" step="1" max=move || dur().to_string()
+                    disabled=selected_disabled prop:value=move || selected_segment(ui, selected).map(|s| s.end_ms.to_string()).unwrap_or_default()
+                    on:change=move |event| change_time(event, true)/></label>
                 <label class="check"><input type="checkbox" id="timeline-enabled" disabled=selected_disabled
-                    prop:checked=move ||selected_segment(ui,selected).is_some_and(|s|s.enabled)
-                    on:change=move |event|{gestures.cancel();edit_selected(ui,selected,|segment|segment.enabled=event_target_checked(&event));}/>"OCR enabled"</label>
+                    prop:checked=move || selected_segment(ui, selected).is_some_and(|s| s.enabled)
+                    on:change=move |event| { gestures.cancel(); edit_selected(ui, selected, |segment| segment.enabled = event_target_checked(&event)); }/>"OCR enabled"</label>
                 <label class="check"><input type="checkbox" id="timeline-invert" disabled=selected_disabled
-                    prop:checked=move ||selected_segment(ui,selected).is_some_and(|s|s.invert)
-                    on:change=move |event|{gestures.cancel();edit_selected(ui,selected,|segment|segment.invert=event_target_checked(&event));}/>"Invert colors"</label>
+                    prop:checked=move || selected_segment(ui, selected).is_some_and(|s| s.invert)
+                    on:change=move |event| { gestures.cancel(); edit_selected(ui, selected, |segment| segment.invert = event_target_checked(&event)); }/>"Invert colors"</label>
             </div>
-            <p class="ocr-timeline-help">"Drag a clip to move it or its edges to trim. C cuts; V selects. I/O marks create clips. Ctrl+Z undoes an edit. Source timing stays unchanged."</p>
+            <p class="ocr-timeline-help">"Drag CTI horizontally to scrub, vertically to zoom to frame level. Zoom slider and buttons stay anchored at the CTI. C cuts; V selects."</p>
         </section>
     }.into_any()
 }

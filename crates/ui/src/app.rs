@@ -85,11 +85,17 @@ pub fn mount() {
         .and_then(|w| w.local_storage().ok().flatten())
         .and_then(|s| s.get_item("nvsf-theme").ok().flatten());
     let theme = helpers::resolve_theme(saved.as_deref(), true).to_string();
+    let accent = web_sys::window()
+        .and_then(|w| w.local_storage().ok().flatten())
+        .and_then(|s| s.get_item("nvsf-accent").ok().flatten())
+        .filter(|v| v == "blue")
+        .unwrap_or_else(|| "crimson".into());
     if let Some(root) = web_sys::window()
         .and_then(|w| w.document())
         .and_then(|d| d.document_element())
     {
         let _ = root.set_attribute("data-theme", &theme);
+        let _ = root.set_attribute("data-accent", &accent);
     }
     mount_trace("before-mount");
     leptos::mount::mount_to_body(move || view! {<App initial_theme=theme.clone()/>});
@@ -216,6 +222,11 @@ fn listen_native(ui: Ui, drop_ready: RwSignal<bool>, initial_theme: String) {
             Ok(entries) => ui.queue.set(entries),
             Err(error) => ui.error.set(Some(error)),
         }
+        if let Ok(val) = ipc::call::<serde_json::Value>("get_preferences", json!({})).await
+            && let Some(accent) = val["preferences"]["accent"].as_str()
+        {
+            ui.set_accent(accent);
+        }
     });
     on_cleanup(move || {
         if let Some(window) = web_sys::window() {
@@ -233,6 +244,12 @@ fn listen_native(ui: Ui, drop_ready: RwSignal<bool>, initial_theme: String) {
 #[component]
 fn App(initial_theme: String) -> impl IntoView {
     let ui = Ui::new(initial_theme.clone());
+    if let Some(saved_accent) = web_sys::window()
+        .and_then(|w| w.local_storage().ok().flatten())
+        .and_then(|s| s.get_item("nvsf-accent").ok().flatten())
+    {
+        ui.set_accent(&saved_accent);
+    }
     let drop_ready = RwSignal::new(false);
     crate::maintenance::watch(ui);
     crate::player::watch_playback(ui);
@@ -302,18 +319,17 @@ fn App(initial_theme: String) -> impl IntoView {
         }
     });
     if let Some(window) = web_sys::window() {
-        if let Ok(hash) = window.location().hash() {
-            if let Some(route) = helpers::route_value(&hash) {
-                ui.route.set(route.into());
-            }
+        if let Ok(hash) = window.location().hash()
+            && let Some(route) = helpers::route_value(&hash)
+        {
+            ui.route.set(route.into());
         }
         let route_listener = Closure::<dyn FnMut(web_sys::Event)>::new(move |_| {
-            if let Some(window) = web_sys::window() {
-                if let Ok(hash) = window.location().hash() {
-                    if let Some(route) = helpers::route_value(&hash) {
-                        ui.route.set(route.into());
-                    }
-                }
+            if let Some(window) = web_sys::window()
+                && let Ok(hash) = window.location().hash()
+                && let Some(route) = helpers::route_value(&hash)
+            {
+                ui.route.set(route.into());
             }
         });
         let _ = window.add_event_listener_with_callback(
@@ -406,6 +422,8 @@ fn App(initial_theme: String) -> impl IntoView {
         </div>
         <crate::menubar::AboutModal visible=about/>
         <ShortcutsModal ui/>
+        <crate::preferences_modal::PreferencesModal ui/>
+        <crate::tools_guide_modal::ToolsGuideModal ui/>
         <crate::donate_modal::DonateModal ui/>
         <CloseModal ui/>
         <Show when=move || ui.dragging.get()>
@@ -427,6 +445,8 @@ fn Notices(ui: Ui, about: RwSignal<bool>) -> impl IntoView {
         ui.toast_visible.get()
             && !about.get()
             && !ui.studio.shortcuts.get()
+            && !ui.studio.preferences_open.get()
+            && !ui.studio.tools_guide_open.get()
             && !ui.studio.close_open.get()
     };
 

@@ -94,6 +94,13 @@ pub(crate) enum Commands {
         #[command(subcommand)]
         command: PreferencesCommand,
     },
+    /// Inspect or clear temporary and preview cache files.
+    Cache {
+        #[command(subcommand)]
+        command: CacheCommand,
+    },
+    /// List all supported video and animated image formats.
+    Formats,
     Benchmark(ExtractArgs),
     #[command(hide = true)]
     NativeRequest {
@@ -152,6 +159,7 @@ pub(crate) enum LanguageCommand {
     Verify { code: String },
     Import { code: String, path: PathBuf },
     Export { code: String, path: PathBuf },
+    Remove { code: String },
 }
 
 #[derive(Clone, clap::Args)]
@@ -200,7 +208,7 @@ pub(crate) struct BulkArgs {
     pub(crate) inputs_file: Option<PathBuf>,
     #[arg(long)]
     pub(crate) input_dir: Option<PathBuf>,
-    #[arg(long, default_value = "mp4,mkv,mov,webm,avi")]
+    #[arg(long, default_value = nvsf_core::media_formats::DEFAULT_BULK_EXTENSIONS)]
     pub(crate) extensions: String,
     #[arg(long)]
     pub(crate) output_dir: Option<PathBuf>,
@@ -363,6 +371,9 @@ pub(crate) enum ProjectCommand {
     History {
         #[arg(long, default_value_t = 200)]
         limit: usize,
+    },
+    Regions {
+        project: PathBuf,
     },
 }
 
@@ -529,5 +540,24 @@ pub(crate) enum PreferencesCommand {
         update_checks: Option<bool>,
         #[arg(long)]
         reset_last_attempt: bool,
+        #[arg(long)]
+        accent: Option<String>,
+        #[arg(long)]
+        projects_dir: Option<String>,
+        #[arg(long)]
+        temp_dir: Option<String>,
+        #[arg(long)]
+        cache_dir: Option<String>,
+        #[arg(long)]
+        exports_dir: Option<String>,
+        #[arg(long)]
+        gpu_decode: Option<bool>,
     },
+    Reset,
+}
+
+#[derive(Subcommand)]
+pub(crate) enum CacheCommand {
+    Status,
+    Clear,
 }

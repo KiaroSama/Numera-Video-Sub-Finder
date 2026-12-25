@@ -51,7 +51,7 @@ mod extract {
     use nvsf_core::{ExtractConfig, Rect};
 
     #[cfg(target_arch = "wasm32")]
-    #[derive(Clone, Copy, PartialEq, Eq)]
+    #[derive(Clone, Copy, PartialEq, Eq, Hash)]
     pub(crate) struct RegionId {
         pub(crate) excluded: bool,
         pub(crate) index: usize,

@@ -134,6 +134,7 @@ fn completed_worker_event_keeps_the_project_wire_shape_after_boxing() {
             time_base_den: 1000,
             subtitle_streams: 0,
             rotation: 0,
+            fps: None,
         },
         cues: vec![],
         processed_ms: 1000,

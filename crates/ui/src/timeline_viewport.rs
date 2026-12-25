@@ -1,0 +1,268 @@
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct TimelineViewport {
+    pub start_ms: u64,
+    pub span_ms: u64,
+}
+
+impl TimelineViewport {
+    pub(crate) fn fit(duration_ms: u64) -> Self {
+        Self {
+            start_ms: 0,
+            span_ms: duration_ms.max(1),
+        }
+    }
+
+    pub(crate) fn min_span_ms(duration_ms: u64, fps: Option<f64>) -> u64 {
+        let frame_ms = fps
+            .filter(|f| f.is_finite() && *f > 0.0)
+            .map(|f| (1000.0 / f).round().max(1.0) as u64)
+            .unwrap_or(33);
+        let floor = frame_ms.saturating_mul(8).max(1);
+        floor.min(duration_ms.max(1))
+    }
+
+    pub(crate) fn clamped(self, duration_ms: u64, fps: Option<f64>) -> Self {
+        let dur = duration_ms.max(1);
+        let min_span = Self::min_span_ms(dur, fps);
+        let span_ms = self.span_ms.clamp(min_span, dur);
+        let max_start = dur.saturating_sub(span_ms);
+        let start_ms = self.start_ms.min(max_start);
+        Self { start_ms, span_ms }
+    }
+
+    pub(crate) fn end_ms(self) -> u64 {
+        self.start_ms.saturating_add(self.span_ms)
+    }
+
+    pub(crate) fn is_fit(self, duration_ms: u64) -> bool {
+        self.span_ms >= duration_ms.max(1)
+    }
+
+    pub(crate) fn zoom_factor(self, duration_ms: u64) -> f64 {
+        duration_ms.max(1) as f64 / self.span_ms.max(1) as f64
+    }
+
+    /// Maps slider 0..=1000 logarithmically from full video (0) to min_span_ms (1000).
+    pub(crate) fn slider_to_span(slider: u32, duration_ms: u64, fps: Option<f64>) -> u64 {
+        let dur = duration_ms.max(1);
+        let min_span = Self::min_span_ms(dur, fps);
+        if dur <= min_span {
+            return dur;
+        }
+        let t = (slider.min(1000) as f64) / 1000.0;
+        let ratio = (min_span as f64) / (dur as f64);
+        ((dur as f64) * ratio.powf(t))
+            .round()
+            .clamp(min_span as f64, dur as f64) as u64
+    }
+
+    pub(crate) fn span_to_slider(span_ms: u64, duration_ms: u64, fps: Option<f64>) -> u32 {
+        let dur = duration_ms.max(1);
+        let min_span = Self::min_span_ms(dur, fps);
+        if dur <= min_span {
+            return 0;
+        }
+        let clamped = span_ms.clamp(min_span, dur) as f64;
+        let ratio = (min_span as f64) / (dur as f64);
+        let t = (clamped / (dur as f64)).ln() / ratio.ln();
+        (t * 1000.0).round().clamp(0.0, 1000.0) as u32
+    }
+
+    /// Zooms to `new_span` keeping `anchor_ms` (e.g. CTI) pinned at its screen fraction.
+    /// If the anchor is currently outside the viewport, it centers on `anchor_ms`.
+    pub(crate) fn zoom_around_anchor(
+        self,
+        anchor_ms: u64,
+        new_span: u64,
+        duration_ms: u64,
+        fps: Option<f64>,
+    ) -> Self {
+        let dur = duration_ms.max(1);
+        let min_span = Self::min_span_ms(dur, fps);
+        let span = new_span.clamp(min_span, dur);
+        let anchor = anchor_ms.min(dur);
+        let frac = if anchor >= self.start_ms && anchor <= self.end_ms() && self.span_ms > 0 {
+            ((anchor - self.start_ms) as f64 / self.span_ms as f64).clamp(0.0, 1.0)
+        } else {
+            0.5
+        };
+        let desired_start = anchor as f64 - frac * span as f64;
+        let max_start = dur.saturating_sub(span) as f64;
+        Self {
+            start_ms: desired_start.round().clamp(0.0, max_start) as u64,
+            span_ms: span,
+        }
+    }
+
+    pub(crate) fn pan_by_ms(self, delta_ms: i64, duration_ms: u64, fps: Option<f64>) -> Self {
+        let next_start = if delta_ms >= 0 {
+            self.start_ms.saturating_add(delta_ms as u64)
+        } else {
+            self.start_ms.saturating_sub(delta_ms.unsigned_abs())
+        };
+        Self {
+            start_ms: next_start,
+            span_ms: self.span_ms,
+        }
+        .clamped(duration_ms, fps)
+    }
+
+    pub(crate) fn time_to_pct(self, time_ms: u64) -> f64 {
+        let span = self.span_ms.max(1) as f64;
+        ((time_ms as f64 - self.start_ms as f64) / span) * 100.0
+    }
+
+    pub(crate) fn span_style(self, start_ms: u64, end_ms: u64) -> Option<String> {
+        let vis_end = self.end_ms();
+        if end_ms <= self.start_ms || start_ms >= vis_end {
+            return None;
+        }
+        let s = start_ms.max(self.start_ms);
+        let e = end_ms.min(vis_end).max(s);
+        let left = self.time_to_pct(s).clamp(0.0, 100.0);
+        let right = self.time_to_pct(e).clamp(left, 100.0);
+        Some(format!(
+            "left:{left:.4}%;width:{:.4}%",
+            (right - left).max(0.15)
+        ))
+    }
+
+    pub(crate) fn pct_to_time(self, frac: f64, duration_ms: u64) -> u64 {
+        let f = if frac.is_finite() {
+            frac.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let ms = self.start_ms as f64 + f * self.span_ms as f64;
+        (ms.round().max(0.0) as u64).min(duration_ms)
+    }
+
+    pub(crate) fn tick_step_ms(self, fps: Option<f64>) -> u64 {
+        let frame_ms = fps
+            .filter(|f| f.is_finite() && *f > 0.0)
+            .map(|f| (1000.0 / f).round().max(1.0) as u64)
+            .unwrap_or(33);
+        let target = self.span_ms / 8;
+        if target <= frame_ms {
+            return frame_ms.max(1);
+        }
+        let candidates = [
+            frame_ms.saturating_mul(2),
+            frame_ms.saturating_mul(5),
+            100,
+            250,
+            500,
+            1_000,
+            2_000,
+            5_000,
+            10_000,
+            15_000,
+            30_000,
+            60_000,
+            120_000,
+            300_000,
+            600_000,
+            1_800_000,
+            3_600_000,
+        ];
+        candidates
+            .into_iter()
+            .find(|&step| step >= target)
+            .unwrap_or(3_600_000)
+            .max(1)
+    }
+
+    pub(crate) fn visible_ticks(self, fps: Option<f64>) -> Vec<u64> {
+        let step = self.tick_step_ms(fps).max(1);
+        let first = (self.start_ms / step) * step;
+        let end = self.end_ms();
+        let mut ticks = Vec::new();
+        let mut t = first;
+        while t <= end && ticks.len() < 32 {
+            if t >= self.start_ms {
+                ticks.push(t);
+            }
+            match t.checked_add(step) {
+                Some(next) if next > t => t = next,
+                _ => break,
+            }
+        }
+        ticks
+    }
+
+    pub(crate) fn format_tick(ms: u64, step_ms: u64, fps: Option<f64>) -> String {
+        if step_ms < 1000 {
+            let eff_fps = fps.filter(|f| f.is_finite() && *f > 0.0).unwrap_or(30.0);
+            let total_secs = ms / 1000;
+            let frame = ((ms % 1000) as f64 * eff_fps / 1000.0).floor() as u64;
+            format!(
+                "{:02}:{:02}:{:02}:{:02}",
+                total_secs / 3600,
+                (total_secs / 60) % 60,
+                total_secs % 60,
+                frame
+            )
+        } else if ms >= 3_600_000 {
+            format!(
+                "{:02}:{:02}:{:02}",
+                ms / 3_600_000,
+                (ms / 60_000) % 60,
+                (ms / 1000) % 60
+            )
+        } else {
+            format!("{:02}:{:02}", ms / 60_000, (ms / 1000) % 60)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn logarithmic_zoom_reaches_single_frame_detail_and_round_trips() {
+        let duration = 3_600_000; // 1 hour
+        let fps = Some(25.0); // 40ms frame
+        assert_eq!(TimelineViewport::min_span_ms(duration, fps), 320); // 8 frames
+        let full = TimelineViewport::slider_to_span(0, duration, fps);
+        let frame_zoom = TimelineViewport::slider_to_span(1000, duration, fps);
+        assert_eq!(full, duration);
+        assert_eq!(frame_zoom, 320);
+        assert_eq!(TimelineViewport::span_to_slider(full, duration, fps), 0);
+        assert_eq!(
+            TimelineViewport::span_to_slider(frame_zoom, duration, fps),
+            1000
+        );
+    }
+
+    #[test]
+    fn cti_anchored_zoom_keeps_cti_pinned_and_centers_when_offscreen() {
+        let dur = 100_000;
+        let vp = TimelineViewport::fit(dur);
+        let zoomed = vp.zoom_around_anchor(25_000, 20_000, dur, Some(30.0));
+        assert_eq!(zoomed.span_ms, 20_000);
+        // 25_000 was at 25% of full view -> stays at 25% of 20_000 => start = 20_000
+        assert_eq!(zoomed.start_ms, 20_000);
+        // Off-screen anchor recenters
+        let recentered = zoomed.zoom_around_anchor(80_000, 20_000, dur, Some(30.0));
+        assert_eq!(recentered.start_ms, 70_000);
+    }
+
+    #[test]
+    fn visible_ticks_stay_bounded_and_format_frame_timecode() {
+        let vp = TimelineViewport {
+            start_ms: 10_000,
+            span_ms: 320,
+        };
+        let ticks = vp.visible_ticks(Some(25.0));
+        assert!(!ticks.is_empty() && ticks.len() <= 32);
+        assert_eq!(
+            TimelineViewport::format_tick(10_120, 40, Some(25.0)),
+            "00:00:10:03"
+        );
+        assert_eq!(
+            TimelineViewport::format_tick(65_000, 5_000, Some(25.0)),
+            "01:05"
+        );
+    }
+}

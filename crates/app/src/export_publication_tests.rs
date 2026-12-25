@@ -31,6 +31,7 @@ fn all_track_publications_keep_the_primary_directory_after_an_admission_callback
             time_base_den: 1000,
             subtitle_streams: 0,
             rotation: 0,
+            fps: None,
         },
         cues: vec![
             Cue::new(1, 0, 0, 1000, "English".into()).unwrap(),

@@ -103,6 +103,8 @@ pub struct DecodeRequest {
     pub end_ms: Option<u64>,
     #[serde(default)]
     pub include_preroll: bool,
+    #[serde(default)]
+    pub allow_hardware: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

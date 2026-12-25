@@ -79,7 +79,10 @@ pub fn Extract(ui: Ui) -> impl IntoView {
                 <div class="panel-tabbar source-line">
                     <span class="panel-tab active">"Program"</span>
                     <strong class="source-name" dir="auto" title=move ||ui.source.with(|s|s.as_ref().map(|s|s.name.clone()).unwrap_or_default())>{move ||ui.source.with(|s|s.as_ref().map(|s|s.name.clone()).unwrap_or_else(||"No video selected".into()))}</strong>
-                    <span class="muted mono source-meta">{move ||ui.source.with(|s|s.as_ref().map(|s|format!("{} × {} · {}",s.media.width,s.media.height,s.media.codec)).unwrap_or_default())}</span>
+                    <span class="muted mono source-meta">{move ||ui.source.with(|s|s.as_ref().map(|s| match s.media.fps.filter(|f| f.is_finite() && *f > 0.0) {
+                        Some(fps) => format!("{} × {} · {:.2} fps · {}", s.media.width, s.media.height, fps, s.media.codec),
+                        None => format!("{} × {} · {}", s.media.width, s.media.height, s.media.codec),
+                    }).unwrap_or_default())}</span>
                 </div>
                 {view! { <Preview ui editor=true/> }.into_any()}
             </section>

@@ -24,6 +24,7 @@ fn project(source: &Path, output: &Path, tracks: &[u32]) -> Project {
             time_base_den: 1000,
             subtitle_streams: 0,
             rotation: 0,
+            fps: None,
         },
         cues: tracks
             .iter()

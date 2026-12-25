@@ -173,12 +173,12 @@ impl Host {
             );
         }
         let job = lock(&self.0.job)?;
-        if let Some(job) = job.as_ref() {
-            if !job.thread.as_ref().is_none_or(JoinHandle::is_finished) {
-                return Err(
-                    "A job is active; pause or cancel it before changing projects or models".into(),
-                );
-            }
+        if let Some(job) = job.as_ref()
+            && !job.thread.as_ref().is_none_or(JoinHandle::is_finished)
+        {
+            return Err(
+                "A job is active; pause or cancel it before changing projects or models".into(),
+            );
         }
         if self.0.model_busy.load(Ordering::Acquire) {
             return Err("Model installation is active".into());
@@ -258,31 +258,31 @@ impl Host {
             );
             return false;
         }
-        if let Ok(mut jobs) = self.0.job.lock() {
-            if let Some(job) = jobs.as_mut() {
-                job.control.cancel.store(true, Ordering::Release);
-                job.control.pause.store(false, Ordering::Release);
-                let stopped = job.thread.as_ref().is_none_or(JoinHandle::is_finished)
-                    || job
-                        .done
-                        .recv_timeout(std::time::Duration::from_secs(5))
-                        .is_ok();
-                if stopped {
-                    if let Some(thread) = job.thread.take() {
-                        if thread.join().is_err() {
-                            self.0
-                                .log
-                                .event("ERROR", "JOB", "Worker panicked during shutdown");
-                        }
-                    }
-                } else {
-                    self.0.log.event(
-                        "WARNING",
-                        "JOB",
-                        "Worker cancellation exceeded 5s; close blocked until the owned worker stops",
-                    );
-                    return false;
+        if let Ok(mut jobs) = self.0.job.lock()
+            && let Some(job) = jobs.as_mut()
+        {
+            job.control.cancel.store(true, Ordering::Release);
+            job.control.pause.store(false, Ordering::Release);
+            let stopped = job.thread.as_ref().is_none_or(JoinHandle::is_finished)
+                || job
+                    .done
+                    .recv_timeout(std::time::Duration::from_secs(5))
+                    .is_ok();
+            if stopped {
+                if let Some(thread) = job.thread.take()
+                    && thread.join().is_err()
+                {
+                    self.0
+                        .log
+                        .event("ERROR", "JOB", "Worker panicked during shutdown");
                 }
+            } else {
+                self.0.log.event(
+                    "WARNING",
+                    "JOB",
+                    "Worker cancellation exceeded 5s; close blocked until the owned worker stops",
+                );
+                return false;
             }
         }
         if !self.0.maintenance.stop() {

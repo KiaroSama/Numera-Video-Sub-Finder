@@ -32,6 +32,7 @@ fn checkpoint_admission_preserves_exact_config_and_saved_corrections() {
             time_base_den: 1000,
             subtitle_streams: 0,
             rotation: 0,
+            fps: None,
         },
         cues: vec![cue],
         processed_ms: 1500,
@@ -92,6 +93,7 @@ fn workspace() -> (tempfile::TempDir, Host, Record, Grant) {
                 time_base_den: 1000,
                 subtitle_streams: 0,
                 rotation: 0,
+                fps: None,
             },
         },
         output: Destination {

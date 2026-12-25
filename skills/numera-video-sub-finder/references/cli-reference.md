@@ -2,7 +2,7 @@
 
 Exact command, flag, JSON output, and exit-code specification for `nvsf` (`crates/cli/`).
 
-Requires nvsf CLI v0.9.1 on 64-bit Windows or Linux.
+Requires nvsf CLI v0.9.2 on 64-bit Windows or Linux.
 
 The CLI skill is available for Claude Code, Codex, Cursor, Antigravity and Agent Plugins 1.0 hosts. See the [agent plugin installation guide](../../../docs/installation.md#agent-plugins). The skill uses the local `nvsf` executable and needs no MCP server.
 
@@ -81,7 +81,7 @@ Checks CLI version, build commit SHA, OS/architecture, paths, native runtime dia
 Stdout JSON:
 ```json
 {
-  "version": "0.9.1",
+  "version": "0.9.2",
   "source_sha": "...",
   "os": "windows",
   "architecture": "x86_64",
@@ -107,9 +107,14 @@ Stdout JSON (`nvsf_core::MediaInfo`):
   "time_base_num": 1,
   "time_base_den": 1000,
   "subtitle_streams": 0,
-  "rotation": 0
+  "rotation": 0,
+  "fps": 29.97
 }
 ```
+
+### `nvsf formats`
+
+Prints a JSON array of all 30 supported video and animated image extensions (`mp4`, `mkv`, `mov`, `avi`, `webm`, `m4v`, `ts`, `mts`, `m2ts`, `mpg`, `mpeg`, `wmv`, `flv`, `f4v`, `ogv`, `ogg`, `3gp`, `3g2`, `vob`, `asf`, `divx`, `xvid`, `mxf`, `rm`, `rmvb`, `nut`, `y4m`, `gif`, `apng`, `webp`).
 
 ### `nvsf dependencies [--repair --consent]`
 
@@ -132,6 +137,7 @@ Stdout JSON (`nvsf_core::MediaInfo`):
 - `languages verify <CODE>`: verifies installed language pack hashes.
 - `languages import <CODE> <PATH>`: imports a language pack file.
 - `languages export <CODE> <PATH>`: exports an installed language pack file.
+- `languages remove <CODE>`: safely removes an installed optional language pack (refusing symlinks and path traversal).
 
 ---
 
@@ -369,6 +375,12 @@ Validates and writes `<PROJECT>` atomically to `--output` (or rewrites in-place)
 
 Lists `.json` project files in `<data-root>/projects` sorted newest-first (default `--limit 200`, bounded to 2000 directory entries). Returns `{"projects_dir", "total", "entries": [{"name", "path", "modified_unix_secs"}]}`.
 
+### `nvsf project regions <PROJECT>`
+
+Prints `{"regions": [...], "exclusions": [...]}` including optional timed windows (`start_ms`, `end_ms`) saved inside `<PROJECT>`.
+
+Timed region syntax is also accepted on `--roi` and `--exclude` in `extract`, `benchmark`, `bulk`, and `queue add`: `x,y,w,h@START_MS..END_MS` (open-ended `@START_MS..` and `@..END_MS` also accepted).
+
 ---
 
 ## Persistent queue
@@ -392,8 +404,11 @@ Official releases cover `windows-x64`, `windows-arm64`, `linux-x64`, and `linux-
 - `nvsf updates config --enabled <true|false>`: updates `updates.json` preference.
 - `nvsf updates download --token <TOKEN> --consent [--output <PATH>] [--overwrite]`: fails closed without `--consent` (exit `3`). Downloads the official GitHub release asset to a staging file, verifies byte size, SHA-256, minisign artifact signature, and target binary header before writing to `--output` (or `<data-root>/cache/updates/<filename>`).
 - `nvsf updates verify --token <TOKEN> [--file <PATH>]` or `nvsf updates verify --file <PATH> --signature <SIG_OR_PATH> --version <SEMVER> [--sha256 <HEX>] [--target <TARGET>]`: verifies SHA-256, minisign signature, and optional target header offline.
-- `nvsf preferences get`: returns `{"schema", "update_checks_enabled", "last_update_attempt", "data_root"}`.
-- `nvsf preferences set [--update-checks <true|false>] [--reset-last-attempt]`: updates `<data-root>/updates.json`.
+- `nvsf preferences get`: returns `{"schema", "update_checks_enabled", "last_update_attempt", "accent", "projects_dir", "temp_dir", "cache_dir", "exports_dir", "gpu_decode", "data_root"}`.
+- `nvsf preferences set [--update-checks <true|false>] [--reset-last-attempt] [--accent crimson|blue] [--projects-dir <DIR>] [--temp-dir <DIR>] [--cache-dir <DIR>] [--exports-dir <DIR>] [--gpu-decode <true|false>]`: updates `<data-root>/updates.json`.
+- `nvsf preferences reset`: resets folder overrides, accent (`crimson`), and GPU decode (`true`) to defaults.
+- `nvsf cache status`: prints `{"files", "bytes", "temp_dir", "cache_dir"}`.
+- `nvsf cache clear`: deletes disposable files inside `cache` and `temp` (never touching `models`, `projects`, or logs) and prints `{"cleared_files", "cleared_bytes", "temp_dir", "cache_dir"}`.
 
 ---
 

@@ -93,6 +93,41 @@ pub fn install(paths: &Paths, code: &str, cancel: &AtomicBool) -> Result<()> {
     )
 }
 
+pub fn remove(paths: &Paths, code: &str) -> Result<bool> {
+    let language = spec(code)?;
+    let root = paths.models.join("tessdata");
+    if !root.is_dir() {
+        return Ok(false);
+    }
+    let root_canon = root.canonicalize()?;
+    let mut removed = false;
+    for filename in [
+        format!("{}.traineddata", language.code),
+        format!("{}.traineddata.part", language.code),
+    ] {
+        let target = root.join(&filename);
+        let meta = match std::fs::symlink_metadata(&target) {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e.into()),
+        };
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            return Err(fail(
+                "Language pack removal refused: target is not a regular file",
+            ));
+        }
+        let canon = target.canonicalize()?;
+        if !canon.starts_with(&root_canon) {
+            return Err(fail(
+                "Language pack removal refused: path escapes tessdata directory",
+            ));
+        }
+        std::fs::remove_file(&canon)?;
+        removed = true;
+    }
+    Ok(removed)
+}
+
 pub fn import(paths: &Paths, code: &str, source: &Path, cancel: &AtomicBool) -> Result<()> {
     prepare_import(paths, code, source, cancel)?
         .0

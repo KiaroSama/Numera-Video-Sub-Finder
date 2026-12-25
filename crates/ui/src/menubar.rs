@@ -18,6 +18,7 @@ enum MenuAction {
     Export,
     Undo,
     Redo,
+    Preferences,
     Add(bool),
     Delete,
     Zoom(i8),
@@ -36,6 +37,7 @@ enum MenuAction {
     Route(&'static str),
     RunDoctor,
     Updates,
+    ToolsGuide,
     Shortcuts,
     About,
 }
@@ -54,6 +56,7 @@ const MENUS: [&[(&str, &str, MenuAction)]; 5] = [
         ("Add subtitle region", "", Add(false)),
         ("Add exclusion region", "", Add(true)),
         ("Delete selected region", "Delete", Delete),
+        ("Preferences…", "Ctrl+,", Preferences),
     ],
     &[
         ("Zoom to fit", "Ctrl+0", Zoom(0)),
@@ -81,7 +84,6 @@ const MENUS: [&[(&str, &str, MenuAction)]; 5] = [
     ],
     &[
         ("Run diagnostics", "", RunDoctor),
-        ("Check for updates", "", Updates),
         ("Open Queue", "", Route("Queue")),
         ("Manage Models", "", Route("Models")),
         ("Select tool", "V", SelectTool),
@@ -91,7 +93,9 @@ const MENUS: [&[(&str, &str, MenuAction)]; 5] = [
         ("Fit / Reset view", "Ctrl+0", Zoom(0)),
     ],
     &[
+        ("Tools & workflow guide", "Shift+F1", ToolsGuide),
         ("Keyboard shortcuts", "F1", Shortcuts),
+        ("Check for updates", "", Updates),
         ("About Numera Video Sub Finder", "", About),
         ("Donate", "", Donate),
     ],
@@ -102,6 +106,10 @@ impl MenuAction {
         match self {
             Rulers => "menu-view-rulers".into(),
             ClearGuides => "menu-view-clear-guides".into(),
+            Preferences => "menu-edit-preferences".into(),
+            ToolsGuide => "menu-help-tools-guide".into(),
+            Updates => "menu-help-check-updates".into(),
+            About => "menu-help-about".into(),
             Donate => "menu-help-donate".into(),
             _ => format!("menu-item-{menu}-{index}"),
         }
@@ -177,6 +185,7 @@ impl MenuAction {
             }
             Undo => ui.undo(),
             Redo => ui.redo(),
+            Preferences => ui.studio.preferences_open.set(true),
             Add(excluded) => {
                 ui.route.set("Extract".into());
                 ui.add_region(excluded, nvsf_core::Rect::default());
@@ -211,6 +220,7 @@ impl MenuAction {
                 ui.route.set("Settings".into());
                 ui.request::<Status>("check_updates", json!({}), move |s| ui.maintenance.set(s));
             }
+            ToolsGuide => ui.studio.tools_guide_open.set(true),
             Shortcuts => ui.studio.shortcuts.set(true),
             About => about.set(true),
         }

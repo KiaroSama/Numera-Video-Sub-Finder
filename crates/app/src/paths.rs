@@ -9,6 +9,16 @@ pub struct Paths {
     pub logs: PathBuf,
     pub runtimes: PathBuf,
     pub cache: PathBuf,
+    pub temp: PathBuf,
+    pub exports: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct CacheStats {
+    pub cache_dir: String,
+    pub temp_dir: String,
+    pub files: u64,
+    pub bytes: u64,
 }
 
 impl Paths {
@@ -51,11 +61,22 @@ impl Paths {
             projects: root.join("projects"),
             logs: root.join("logs"),
             cache: root.join("cache"),
+            temp: root.join("temp"),
+            exports: None,
             root,
             runtimes,
         };
-        for d in [&paths.models, &paths.projects, &paths.logs, &paths.cache] {
+        for d in [
+            &paths.models,
+            &paths.projects,
+            &paths.logs,
+            &paths.cache,
+            &paths.temp,
+        ] {
             std::fs::create_dir_all(d)?;
+        }
+        if let Ok(prefs) = crate::updates::preferences(&paths) {
+            paths.apply_preferences(&prefs);
         }
         crate::models::seed_bundled(&paths)?;
         if std::env::var_os("NVSF_RUNTIME_ROOT").is_none()
@@ -64,6 +85,112 @@ impl Paths {
             paths.runtimes = managed;
         }
         Ok(paths)
+    }
+
+    pub fn apply_preferences(&mut self, prefs: &nvsf_core::maintenance::Preferences) {
+        let resolve = |raw: &Option<String>| -> Option<PathBuf> {
+            let trimmed = raw.as_deref()?.trim();
+            if trimmed.is_empty() || trimmed.contains('\0') {
+                return None;
+            }
+            let p = PathBuf::from(trimmed);
+            if p.is_symlink() {
+                return None;
+            }
+            std::fs::create_dir_all(&p).ok()?;
+            p.canonicalize().ok()
+        };
+        if let Some(p) = resolve(&prefs.projects_dir) {
+            self.projects = p;
+        }
+        if let Some(p) = resolve(&prefs.cache_dir) {
+            self.cache = p;
+        }
+        if let Some(p) = resolve(&prefs.temp_dir) {
+            self.temp = p;
+        }
+        self.exports = resolve(&prefs.exports_dir);
+    }
+
+    pub fn save_preferences(&mut self, prefs: &nvsf_core::maintenance::Preferences) -> Result<()> {
+        prefs.validate()?;
+        for (label, raw) in [
+            ("Projects", &prefs.projects_dir),
+            ("Temp", &prefs.temp_dir),
+            ("Cache", &prefs.cache_dir),
+            ("Exports", &prefs.exports_dir),
+        ] {
+            if let Some(value) = raw.as_deref() {
+                let p = PathBuf::from(value.trim());
+                if p.is_symlink() {
+                    return Err(fail(format!("{label} directory must not be a symlink")));
+                }
+                std::fs::create_dir_all(&p)
+                    .map_err(|e| fail(format!("{label} directory is not writable: {e}")))?;
+            }
+        }
+        crate::updates::save_preferences(self, prefs)?;
+        self.apply_preferences(prefs);
+        Ok(())
+    }
+
+    pub fn cache_stats(&self) -> CacheStats {
+        let mut files = 0u64;
+        let mut bytes = 0u64;
+        for dir in [&self.cache, &self.temp] {
+            if let Ok(entries) = std::fs::read_dir(dir) {
+                for entry in entries.flatten() {
+                    if let Ok(meta) = entry.metadata()
+                        && meta.is_file()
+                    {
+                        files = files.saturating_add(1);
+                        bytes = bytes.saturating_add(meta.len());
+                    }
+                }
+            }
+        }
+        CacheStats {
+            cache_dir: self.cache.to_string_lossy().into_owned(),
+            temp_dir: self.temp.to_string_lossy().into_owned(),
+            files,
+            bytes,
+        }
+    }
+
+    /// Removes disposable files inside `cache` and `temp` only (never `models`, `projects`, or logs).
+    pub fn clear_cache(&self) -> Result<CacheStats> {
+        let mut removed_files = 0u64;
+        let mut removed_bytes = 0u64;
+        for dir in [&self.cache, &self.temp] {
+            let Ok(canon_dir) = dir.canonicalize() else {
+                continue;
+            };
+            let Ok(entries) = std::fs::read_dir(&canon_dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                    continue;
+                };
+                if meta.file_type().is_symlink() {
+                    continue;
+                }
+                if meta.is_file() {
+                    let len = meta.len();
+                    if std::fs::remove_file(&path).is_ok() {
+                        removed_files = removed_files.saturating_add(1);
+                        removed_bytes = removed_bytes.saturating_add(len);
+                    }
+                }
+            }
+        }
+        Ok(CacheStats {
+            cache_dir: self.cache.to_string_lossy().into_owned(),
+            temp_dir: self.temp.to_string_lossy().into_owned(),
+            files: removed_files,
+            bytes: removed_bytes,
+        })
     }
 
     pub fn use_bundled_runtimes(&mut self, bundled: &Path) -> Result<()> {

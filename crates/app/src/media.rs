@@ -123,22 +123,34 @@ impl MediaRuntime {
         end_ms: Option<u64>,
         consume: F,
     ) -> Result<()> {
-        self.decode_inner(path, start_ms, end_ms, false, consume)
+        self.decode_inner(path, start_ms, end_ms, false, false, consume)
     }
 
-    /// Includes preroll and one frame at or after the end to bracket selected intervals.
-    /// The caller clips source intervals and never recognizes the boundary lookahead frame.
-    pub(crate) fn decode_with_preroll<F: FnMut(DecodedFrame) -> Result<bool>>(
+    pub fn decode_with_hardware<F: FnMut(DecodedFrame) -> Result<bool>>(
         &self,
         path: &Path,
         start_ms: u64,
         end_ms: Option<u64>,
+        allow_hardware: bool,
+        consume: F,
+    ) -> Result<()> {
+        self.decode_inner(path, start_ms, end_ms, false, allow_hardware, consume)
+    }
+
+    /// Includes preroll and one frame at or after the end to bracket selected intervals.
+    /// The caller clips source intervals and never recognizes the boundary lookahead frame.
+    pub(crate) fn decode_with_preroll_policy<F: FnMut(DecodedFrame) -> Result<bool>>(
+        &self,
+        path: &Path,
+        start_ms: u64,
+        end_ms: Option<u64>,
+        allow_hardware: bool,
         mut consume: F,
     ) -> Result<()> {
         if end_ms.is_some_and(|end| end <= start_ms) {
             return Err(fail("Media decode end must be after start"));
         }
-        self.decode_inner(path, start_ms, None, true, |frame| {
+        self.decode_inner(path, start_ms, None, true, allow_hardware, |frame| {
             let boundary = end_ms.is_some_and(|end| frame.time_ms >= end);
             Ok(consume(frame)? && !boundary)
         })
@@ -150,6 +162,7 @@ impl MediaRuntime {
         start_ms: u64,
         end_ms: Option<u64>,
         include_preroll: bool,
+        allow_hardware: bool,
         mut consume: F,
     ) -> Result<()> {
         if end_ms.is_some_and(|end| end <= start_ms) {
@@ -160,6 +173,7 @@ impl MediaRuntime {
             start_ms,
             end_ms,
             include_preroll,
+            allow_hardware,
         })?;
         let mut state = Frames {
             consume: &mut consume,
@@ -188,13 +202,9 @@ impl MediaRuntime {
 impl MediaRuntime {
     pub fn preview(&self, path: &Path, time_ms: u64) -> Result<RgbImage> {
         let mut preview = preview::Preview::new(time_ms);
-        self.decode_inner(
-            path,
-            time_ms,
-            None,
-            true,
-            |frame| Ok(preview.observe(frame)),
-        )?;
+        self.decode_inner(path, time_ms, None, true, true, |frame| {
+            Ok(preview.observe(frame))
+        })?;
         preview.finish()
     }
 
@@ -203,13 +213,9 @@ impl MediaRuntime {
     pub fn preview_frame(&self, path: &Path, time_ms: u64, step: i8) -> Result<DecodedFrame> {
         if step == 0 {
             let mut preview = preview::Preview::new(time_ms);
-            self.decode_inner(
-                path,
-                time_ms,
-                None,
-                true,
-                |frame| Ok(preview.observe(frame)),
-            )?;
+            self.decode_inner(path, time_ms, None, true, true, |frame| {
+                Ok(preview.observe(frame))
+            })?;
             preview.finish_frame()
         } else if matches!(step, -1 | 1) {
             let mut adjacent = preview::Adjacent::new(time_ms, step);
@@ -220,7 +226,7 @@ impl MediaRuntime {
             } else {
                 time_ms
             };
-            self.decode_inner(path, seek_ms, None, true, |frame| {
+            self.decode_inner(path, seek_ms, None, true, true, |frame| {
                 Ok(adjacent.observe(frame))
             })?;
             adjacent.finish()

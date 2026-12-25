@@ -81,7 +81,7 @@ impl Timeline {
         ) -> Result<Option<Recognition>>,
     ) -> Result<Vec<Cue>> {
         let mut finished = Vec::new();
-        for slice in config.timeline_slices(start_ms, end_ms) {
+        for slice in config.timed_region_slices(start_ms, end_ms) {
             let policy = Policy::from(slice);
             if self.policy != Some(policy) {
                 finished.extend(self.finish());
@@ -94,6 +94,13 @@ impl Timeline {
                 continue;
             }
             for (index, track) in self.tracks.iter_mut().enumerate() {
+                if !config.regions[index].active_at(slice.start_ms) {
+                    if let Some(cue) = track.appearance.finish() {
+                        finished.push(cue);
+                    }
+                    track.cache = CachedRecognition::default();
+                    continue;
+                }
                 let candidate = recognize(index, slice, &mut track.cache)?;
                 if let Some(cue) =
                     track

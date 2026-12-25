@@ -174,21 +174,7 @@ fn decimal(digits: &str) -> Option<u64> {
 }
 
 fn content_type(path: &Path) -> &'static str {
-    let ext = path
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .map(str::to_ascii_lowercase);
-    match ext.as_deref() {
-        Some("mp4" | "m4v") => "video/mp4",
-        Some("webm") => "video/webm",
-        Some("mov") => "video/quicktime",
-        Some("mkv") => "video/x-matroska",
-        Some("avi") => "video/x-msvideo",
-        Some("ts") => "video/mp2t",
-        Some("mpeg" | "mpg") => "video/mpeg",
-        Some("wmv") => "video/x-ms-wmv",
-        _ => "application/octet-stream",
-    }
+    nvsf_core::media_formats::content_type_for_path(path)
 }
 
 #[cfg(test)]
