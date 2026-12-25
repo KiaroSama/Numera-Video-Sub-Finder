@@ -70,17 +70,44 @@ mod tests {
         assert!(is_supported_media_path(Path::new("sticker.apng")));
         assert!(!is_supported_media_path(Path::new("notes.txt")));
         assert!(!is_supported_media_path(Path::new("archive.zip")));
-        assert_eq!(content_type_for_path(Path::new("anim.GIF")), "image/gif");
-        assert_eq!(content_type_for_path(Path::new("a.flv")), "video/x-flv");
-        assert_eq!(content_type_for_path(Path::new("a.3gp")), "video/3gpp");
-        assert_eq!(content_type_for_path(Path::new("a.ogv")), "video/ogg");
-        assert_eq!(content_type_for_path(Path::new("a.m2ts")), "video/mp2t");
-        assert_eq!(content_type_for_path(Path::new("a.apng")), "image/apng");
-        assert_eq!(content_type_for_path(Path::new("a.webp")), "image/webp");
-        assert_eq!(
-            content_type_for_path(Path::new("a.bin")),
-            "application/octet-stream"
-        );
+        for (ext, mime) in [
+            ("mp4", "video/mp4"),
+            ("m4v", "video/mp4"),
+            ("webm", "video/webm"),
+            ("mov", "video/quicktime"),
+            ("mkv", "video/x-matroska"),
+            ("avi", "video/x-msvideo"),
+            ("divx", "video/x-msvideo"),
+            ("xvid", "video/x-msvideo"),
+            ("ts", "video/mp2t"),
+            ("mts", "video/mp2t"),
+            ("m2ts", "video/mp2t"),
+            ("mpeg", "video/mpeg"),
+            ("mpg", "video/mpeg"),
+            ("vob", "video/mpeg"),
+            ("wmv", "video/x-ms-wmv"),
+            ("asf", "video/x-ms-asf"),
+            ("flv", "video/x-flv"),
+            ("f4v", "video/x-flv"),
+            ("ogv", "video/ogg"),
+            ("ogg", "video/ogg"),
+            ("3gp", "video/3gpp"),
+            ("3g2", "video/3gpp2"),
+            ("mxf", "application/mxf"),
+            ("rm", "application/vnd.rn-realmedia"),
+            ("rmvb", "application/vnd.rn-realmedia"),
+            ("gif", "image/gif"),
+            ("apng", "image/apng"),
+            ("webp", "image/webp"),
+            ("GIF", "image/gif"),
+            ("bin", "application/octet-stream"),
+        ] {
+            assert_eq!(
+                content_type_for_path(Path::new(&format!("a.{ext}"))),
+                mime,
+                "mime for {ext}"
+            );
+        }
         assert_eq!(
             DEFAULT_BULK_EXTENSIONS.split(',').count(),
             VIDEO_EXTENSIONS.len()

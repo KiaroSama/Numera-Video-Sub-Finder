@@ -84,16 +84,21 @@ pub fn theme(driver: &Driver, output: &Path, name: &str) -> Result<()> {
     let accent = contrast(&observation["onAccent"], &observation["accent"])?;
     let hover = contrast(&observation["onAccent"], &observation["accentHover"])?;
     let pressed = contrast(&observation["onAccent"], &observation["accentPressed"])?;
+    let (expected_hover, expected_pressed) = if name == "light" {
+        ("#9E2222", "#8A1C1C")
+    } else {
+        ("#CB4242", "#AF3333")
+    };
     if text < 4.5
         || muted < 4.5
         || control < 3.0
         || [accent, hover, pressed].iter().any(|c| *c < 4.5)
         || !observation["accentHover"]
             .as_str()
-            .is_some_and(|color| color.eq_ignore_ascii_case("#CB4242"))
+            .is_some_and(|color| color.eq_ignore_ascii_case(expected_hover))
         || !observation["accentPressed"]
             .as_str()
-            .is_some_and(|color| color.eq_ignore_ascii_case("#AF3333"))
+            .is_some_and(|color| color.eq_ignore_ascii_case(expected_pressed))
     {
         return Err(format!("Rendered {name} contrast or accent token failed: text={text:.2} muted={muted:.2} control={control:.2} accent={accent:.2} hover={hover:.2} ({}) pressed={pressed:.2} ({})", observation["accentHover"], observation["accentPressed"]).into());
     }

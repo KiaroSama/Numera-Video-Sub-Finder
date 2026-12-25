@@ -175,12 +175,16 @@ mod tests {
             r#"{"x":0.0,"y":0.7,"width":1.0,"height":0.3}"#
         );
         let timed: Rect = "0,0.7,1,0.3@1000..5000".parse().unwrap();
+        assert!(!compact.is_timed());
+        assert!(timed.is_timed());
         assert_eq!(timed.start_ms, Some(1000));
         assert_eq!(timed.end_ms, Some(5000));
         assert!(!timed.active_at(999));
         assert!(timed.active_at(1000));
         assert!(timed.active_at(4999));
         assert!(!timed.active_at(5000));
+        assert_eq!(compact.with_window(Some(1000), Some(5000)).unwrap(), timed);
+        assert!(compact.with_window(Some(5000), Some(1000)).is_err());
         let open_end: Rect = "0,0.7,1,0.3@2000..".parse().unwrap();
         assert!(!open_end.active_at(1999));
         assert!(open_end.active_at(999_999));

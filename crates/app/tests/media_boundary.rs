@@ -11,6 +11,8 @@ fn missing_native_media_is_a_recoverable_error_before_media_calls() {
         logs: root.join("logs"),
         runtimes: root.join("missing runtimes"),
         cache: root.join("cache"),
+        temp: root.join("temp"),
+        exports: None,
         root,
     };
     let error = match MediaRuntime::load(&paths) {
@@ -95,6 +97,8 @@ fn native_media_symlink_cannot_escape_the_selected_runtime_root() {
         projects: root.join("projects"),
         logs: root.join("logs"),
         cache: root.join("cache"),
+        temp: root.join("temp"),
+        exports: None,
         root,
         runtimes,
     };

@@ -35,14 +35,14 @@
   --strong-border: #686868;
   /* Default cohesive accent: Numera Warm Crimson (>=4.5:1 with #fff) */
   --studio: #C63D3D;
-  --studio-hover: #CC4343;
-  --studio-pressed: #A83030;
+  --studio-hover: #CB4242;
+  --studio-pressed: #AF3333;
   --studio-text: #F28B82;
   --studio-soft: #3D1A1C;
   --focus: #E05A5A;
   --accent: #C63D3D;
-  --accent-hover: #CC4343;
-  --accent-pressed: #A83030;
+  --accent-hover: #CB4242;
+  --accent-pressed: #AF3333;
   --accent-soft: var(--studio-soft);
   --on-accent: #FFFFFF;
   --scroll-thumb: #5c5c5c;

@@ -11,6 +11,8 @@ fn runtime(root: &Path) -> MediaRuntime {
         projects: root.join("projects"),
         logs: root.join("logs"),
         cache: root.join("cache"),
+        temp: root.join("temp"),
+        exports: None,
         runtimes: sanitizer_admission::selected_root().unwrap_or_else(|| {
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.ci-work/runtimes")
         }),

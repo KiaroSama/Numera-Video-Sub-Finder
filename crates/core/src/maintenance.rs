@@ -114,3 +114,51 @@ pub fn authorize_install(consent: bool, busy: bool, unsaved: bool, supported: bo
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_preferences_and_maintenance_helpers() {
+        let mut prefs = Preferences::default();
+        assert!(prefs.validate().is_ok());
+        assert!(prefs.due(100_000, false));
+        prefs.last_attempt = Some(100_000);
+        assert!(!prefs.due(100_010, false));
+        assert!(prefs.due(100_010, true));
+        assert!(prefs.due(200_000, false));
+
+        let mut bad = prefs.clone();
+        bad.schema = 2;
+        assert!(bad.validate().is_err());
+
+        let mut bad = prefs.clone();
+        bad.accent = "green".into();
+        assert!(bad.validate().is_err());
+
+        for invalid in ["   ", "bad\0dir"] {
+            let mut bad = prefs.clone();
+            bad.projects_dir = Some(invalid.into());
+            assert!(bad.validate().is_err());
+        }
+        let mut bad = prefs.clone();
+        bad.temp_dir = Some("a".repeat(1025));
+        assert!(bad.validate().is_err());
+        let mut ok_dirs = prefs.clone();
+        ok_dirs.cache_dir = Some("C:/cache".into());
+        ok_dirs.exports_dir = Some("C:/exports".into());
+        assert!(ok_dirs.validate().is_ok());
+
+        assert!(newer_stable("0.9.1", "0.9.2").unwrap());
+        assert!(!newer_stable("0.9.2", "0.9.2").unwrap());
+        assert!(!newer_stable("0.9.1", "0.9.2-rc.1").unwrap());
+        assert!(newer_stable("bad", "0.9.2").is_err());
+
+        assert!(authorize_install(true, false, false, true).is_ok());
+        assert!(authorize_install(false, false, false, true).is_err());
+        assert!(authorize_install(true, true, false, true).is_err());
+        assert!(authorize_install(true, false, true, true).is_err());
+        assert!(authorize_install(true, false, false, false).is_err());
+    }
+}

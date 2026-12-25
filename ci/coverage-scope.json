@@ -93,6 +93,15 @@
       "acceptance": "OPEN: select/cancel update save, retain authenticated payload and existing destination."
     },
     {
+      "path": "crates/desktop/src/preferences.rs",
+      "start": 71,
+      "end": 73,
+      "source_sha256": "5f8c8a714a09497351f43f98d439050719504d9a6afaae40fc1948c443ea7b98",
+      "category": "native-dialog",
+      "reason": "Native folder picker invocation for preferences directory overrides only.",
+      "acceptance": "OPEN: native folder selection/cancellation preserving previous directory preferences."
+    },
+    {
       "path": "crates/desktop/src/updates.rs",
       "start": 338,
       "end": 339,
