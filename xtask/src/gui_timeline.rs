@@ -296,7 +296,7 @@ fn source_timing(driver: &Driver) -> Result<Value> {
             undo_disabled:document.querySelector('#header-undo').disabled,redo_disabled:document.querySelector('#header-redo').disabled,
             settings:{language:document.querySelector('#language').value,device:document.querySelector('#device').value,
                 quality:document.querySelector('#quality').value,
-                regions:Array.from(document.querySelectorAll('.region-row input')).map(input=>({label:input.getAttribute('aria-label'),value:input.value}))}
+                regions:Array.from(document.querySelectorAll('.region-row input.region-coords')).map(input=>({label:input.getAttribute('aria-label'),value:input.value}))}
         };
     "#)
 }

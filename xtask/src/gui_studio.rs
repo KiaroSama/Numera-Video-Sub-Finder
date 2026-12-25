@@ -655,7 +655,7 @@ fn menu_key(driver: &Driver, key: &str, control: bool) -> Result<serde_json::Val
 pub(super) fn modal_workspace(driver: &Driver) -> Result<serde_json::Value> {
     driver.script(r#"
         const required=selector=>{const element=document.querySelector(selector);if(!element)throw new Error(`Missing modal witness control: ${selector}`);return element;};
-        const regions=[...document.querySelectorAll('.region-row input')].map(input=>input.value);
+        const regions=[...document.querySelectorAll('.region-row input.region-coords')].map(input=>input.value);
         const selected=[...document.querySelectorAll('.region-select')].map(button=>button.getAttribute('aria-pressed'));
         const image=required('.source-frame'),preview=required('.preview-shell');
         if(!regions.length||selected.length!==regions.length||selected.some(value=>!['true','false'].includes(value))||
