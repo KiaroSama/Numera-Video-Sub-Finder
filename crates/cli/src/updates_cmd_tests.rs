@@ -254,3 +254,112 @@ fn check_updates_respects_cancel_and_download_refuses_existing_destination() {
 
     let _ = std::fs::remove_dir_all(&paths.root);
 }
+
+#[test]
+fn preferences_set_reset_and_validation_cover_v092_fields() {
+    let paths = temp_paths();
+    let proj_dir = paths.root.join("p");
+    let temp_dir = paths.root.join("t");
+    let cache_dir = paths.root.join("c");
+    let exports_dir = paths.root.join("e");
+
+    run_preferences(
+        &paths,
+        PreferencesCommand::Set {
+            update_checks: Some(false),
+            reset_last_attempt: false,
+            accent: Some("blue".into()),
+            projects_dir: Some(proj_dir.to_string_lossy().into_owned()),
+            temp_dir: Some(temp_dir.to_string_lossy().into_owned()),
+            cache_dir: Some(cache_dir.to_string_lossy().into_owned()),
+            exports_dir: Some(exports_dir.to_string_lossy().into_owned()),
+            gpu_decode: Some(false),
+        },
+    )
+    .expect("set v0.9.2 prefs");
+
+    let saved = updates::preferences(&paths).expect("reload v0.9.2 prefs");
+    assert!(!saved.enabled);
+    assert_eq!(saved.accent, "blue");
+    assert!(!saved.gpu_decode);
+    assert_eq!(
+        saved.projects_dir.as_deref(),
+        Some(proj_dir.to_string_lossy().as_ref())
+    );
+    assert_eq!(
+        saved.temp_dir.as_deref(),
+        Some(temp_dir.to_string_lossy().as_ref())
+    );
+    assert_eq!(
+        saved.cache_dir.as_deref(),
+        Some(cache_dir.to_string_lossy().as_ref())
+    );
+    assert_eq!(
+        saved.exports_dir.as_deref(),
+        Some(exports_dir.to_string_lossy().as_ref())
+    );
+
+    // Whitespace-only values clear directory overrides.
+    run_preferences(
+        &paths,
+        PreferencesCommand::Set {
+            update_checks: None,
+            reset_last_attempt: false,
+            accent: None,
+            projects_dir: Some("   ".into()),
+            temp_dir: Some("   ".into()),
+            cache_dir: Some("   ".into()),
+            exports_dir: Some("   ".into()),
+            gpu_decode: None,
+        },
+    )
+    .expect("clear overrides");
+    let cleared = updates::preferences(&paths).expect("reload cleared");
+    assert!(cleared.projects_dir.is_none());
+    assert!(cleared.temp_dir.is_none());
+    assert!(cleared.cache_dir.is_none());
+    assert!(cleared.exports_dir.is_none());
+
+    // Invalid accent fails closed.
+    let err = run_preferences(
+        &paths,
+        PreferencesCommand::Set {
+            update_checks: None,
+            reset_last_attempt: false,
+            accent: Some("neon".into()),
+            projects_dir: None,
+            temp_dir: None,
+            cache_dir: None,
+            exports_dir: None,
+            gpu_decode: None,
+        },
+    )
+    .expect_err("invalid accent must fail");
+    assert!(matches!(err, AppError::InvalidConfig(_)));
+
+    // Reset restores defaults without losing update check choice.
+    run_preferences(
+        &paths,
+        PreferencesCommand::Set {
+            update_checks: None,
+            reset_last_attempt: false,
+            accent: Some("blue".into()),
+            projects_dir: Some(proj_dir.to_string_lossy().into_owned()),
+            temp_dir: None,
+            cache_dir: None,
+            exports_dir: None,
+            gpu_decode: Some(false),
+        },
+    )
+    .expect("re-apply custom");
+    run_preferences(&paths, PreferencesCommand::Reset).expect("reset prefs");
+    let reset = updates::preferences(&paths).expect("reload reset");
+    assert_eq!(reset.accent, "crimson");
+    assert!(reset.gpu_decode);
+    assert!(reset.projects_dir.is_none());
+    assert!(reset.temp_dir.is_none());
+    assert!(reset.cache_dir.is_none());
+    assert!(reset.exports_dir.is_none());
+
+    let _ = std::fs::remove_dir_all(&paths.root);
+}

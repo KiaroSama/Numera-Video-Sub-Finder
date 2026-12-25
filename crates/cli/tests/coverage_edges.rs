@@ -554,3 +554,168 @@ fn project_regions_preview_and_provider_profile_cover_edit_and_error_branches() 
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn v092_formats_cache_preferences_regions_and_language_remove_end_to_end() {
+    let dir = root();
+
+    // formats lists all 30 supported video & animated image extensions.
+    let fmt_out = run_nvsf(&dir, &["formats"]);
+    assert!(
+        fmt_out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&fmt_out.stderr)
+    );
+    let formats: Value = serde_json::from_slice(&fmt_out.stdout).expect("formats json");
+    let list = formats.as_array().expect("formats array");
+    assert_eq!(list.len(), 30);
+    for ext in ["mp4", "mkv", "gif", "apng", "webp"] {
+        assert!(list.iter().any(|v| v == ext), "missing format {ext}");
+    }
+
+    // cache status -> populate -> status -> clear -> status.
+    let cs0 = run_nvsf(&dir, &["cache", "status"]);
+    assert!(cs0.status.success());
+    let j0: Value = serde_json::from_slice(&cs0.stdout).expect("cache json 0");
+    assert_eq!(j0["files"], 0);
+
+    let cache_dir = dir.join("data").join("cache");
+    let temp_dir = dir.join("data").join("temp");
+    std::fs::create_dir_all(&cache_dir).expect("mkdir cache");
+    std::fs::create_dir_all(&temp_dir).expect("mkdir temp");
+    std::fs::write(cache_dir.join("thumb.bin"), b"12345").expect("write cache");
+    std::fs::write(temp_dir.join("work.tmp"), b"abc").expect("write temp");
+
+    let cs1 = run_nvsf(&dir, &["cache", "status"]);
+    assert!(cs1.status.success());
+    let j1: Value = serde_json::from_slice(&cs1.stdout).expect("cache json 1");
+    assert_eq!(j1["files"], 2);
+    assert!(j1["bytes"].as_u64().unwrap_or(0) >= 8);
+
+    let cc = run_nvsf(&dir, &["cache", "clear"]);
+    assert!(cc.status.success());
+    let jc: Value = serde_json::from_slice(&cc.stdout).expect("cache clear json");
+    assert_eq!(jc["cleared_files"], 2);
+
+    let cs2 = run_nvsf(&dir, &["cache", "status"]);
+    assert!(cs2.status.success());
+    let j2: Value = serde_json::from_slice(&cs2.stdout).expect("cache json 2");
+    assert_eq!(j2["files"], 0);
+
+    // preferences set/invalid/reset preserve the full JSON wrapper contract.
+    let custom_p = dir.join("custom-projects");
+    let custom_t = dir.join("custom-temp");
+    let custom_c = dir.join("custom-cache");
+    let custom_e = dir.join("custom-exports");
+    let pset = run_nvsf(
+        &dir,
+        &[
+            "preferences",
+            "set",
+            "--accent",
+            "blue",
+            "--gpu-decode",
+            "false",
+            "--projects-dir",
+            custom_p.to_str().expect("p"),
+            "--temp-dir",
+            custom_t.to_str().expect("t"),
+            "--cache-dir",
+            custom_c.to_str().expect("c"),
+            "--exports-dir",
+            custom_e.to_str().expect("e"),
+        ],
+    );
+    assert!(
+        pset.status.success(),
+        "{}",
+        String::from_utf8_lossy(&pset.stderr)
+    );
+    let jp: Value = serde_json::from_slice(&pset.stdout).expect("prefs set json");
+    assert_eq!(jp["update_checks_enabled"], true);
+    assert_eq!(jp["accent"], "blue");
+    assert_eq!(jp["gpu_decode"], false);
+    assert!(jp["data_root"].is_string());
+
+    let bad = run_nvsf(&dir, &["preferences", "set", "--accent", "invalid"]);
+    assert_eq!(bad.status.code(), Some(3));
+
+    let preset = run_nvsf(&dir, &["preferences", "reset"]);
+    assert!(preset.status.success());
+    let jr: Value = serde_json::from_slice(&preset.stdout).expect("prefs reset json");
+    assert_eq!(jr["accent"], "crimson");
+    assert_eq!(jr["gpu_decode"], true);
+    assert!(jr["projects_dir"].is_null());
+
+    // project regions reads timed regions and exclusions cleanly.
+    let proj = dir.join("regions.nvsf.json");
+    let sample_mp4 = dir.join("clip.mp4");
+    let out_srt = dir.join("clip.srt");
+    write_sample_project(&proj, &sample_mp4, &out_srt);
+    let mut parsed: Value =
+        serde_json::from_slice(&std::fs::read(&proj).expect("read proj")).expect("parse proj");
+    parsed["config"]["regions"][0]["start_ms"] = json!(1000);
+    parsed["config"]["regions"][0]["end_ms"] = json!(4000);
+    parsed["config"]["exclusions"] = json!([{"x": 0.0, "y": 0.0, "width": 0.2, "height": 0.1}]);
+    std::fs::write(&proj, serde_json::to_vec_pretty(&parsed).expect("ser proj"))
+        .expect("write timed proj");
+
+    let reg = run_nvsf(&dir, &["project", "regions", proj.to_str().expect("proj")]);
+    assert!(
+        reg.status.success(),
+        "{}",
+        String::from_utf8_lossy(&reg.stderr)
+    );
+    let jreg: Value = serde_json::from_slice(&reg.stdout).expect("regions json");
+    assert_eq!(jreg["regions"][0]["start_ms"], 1000);
+    assert_eq!(jreg["regions"][0]["end_ms"], 4000);
+    assert_eq!(jreg["exclusions"].as_array().expect("excl").len(), 1);
+
+    // languages remove handles missing dir, existing files, non-regular dirs, and invalid codes.
+    let rem_missing = run_nvsf(&dir, &["languages", "remove", "fra"]);
+    assert!(rem_missing.status.success());
+    let jm: Value = serde_json::from_slice(&rem_missing.stdout).expect("rem missing json");
+    assert_eq!(jm["removed"], false);
+
+    let tess = dir.join("data").join("models").join("tessdata");
+    std::fs::create_dir_all(&tess).expect("mkdir tessdata");
+    std::fs::write(tess.join("fra.traineddata"), b"model").expect("write model");
+    std::fs::write(tess.join("fra.traineddata.part"), b"part").expect("write part");
+    let rem_ok = run_nvsf(&dir, &["languages", "remove", "fra"]);
+    assert!(rem_ok.status.success());
+    let jok: Value = serde_json::from_slice(&rem_ok.stdout).expect("rem ok json");
+    assert_eq!(jok["removed"], true);
+    assert!(!tess.join("fra.traineddata").exists());
+    assert!(!tess.join("fra.traineddata.part").exists());
+
+    std::fs::create_dir_all(tess.join("deu.traineddata")).expect("mkdir dir trap");
+    assert!(
+        !run_nvsf(&dir, &["languages", "remove", "deu"])
+            .status
+            .success()
+    );
+    assert_eq!(
+        run_nvsf(&dir, &["languages", "remove", "../bad"])
+            .status
+            .code(),
+        Some(3)
+    );
+
+    // Valid timed ROI passes preflight and fails only when input media is missing.
+    let timed_ext = run_nvsf(
+        &dir,
+        &[
+            "extract",
+            "--input",
+            dir.join("missing.mp4").to_str().expect("missing"),
+            "--output",
+            out_srt.to_str().expect("out"),
+            "--roi",
+            "0,0.7,1,0.3@1000..5000",
+        ],
+    );
+    assert!(!timed_ext.status.success());
+    assert_ne!(timed_ext.status.code(), Some(3));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

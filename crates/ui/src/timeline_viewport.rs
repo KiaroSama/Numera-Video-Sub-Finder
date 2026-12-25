@@ -265,4 +265,104 @@ mod tests {
             "01:05"
         );
     }
+
+    #[test]
+    fn clamps_pans_maps_spans_and_formats_edge_cases() {
+        let dur = 10_000;
+        let fps = Some(25.0);
+        let too_small = TimelineViewport {
+            start_ms: 9_950,
+            span_ms: 10,
+        }
+        .clamped(dur, fps);
+        assert_eq!(too_small.span_ms, 320);
+        assert_eq!(too_small.end_ms(), dur);
+        assert!(!too_small.is_fit(dur));
+        assert!(too_small.zoom_factor(dur) > 10.0);
+
+        let too_wide = TimelineViewport {
+            start_ms: 5_000,
+            span_ms: 99_999,
+        }
+        .clamped(dur, fps);
+        assert_eq!(too_wide, TimelineViewport::fit(dur));
+        assert!(too_wide.is_fit(dur));
+        assert!((too_wide.zoom_factor(dur) - 1.0).abs() < 1e-6);
+
+        // Short videos where duration <= min_span_ms keep fit bounds.
+        assert_eq!(TimelineViewport::slider_to_span(500, 100, fps), 100);
+        assert_eq!(TimelineViewport::span_to_slider(100, 100, fps), 0);
+        let mid_span = TimelineViewport::slider_to_span(500, 100_000, fps);
+        let round_tripped = TimelineViewport::span_to_slider(mid_span, 100_000, fps);
+        assert!((495..=505).contains(&round_tripped));
+
+        // Pan forward, backward, and clamp at both ends.
+        let vp = TimelineViewport {
+            start_ms: 2_000,
+            span_ms: 2_000,
+        };
+        assert_eq!(vp.pan_by_ms(1_500, dur, fps).start_ms, 3_500);
+        assert_eq!(vp.pan_by_ms(50_000, dur, fps).start_ms, 8_000);
+        assert_eq!(vp.pan_by_ms(-1_000, dur, fps).start_ms, 1_000);
+        assert_eq!(vp.pan_by_ms(-50_000, dur, fps).start_ms, 0);
+
+        // Percentage/time and span_style mapping including clipped and off-screen spans.
+        assert!((vp.time_to_pct(3_000) - 50.0).abs() < 1e-6);
+        assert_eq!(vp.pct_to_time(0.0, dur), 2_000);
+        assert_eq!(vp.pct_to_time(0.5, dur), 3_000);
+        assert_eq!(vp.pct_to_time(1.0, dur), 4_000);
+        assert_eq!(vp.pct_to_time(f64::NAN, dur), 2_000);
+        assert_eq!(vp.pct_to_time(-2.0, dur), 2_000);
+        assert_eq!(vp.pct_to_time(3.0, dur), 4_000);
+        assert!(vp.span_style(0, 2_000).is_none());
+        assert!(vp.span_style(4_000, 9_000).is_none());
+        assert_eq!(
+            vp.span_style(2_500, 3_500).as_deref(),
+            Some("left:25.0000%;width:50.0000%")
+        );
+        assert_eq!(
+            vp.span_style(1_000, 5_000).as_deref(),
+            Some("left:0.0000%;width:100.0000%")
+        );
+
+        // Tick step sizing and formatting across frame, sub-second, minute, and hour ranges.
+        assert_eq!(
+            TimelineViewport {
+                start_ms: 0,
+                span_ms: 200
+            }
+            .tick_step_ms(fps),
+            40
+        );
+        assert_eq!(
+            TimelineViewport {
+                start_ms: 0,
+                span_ms: 2_000
+            }
+            .tick_step_ms(None),
+            250
+        );
+        assert_eq!(
+            TimelineViewport {
+                start_ms: 0,
+                span_ms: 100_000_000
+            }
+            .tick_step_ms(None),
+            3_600_000
+        );
+        let fallback_ticks = TimelineViewport {
+            start_ms: 0,
+            span_ms: 60_000,
+        }
+        .visible_ticks(None);
+        assert!(!fallback_ticks.is_empty() && fallback_ticks.len() <= 32);
+        assert_eq!(
+            TimelineViewport::format_tick(3_661_000, 60_000, None),
+            "01:01:01"
+        );
+        assert_eq!(
+            TimelineViewport::format_tick(1_500, 100, None),
+            "00:00:01:15"
+        );
+    }
 }
