@@ -26,26 +26,33 @@ struct CachedOffer {
     downloaded_path: Option<PathBuf>,
 }
 
+fn print_preferences_json(
+    paths: &Paths,
+    prefs: &nvsf_core::maintenance::Preferences,
+) -> Result<()> {
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&json!({
+            "schema": prefs.schema,
+            "update_checks_enabled": prefs.enabled,
+            "last_update_attempt": prefs.last_attempt,
+            "accent": prefs.accent,
+            "projects_dir": prefs.projects_dir,
+            "temp_dir": prefs.temp_dir,
+            "cache_dir": prefs.cache_dir,
+            "exports_dir": prefs.exports_dir,
+            "gpu_decode": prefs.gpu_decode,
+            "data_root": paths.root,
+        }))?
+    );
+    Ok(())
+}
+
 pub(crate) fn run_preferences(paths: &Paths, command: PreferencesCommand) -> Result<()> {
     match command {
         PreferencesCommand::Get => {
             let prefs = updates::preferences(paths)?;
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&json!({
-                    "schema": prefs.schema,
-                    "update_checks_enabled": prefs.enabled,
-                    "last_update_attempt": prefs.last_attempt,
-                    "accent": prefs.accent,
-                    "projects_dir": prefs.projects_dir,
-                    "temp_dir": prefs.temp_dir,
-                    "cache_dir": prefs.cache_dir,
-                    "exports_dir": prefs.exports_dir,
-                    "gpu_decode": prefs.gpu_decode,
-                    "data_root": paths.root,
-                }))?
-            );
-            Ok(())
+            print_preferences_json(paths, &prefs)
         }
         PreferencesCommand::Reset => {
             let mut prefs = updates::preferences(paths)?;
@@ -56,8 +63,7 @@ pub(crate) fn run_preferences(paths: &Paths, command: PreferencesCommand) -> Res
             prefs.accent = "crimson".into();
             prefs.gpu_decode = true;
             updates::save_preferences(paths, &prefs)?;
-            println!("{}", serde_json::to_string_pretty(&prefs)?);
-            Ok(())
+            print_preferences_json(paths, &prefs)
         }
         PreferencesCommand::Set {
             update_checks,
@@ -111,8 +117,7 @@ pub(crate) fn run_preferences(paths: &Paths, command: PreferencesCommand) -> Res
                 .validate()
                 .map_err(|e| AppError::InvalidConfig(e.to_string()))?;
             updates::save_preferences(paths, &prefs)?;
-            println!("{}", serde_json::to_string_pretty(&prefs)?);
-            Ok(())
+            print_preferences_json(paths, &prefs)
         }
     }
 }
