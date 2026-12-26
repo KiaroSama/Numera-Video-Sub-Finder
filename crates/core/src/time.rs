@@ -94,34 +94,9 @@ pub fn parse_flexible_timecode(raw: &str) -> Result<u64> {
         Error::Invalid("Use HH:MM:SS.mmm, MM:SS, 12.5s, or milliseconds (e.g. 00:05:30.000)".into())
     };
     let (main, ms) = if let Some(sec_only) = s.strip_suffix('s') {
-        let trimmed = sec_only.trim();
-        let (sec_part, frac_part) = match trimmed.split_once('.') {
-            Some((a, b)) => (a, Some(b)),
-            None => (trimmed, None),
-        };
-        if sec_part.is_empty() || !sec_part.bytes().all(|b| b.is_ascii_digit()) {
-            return Err(err_msg());
-        }
-        let secs = sec_part.parse::<u64>().map_err(|_| Error::Overflow)?;
-        let ms = parse_frac_ms(frac_part)?;
-        return secs
-            .checked_mul(1000)
-            .and_then(|v| v.checked_add(ms))
-            .ok_or(Error::Overflow);
+        return parse_seconds_decimal(sec_only.trim(), err_msg);
     } else if !s.contains(':') {
-        let (sec_part, frac_part) = match s.split_once(['.', ',']) {
-            Some((a, b)) => (a, Some(b)),
-            None => return Err(err_msg()),
-        };
-        if sec_part.is_empty() || !sec_part.bytes().all(|b| b.is_ascii_digit()) {
-            return Err(err_msg());
-        }
-        let secs = sec_part.parse::<u64>().map_err(|_| Error::Overflow)?;
-        let ms = parse_frac_ms(frac_part)?;
-        return secs
-            .checked_mul(1000)
-            .and_then(|v| v.checked_add(ms))
-            .ok_or(Error::Overflow);
+        return parse_seconds_decimal(s, err_msg);
     } else {
         let (hms, frac) = match s.split_once(['.', ',']) {
             Some((a, b)) => (a, Some(b)),
@@ -158,6 +133,21 @@ pub fn parse_flexible_timecode(raw: &str) -> Result<u64> {
         .ok_or(Error::Overflow)
 }
 
+fn parse_seconds_decimal(text: &str, err_msg: impl Fn() -> Error) -> Result<u64> {
+    let (sec_part, frac_part) = match text.split_once(['.', ',']) {
+        Some((a, b)) => (a, Some(b)),
+        None => (text, None),
+    };
+    if sec_part.is_empty() || !sec_part.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(err_msg());
+    }
+    let secs = sec_part.parse::<u64>().map_err(|_| Error::Overflow)?;
+    let ms = parse_frac_ms(frac_part)?;
+    secs.checked_mul(1000)
+        .and_then(|v| v.checked_add(ms))
+        .ok_or(Error::Overflow)
+}
+
 fn parse_frac_ms(frac: Option<&str>) -> Result<u64> {
     let Some(f) = frac else {
         return Ok(0);
@@ -184,16 +174,44 @@ mod tests {
         assert_eq!(parse_flexible_timecode("0").unwrap(), 0);
         assert_eq!(parse_flexible_timecode("1500").unwrap(), 1500);
         assert_eq!(parse_flexible_timecode("1500ms").unwrap(), 1500);
+        assert_eq!(parse_flexible_timecode(" 250 ms ").unwrap(), 250);
+        assert_eq!(parse_flexible_timecode("12s").unwrap(), 12_000);
         assert_eq!(parse_flexible_timecode("12.5s").unwrap(), 12_500);
+        assert_eq!(parse_flexible_timecode("12.52s").unwrap(), 12_520);
+        assert_eq!(parse_flexible_timecode("12.523s").unwrap(), 12_523);
         assert_eq!(parse_flexible_timecode("12.5").unwrap(), 12_500);
+        assert_eq!(parse_flexible_timecode("12,5").unwrap(), 12_500);
+        assert_eq!(parse_flexible_timecode("00:59:59").unwrap(), 3_599_000);
         assert_eq!(parse_flexible_timecode("02:05").unwrap(), 125_000);
         assert_eq!(parse_flexible_timecode("02:05.5").unwrap(), 125_500);
         assert_eq!(parse_flexible_timecode("02:05.52").unwrap(), 125_520);
         assert_eq!(parse_flexible_timecode("1:00:00").unwrap(), 3_600_000);
         assert_eq!(parse_flexible_timecode("01:15:11.077").unwrap(), 4_511_077);
         assert_eq!(parse_flexible_timecode("01:15:11,077").unwrap(), 4_511_077);
+        assert_eq!(format_timecode(0), "00:00:00.000");
+        assert_eq!(format_timecode(3_661_005), "01:01:01.005");
         assert_eq!(format_timecode(4_511_077), "01:15:11.077");
-        for bad in ["", "00:60:00", "01:02:99", "01:02.1234", "abc", "1:2:3:4"] {
+        for bad in [
+            "",
+            "ms",
+            "-5ms",
+            ".5s",
+            ".5",
+            "12.",
+            "01:02.",
+            "01:02.1a",
+            ":05",
+            "01:",
+            "01:aa",
+            "00:60:00",
+            "00:00:60",
+            "01:02:99",
+            "01:02.1234",
+            "abc",
+            "1:2:3:4",
+            "99999999999999:00:00",
+            "18446744073709551615s",
+        ] {
             assert!(parse_flexible_timecode(bad).is_err(), "accepted {bad:?}");
         }
     }

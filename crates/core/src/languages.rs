@@ -195,13 +195,12 @@ pub fn native_name(code: &str) -> &'static str {
 /// or Tesseract 3-letter pack code (`fas`, `eng`, `chi_sim`, `srp_latn`, ...).
 pub fn find(code: &str) -> Option<&'static Language> {
     let trimmed = code.trim();
-    let lower = trimmed.to_ascii_lowercase();
-    let legacy = match lower.as_str() {
-        "zh" | "zh-cn" | "zh-hans" | "zh-sg" => "chi_sim",
-        "zh-tw" | "zh-hk" | "zh-hant" => "chi_tra",
-        "zh-hans-vert" | "zh-cn-vert" => "chi_sim_vert",
-        "zh-hant-vert" | "zh-tw-vert" => "chi_tra_vert",
-        "ku" | "kmr" | "ku-latn" => "kmr",
+    let legacy = match trimmed {
+        "zh" | "zh-CN" | "zh-cn" | "zh-Hans" | "zh-hans" | "zh-SG" | "zh-sg" => "chi_sim",
+        "zh-TW" | "zh-tw" | "zh-HK" | "zh-hk" | "zh-Hant" | "zh-hant" => "chi_tra",
+        "zh-Hans-vert" | "zh-hans-vert" | "zh-CN-vert" | "zh-cn-vert" => "chi_sim_vert",
+        "zh-Hant-vert" | "zh-hant-vert" | "zh-TW-vert" | "zh-tw-vert" => "chi_tra_vert",
+        "ku" | "kmr" | "ku-Latn" | "ku-latn" => "kmr",
         "nb" | "nn" => "nor",
         "tl" => "fil",
         "iw" => "heb",
@@ -210,14 +209,13 @@ pub fn find(code: &str) -> Option<&'static Language> {
         "jw" => "jav",
         _ => trimmed,
     };
-    if let Some((tess, _, _, _)) = META.iter().find(|(tess, iso, _, _)| {
-        tess.eq_ignore_ascii_case(legacy) || iso.eq_ignore_ascii_case(legacy)
-    }) {
+    if let Some((tess, _, _, _)) = META
+        .iter()
+        .find(|(tess, iso, _, _)| *tess == legacy || *iso == legacy)
+    {
         return catalog().iter().find(|language| language.code == *tess);
     }
-    catalog()
-        .iter()
-        .find(|language| language.code.eq_ignore_ascii_case(legacy))
+    catalog().iter().find(|language| language.code == legacy)
 }
 
 pub fn paddle_model(code: &str) -> Option<&'static str> {
