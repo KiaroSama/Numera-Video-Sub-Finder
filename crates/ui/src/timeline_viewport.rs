@@ -138,35 +138,27 @@ impl TimelineViewport {
 
     /// Choose a clean major tick interval targeting ~90 px between labeled timestamps.
     pub(crate) fn tick_step_ms_for_width(self, fps: Option<f64>, width_px: f64) -> u64 {
-        let frame_ms = fps
+        let known_frame_ms = fps
             .filter(|f| f.is_finite() && *f > 0.0)
-            .map(|f| (1000.0 / f).round().max(1.0) as u64)
-            .unwrap_or(33);
+            .map(|f| (1000.0 / f).round().max(1.0) as u64);
+        let frame_ms = known_frame_ms.unwrap_or(33);
         let desired_labels = (width_px.max(320.0) / 92.0).clamp(6.0, 32.0);
         let target = ((self.span_ms as f64) / desired_labels).ceil().max(1.0) as u64;
         if target <= frame_ms {
             return frame_ms.max(1);
         }
-        let candidates = [
-            frame_ms.saturating_mul(2),
-            frame_ms.saturating_mul(5),
-            100,
-            250,
-            500,
-            1_000,
-            2_000,
-            5_000,
-            10_000,
-            15_000,
-            30_000,
-            60_000,
-            120_000,
-            300_000,
-            600_000,
-            1_800_000,
-            3_600_000,
+        const WALL_STEPS: [u64; 15] = [
+            100, 250, 500, 1_000, 2_000, 5_000, 10_000, 15_000, 30_000, 60_000, 120_000, 300_000,
+            600_000, 1_800_000, 3_600_000,
         ];
-        candidates
+        if let Some(fms) = known_frame_ms {
+            for step in [fms.saturating_mul(2), fms.saturating_mul(5)] {
+                if step >= target && step < 100 {
+                    return step.max(1);
+                }
+            }
+        }
+        WALL_STEPS
             .into_iter()
             .find(|&step| step >= target)
             .unwrap_or(3_600_000)
@@ -396,5 +388,15 @@ mod tests {
             TimelineViewport::format_tick(1_500, 100, None),
             "00:00:01:15"
         );
+    }
+
+    #[test]
+    fn dense_ruler_produces_major_and_minor_ticks_for_minute_span() {
+        let vp = TimelineViewport {
+            start_ms: 0,
+            span_ms: 60_000,
+        };
+        assert!(vp.visible_ticks_for_width(None, 1200.0).len() >= 10);
+        assert!(!vp.minor_ticks_for_width(None, 1200.0).is_empty());
     }
 }

@@ -1,7 +1,7 @@
 use crate::helpers::{LanguageOption, language_options};
 
 #[cfg(test)]
-const MAX_MATCHES: usize = 150;
+const MAX_MATCHES: usize = 256;
 
 pub(crate) fn current_language_option(code: &str) -> Option<LanguageOption> {
     let canonical = nvsf_core::languages::iso_code(code);
