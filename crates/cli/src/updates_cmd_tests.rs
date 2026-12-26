@@ -42,7 +42,14 @@ fn preferences_round_trip_and_updates_config_share_store() {
             PreferencesCommand::Set {
                 update_checks: None,
                 reset_last_attempt: false,
+                theme: None,
+                surface: None,
+                palette: None,
                 accent: None,
+                font_size: None,
+                snap_to_guides: None,
+                timeline_follow_cti: None,
+                start_maximized: None,
                 projects_dir: None,
                 temp_dir: None,
                 cache_dir: None,
@@ -58,7 +65,14 @@ fn preferences_round_trip_and_updates_config_share_store() {
         PreferencesCommand::Set {
             update_checks: Some(false),
             reset_last_attempt: true,
+            theme: None,
+            surface: None,
+            palette: None,
             accent: None,
+            font_size: None,
+            snap_to_guides: None,
+            timeline_follow_cti: None,
+            start_maximized: None,
             projects_dir: None,
             temp_dir: None,
             cache_dir: None,
@@ -268,7 +282,14 @@ fn preferences_set_reset_and_validation_cover_v092_fields() {
         PreferencesCommand::Set {
             update_checks: Some(false),
             reset_last_attempt: false,
+            theme: Some("dark".into()),
+            surface: Some("medium-gray".into()),
+            palette: Some("nord".into()),
             accent: Some("blue".into()),
+            font_size: Some(15),
+            snap_to_guides: Some(false),
+            timeline_follow_cti: Some(false),
+            start_maximized: Some(false),
             projects_dir: Some(proj_dir.to_string_lossy().into_owned()),
             temp_dir: Some(temp_dir.to_string_lossy().into_owned()),
             cache_dir: Some(cache_dir.to_string_lossy().into_owned()),
@@ -305,7 +326,14 @@ fn preferences_set_reset_and_validation_cover_v092_fields() {
         PreferencesCommand::Set {
             update_checks: None,
             reset_last_attempt: false,
+            theme: None,
+            surface: None,
+            palette: None,
             accent: None,
+            font_size: None,
+            snap_to_guides: None,
+            timeline_follow_cti: None,
+            start_maximized: None,
             projects_dir: Some("   ".into()),
             temp_dir: Some("   ".into()),
             cache_dir: Some("   ".into()),
@@ -326,7 +354,14 @@ fn preferences_set_reset_and_validation_cover_v092_fields() {
         PreferencesCommand::Set {
             update_checks: None,
             reset_last_attempt: false,
+            theme: None,
+            surface: None,
+            palette: None,
             accent: Some("neon".into()),
+            font_size: None,
+            snap_to_guides: None,
+            timeline_follow_cti: None,
+            start_maximized: None,
             projects_dir: None,
             temp_dir: None,
             cache_dir: None,
@@ -343,7 +378,14 @@ fn preferences_set_reset_and_validation_cover_v092_fields() {
         PreferencesCommand::Set {
             update_checks: None,
             reset_last_attempt: false,
+            theme: None,
+            surface: None,
+            palette: None,
             accent: Some("blue".into()),
+            font_size: None,
+            snap_to_guides: None,
+            timeline_follow_cti: None,
+            start_maximized: None,
             projects_dir: Some(proj_dir.to_string_lossy().into_owned()),
             temp_dir: None,
             cache_dir: None,
@@ -354,12 +396,74 @@ fn preferences_set_reset_and_validation_cover_v092_fields() {
     .expect("re-apply custom");
     run_preferences(&paths, PreferencesCommand::Reset).expect("reset prefs");
     let reset = updates::preferences(&paths).expect("reload reset");
+    assert_eq!(reset.theme, "dark");
+    assert_eq!(reset.surface, "dark");
+    assert_eq!(reset.palette, "graphite");
     assert_eq!(reset.accent, "crimson");
+    assert_eq!(reset.font_size, 14);
+    assert!(reset.snap_to_guides);
+    assert!(reset.timeline_follow_cti);
+    assert!(reset.start_maximized);
     assert!(reset.gpu_decode);
     assert!(reset.projects_dir.is_none());
     assert!(reset.temp_dir.is_none());
     assert!(reset.cache_dir.is_none());
     assert!(reset.exports_dir.is_none());
+
+    // Invalid surface, palette, and font_size fail closed.
+    let bad_surface = run_preferences(
+        &paths,
+        PreferencesCommand::Set {
+            update_checks: None,
+            reset_last_attempt: false,
+            theme: None,
+            surface: Some("glass".into()),
+            palette: None,
+            accent: None,
+            font_size: None,
+            snap_to_guides: None,
+            timeline_follow_cti: None,
+            start_maximized: None,
+            projects_dir: None,
+            temp_dir: None,
+            cache_dir: None,
+            exports_dir: None,
+            gpu_decode: None,
+        },
+    );
+    assert!(matches!(bad_surface, Err(AppError::InvalidConfig(_))));
+    let bad_font = run_preferences(
+        &paths,
+        PreferencesCommand::Set {
+            update_checks: None,
+            reset_last_attempt: false,
+            theme: None,
+            surface: None,
+            palette: None,
+            accent: None,
+            font_size: Some(9),
+            snap_to_guides: None,
+            timeline_follow_cti: None,
+            start_maximized: None,
+            projects_dir: None,
+            temp_dir: None,
+            cache_dir: None,
+            exports_dir: None,
+            gpu_decode: None,
+        },
+    );
+    assert!(matches!(bad_font, Err(AppError::InvalidConfig(_))));
+
+    let catalog = nvsf_app::languages::catalog(&paths);
+    assert_eq!(catalog.len(), 123);
+    assert!(catalog.windows(2).all(|w| {
+        (w[0].name.to_ascii_lowercase(), &w[0].code) <= (w[1].name.to_ascii_lowercase(), &w[1].code)
+    }));
+    assert!(
+        catalog
+            .iter()
+            .all(|l| !l.iso_code.is_empty() && !l.name.is_empty())
+    );
 
     let _ = std::fs::remove_dir_all(&paths.root);
 }

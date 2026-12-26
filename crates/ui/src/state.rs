@@ -638,8 +638,49 @@ impl Ui {
         }
     }
     #[cfg(target_arch = "wasm32")]
+    pub fn set_surface(self, surface: &str) {
+        let value = match surface {
+            "black" | "dark" | "medium-gray" | "light" => surface,
+            _ => "dark",
+        };
+        let target_theme = if value == "light" { "light" } else { "dark" };
+        self.studio.surface.set(value.to_string());
+        if let Some(root) = web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.document_element())
+        {
+            let _ = root.set_attribute("data-surface", value);
+        }
+        if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+            let _ = storage.set_item("nvsf-surface", value);
+        }
+        if self.theme.get_untracked() != target_theme {
+            self.set_theme(target_theme.to_string());
+        }
+    }
+    #[cfg(target_arch = "wasm32")]
+    pub fn set_palette(self, palette: &str) {
+        let value = match palette {
+            "graphite" | "nord" | "tokyo-night" | "warm" | "high-contrast" => palette,
+            _ => "graphite",
+        };
+        self.studio.palette.set(value.to_string());
+        if let Some(root) = web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.document_element())
+        {
+            let _ = root.set_attribute("data-palette", value);
+        }
+        if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+            let _ = storage.set_item("nvsf-palette", value);
+        }
+    }
+    #[cfg(target_arch = "wasm32")]
     pub fn set_accent(self, accent: &str) {
-        let value = if accent == "blue" { "blue" } else { "crimson" };
+        let value = match accent {
+            "crimson" | "blue" | "emerald" | "amber" | "violet" => accent,
+            _ => "crimson",
+        };
         self.studio.accent.set(value.to_string());
         if let Some(root) = web_sys::window()
             .and_then(|w| w.document())
@@ -649,6 +690,38 @@ impl Ui {
         }
         if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
             let _ = storage.set_item("nvsf-accent", value);
+        }
+    }
+    #[cfg(target_arch = "wasm32")]
+    pub fn set_font_size(self, px: u16) {
+        use wasm_bindgen::JsCast;
+        let value = px.clamp(12, 18);
+        self.studio.font_size.set(value);
+        if let Some(root) = web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.document_element())
+            .and_then(|el| el.dyn_into::<web_sys::HtmlElement>().ok())
+        {
+            let _ = root
+                .style()
+                .set_property("--ui-font-size", &format!("{value}px"));
+        }
+        if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+            let _ = storage.set_item("nvsf-font-size", &value.to_string());
+        }
+    }
+    #[cfg(target_arch = "wasm32")]
+    pub fn set_snap_to_guides(self, enabled: bool) {
+        self.studio.snap_to_guides.set(enabled);
+        if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+            let _ = storage.set_item("nvsf-snap-guides", if enabled { "true" } else { "false" });
+        }
+    }
+    #[cfg(target_arch = "wasm32")]
+    pub fn set_timeline_follow_cti(self, enabled: bool) {
+        self.studio.timeline_follow_cti.set(enabled);
+        if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+            let _ = storage.set_item("nvsf-follow-cti", if enabled { "true" } else { "false" });
         }
     }
 }

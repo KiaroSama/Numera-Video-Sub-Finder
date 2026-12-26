@@ -207,12 +207,27 @@ pub fn Extract(ui: Ui) -> impl IntoView {
                     }>"Suggest subtitle regions"</button>
                 </div>
                 <details class="advanced"><summary>"Range and safety options"</summary>
-                    <label for="range-start">"Start (milliseconds)"</label>
-                    <input id="range-start" type="number" min="0" prop:value=move || ui.config.with(|c| c.start_ms.to_string()) on:change=move |e| match event_target_value(&e).parse() { Ok(v)=>ui.set_start(v),Err(_)=>ui.error.set(Some("Start must be a nonnegative integer".into())) }/>
-                    <label for="range-end">"End (milliseconds, empty = entire video)"</label>
-                    <input id="range-end" type="number" min="1" prop:value=move || ui.config.with(|c| c.end_ms.map(|v|v.to_string()).unwrap_or_default()) on:change=move |e| {
-                        let value=event_target_value(&e); if value.is_empty(){ui.set_end(None);}else{match value.parse(){Ok(v)=>ui.set_end(Some(v)),Err(_)=>ui.error.set(Some("End must be a positive integer".into()))}}
-                    }/>
+                    <label for="range-start">"Start (HH:MM:SS.mmm or ms)"</label>
+                    <input id="range-start" type="text" placeholder="00:00:00.000"
+                        prop:value=move || ui.config.with(|c| helpers::time_label(c.start_ms))
+                        on:change=move |e| match nvsf_core::time::parse_flexible_timecode(&event_target_value(&e)) {
+                            Ok(v) => ui.set_start(v),
+                            Err(err) => ui.error.set(Some(err.to_string())),
+                        }/>
+                    <label for="range-end">"End (HH:MM:SS.mmm, empty = full video)"</label>
+                    <input id="range-end" type="text" placeholder="End of video"
+                        prop:value=move || ui.config.with(|c| c.end_ms.map(helpers::time_label).unwrap_or_default())
+                        on:change=move |e| {
+                            let value = event_target_value(&e);
+                            if value.trim().is_empty() {
+                                ui.set_end(None);
+                            } else {
+                                match nvsf_core::time::parse_flexible_timecode(&value) {
+                                    Ok(v) => ui.set_end(Some(v)),
+                                    Err(err) => ui.error.set(Some(err.to_string())),
+                                }
+                            }
+                        }/>
                     <label class="check"><input type="checkbox" prop:checked=move || ui.config.with(|c|c.gpu_required) on:change=move |e|ui.config.update(|c|c.gpu_required=event_target_checked(&e))/><span>"Require proven GPU execution"</span></label>
                     <label class="check"><input type="checkbox" prop:checked=move || ui.config.with(|c|c.normalize_persian) on:change=move |e|ui.config.update(|c|c.normalize_persian=event_target_checked(&e))/><span>"Explicit Persian normalization"</span></label>
                     <label class="check"><input type="checkbox" prop:checked=move || ui.config.with(|c|c.overwrite) on:change=move |e|ui.config.update(|c|c.overwrite=event_target_checked(&e))/><span>"Allow replacing the selected output"</span></label>
@@ -292,9 +307,11 @@ fn ResizeHandle(
     let value = move || {
         size.get()
             .unwrap_or_else(|| {
-                stage
-                    .and_then(|node| node.get())
-                    .map_or(min, |node| node.client_height())
+                if let Some(node) = stage.and_then(|node| node.get()) {
+                    node.client_height()
+                } else {
+                    default.unwrap_or(min)
+                }
             })
             .clamp(min, max.get())
     };

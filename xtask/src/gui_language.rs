@@ -108,13 +108,13 @@ pub fn verify(driver: &Driver, output: &Path) -> Result<()> {
         query(driver, "chinese vertical")?;
         key(driver, "ArrowDown", false)?;
         key(driver, "Enter", false)?;
-        driver.wait("const input=document.querySelector('#language-search');return document.querySelector('#language')?.value === 'chi_tra_vert' && input?.value === '' && input.getAttribute('aria-expanded')==='false' && document.activeElement===input;", 5)?;
+        driver.wait("const input=document.querySelector('#language-search');return document.querySelector('#language')?.value === 'zh-Hant-vert' && input?.value === '' && input.getAttribute('aria-expanded')==='false' && document.activeElement===input;", 5)?;
         let committed = state(driver)?;
-        assert_selection(&committed, "chi_tra_vert", &original)?;
+        assert_selection(&committed, "zh-Hant-vert", &original)?;
         receipts.push(checkpoint(
             driver,
             "explicit-keyboard-choice",
-            "chi_tra_vert",
+            "zh-Hant-vert",
         )?);
 
         query(driver, "فارسی")?;

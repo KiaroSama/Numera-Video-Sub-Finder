@@ -66,6 +66,7 @@ fn desktop_workflow_commands_are_registered_in_both_manifests() {
         "bind_project_source",
         "set_window_theme",
         "set_window_fullscreen",
+        "open_repository",
     ] {
         let entry = format!("\"{command}\"");
         assert!(include_str!("../build.rs").contains(&entry), "{command}");

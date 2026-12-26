@@ -368,7 +368,7 @@ pub fn smoke(gui: &Path, fixtures: &Path, data: &Path, output: &Path) -> Result<
             "return document.querySelector('h1')?.textContent === 'Extract';",
             5,
         )?;
-        let languages = driver.script("return ['fra','rus','hin','ara','kor'].every(code=>Array.from(document.querySelector('#language')?.options||[]).some(option=>option.value===code));")?;
+        let languages = driver.script("return ['fr','ru','hi','ar','ko'].every(code=>Array.from(document.querySelector('#language')?.options||[]).some(option=>option.value===code));")?;
         if languages.as_bool() != Some(true) {
             return Err(
                 "Ordinary extraction selector omitted nonpriority language families".into(),

@@ -1,6 +1,8 @@
 #[cfg(target_arch = "wasm32")]
 mod dom {
-    use crate::{close_modal::StudioDialog, ipc, maintenance::Status, state::Ui};
+    use crate::{
+        close_modal::StudioDialog, ipc, maintenance::Status, state::Ui, studio_state::RulerUnit,
+    };
     use leptos::prelude::*;
     use nvsf_core::maintenance::Preferences;
     use serde::Deserialize;
@@ -27,11 +29,54 @@ mod dom {
 
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum Tab {
-        General,
+        Appearance,
+        Workspace,
         Folders,
         Gpu,
         Updates,
     }
+
+    const SURFACES: [(&str, &str, &str); 4] = [
+        ("black", "Black", "#070708"),
+        ("dark", "Dark", "#1f1f22"),
+        ("medium-gray", "Medium Gray", "#454548"),
+        ("light", "Light", "#ececec"),
+    ];
+    const PALETTES: [(&str, &str, &str); 5] = [
+        (
+            "graphite",
+            "Graphite",
+            "linear-gradient(135deg,#252525 50%,#454548 50%)",
+        ),
+        (
+            "nord",
+            "Nord",
+            "linear-gradient(135deg,#2e3440 50%,#5e81ac 50%)",
+        ),
+        (
+            "tokyo-night",
+            "Tokyo Night",
+            "linear-gradient(135deg,#1a1b26 50%,#7aa2f7 50%)",
+        ),
+        (
+            "warm",
+            "Warm Studio",
+            "linear-gradient(135deg,#292522 50%,#a89f94 50%)",
+        ),
+        (
+            "high-contrast",
+            "High Contrast",
+            "linear-gradient(135deg,#000000 50%,#ffffff 50%)",
+        ),
+    ];
+    const ACCENTS: [(&str, &str, &str); 5] = [
+        ("crimson", "Numera Crimson", "#C63D3D"),
+        ("blue", "ArtCraft Blue", "#1D6EC2"),
+        ("emerald", "Emerald", "#047857"),
+        ("amber", "Amber", "#B45309"),
+        ("violet", "Violet", "#6D28D9"),
+    ];
+    const FONT_PRESETS: [u16; 5] = [12, 13, 14, 16, 18];
 
     fn fmt_bytes(bytes: u64) -> String {
         if bytes >= 1_048_576 {
@@ -44,9 +89,18 @@ mod dom {
     }
 
     #[component]
+    fn CheckIcon() -> impl IntoView {
+        view! {
+            <svg class="swatch-check" viewBox="0 0 20 20" aria-hidden="true">
+                <path d="m4 10 4 4 8-8" stroke-width="2.4"/>
+            </svg>
+        }
+    }
+
+    #[component]
     pub(crate) fn PreferencesModal(ui: Ui) -> impl IntoView {
         let visible = ui.studio.preferences_open;
-        let tab = RwSignal::new(Tab::General);
+        let tab = RwSignal::new(Tab::Appearance);
         let prefs = RwSignal::new(Preferences::default());
         let effective = RwSignal::new(PreferencesSnapshot::default());
         let cache = RwSignal::new(CacheSummary::default());
@@ -62,7 +116,12 @@ mod dom {
                 if let Ok(snap) =
                     ipc::call::<PreferencesSnapshot>("get_preferences", json!({})).await
                 {
+                    ui.set_surface(&snap.preferences.surface);
+                    ui.set_palette(&snap.preferences.palette);
                     ui.set_accent(&snap.preferences.accent);
+                    ui.set_font_size(snap.preferences.font_size);
+                    ui.set_snap_to_guides(snap.preferences.snap_to_guides);
+                    ui.set_timeline_follow_cti(snap.preferences.timeline_follow_cti);
                     prefs.set(snap.preferences.clone());
                     cache.set(snap.cache.clone());
                     effective.set(snap);
@@ -71,7 +130,14 @@ mod dom {
         });
 
         let save = move || {
-            let current = prefs.get_untracked();
+            let mut current = prefs.get_untracked();
+            current.theme = ui.theme.get_untracked();
+            current.surface = ui.studio.surface.get_untracked();
+            current.palette = ui.studio.palette.get_untracked();
+            current.accent = ui.studio.accent.get_untracked();
+            current.font_size = ui.studio.font_size.get_untracked();
+            current.snap_to_guides = ui.studio.snap_to_guides.get_untracked();
+            current.timeline_follow_cti = ui.studio.timeline_follow_cti.get_untracked();
             busy.set(true);
             spawn_local(async move {
                 match ipc::call::<PreferencesSnapshot>(
@@ -81,7 +147,6 @@ mod dom {
                 .await
                 {
                     Ok(snap) => {
-                        ui.set_accent(&snap.preferences.accent);
                         prefs.set(snap.preferences.clone());
                         cache.set(snap.cache.clone());
                         effective.set(snap);
@@ -139,152 +204,287 @@ mod dom {
             });
         };
 
-        let reset_folders = move |_| {
-            prefs.update(|p| {
-                p.projects_dir = None;
-                p.temp_dir = None;
-                p.cache_dir = None;
-                p.exports_dir = None;
-            });
-            status_msg.set("Folders reset to defaults. Click Save to apply.".into());
-        };
+        let nav_items: [(Tab, &str, &str, &str); 5] = [
+            (
+                Tab::Appearance,
+                "prefs-tab-general",
+                "Appearance",
+                "M12 3a9 9 0 0 0 0 18c1.5 0 2-1 2-2 0-1-.5-1.5-.5-2.5 0-1 1-1.5 2-1.5h2A3.5 3.5 0 0 0 21 11.5C21 6.8 17 3 12 3Z",
+            ),
+            (
+                Tab::Workspace,
+                "prefs-tab-workspace",
+                "Workspace & Guides",
+                "M3 5h18v14H3z M9 5v14 M3 12h18",
+            ),
+            (
+                Tab::Folders,
+                "prefs-tab-folders",
+                "Folders & Cache",
+                "M3 7V5h6l2 3h10v11H3z",
+            ),
+            (
+                Tab::Gpu,
+                "prefs-tab-gpu",
+                "GPU & Performance",
+                "M4 6h16v12H4z M8 10h8v4H8z M9 2v4 M15 2v4 M9 18v4 M15 18v4",
+            ),
+            (
+                Tab::Updates,
+                "prefs-tab-updates",
+                "Updates",
+                "M21 12a9 9 0 1 1-2.6-6.4L21 8 M21 3v5h-5",
+            ),
+        ];
 
         view! {
             <StudioDialog id="preferences-modal" label="prefs-title" role="dialog"
                 visible=visible on_cancel=move || visible.set(false)>
-                <h2 id="prefs-title">"Preferences"</h2>
-                <div class="prefs-tabs" role="tablist" aria-label="Preferences sections">
-                    <button type="button" role="tab" id="prefs-tab-general"
-                        aria-selected=move || (tab.get() == Tab::General).to_string()
-                        on:click=move |_| tab.set(Tab::General)>"General & Theme"</button>
-                    <button type="button" role="tab" id="prefs-tab-folders"
-                        aria-selected=move || (tab.get() == Tab::Folders).to_string()
-                        on:click=move |_| tab.set(Tab::Folders)>"Folders & Cache"</button>
-                    <button type="button" role="tab" id="prefs-tab-gpu"
-                        aria-selected=move || (tab.get() == Tab::Gpu).to_string()
-                        on:click=move |_| tab.set(Tab::Gpu)>"GPU & Performance"</button>
-                    <button type="button" role="tab" id="prefs-tab-updates"
-                        aria-selected=move || (tab.get() == Tab::Updates).to_string()
-                        on:click=move |_| tab.set(Tab::Updates)>"Updates"</button>
-                </div>
+                <div class="prefs-shell">
+                    <aside class="prefs-sidebar">
+                        <h2 id="prefs-title">"Preferences"</h2>
+                        <div class="prefs-nav" role="tablist" aria-orientation="vertical" aria-label="Preferences sections">
+                            {nav_items.into_iter().map(|(target, id, label, icon)| view! {
+                                <button type="button" role="tab" id=id
+                                    aria-selected=move || (tab.get() == target).to_string()
+                                    on:click=move |_| tab.set(target)>
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d=icon/></svg>
+                                    <span>{label}</span>
+                                </button>
+                            }).collect_view()}
+                        </div>
+                    </aside>
 
-                <Show when=move || tab.get() == Tab::General>
-                    <div role="tabpanel" aria-labelledby="prefs-tab-general">
-                        <label>"Appearance mode"</label>
-                        <div class="button-row">
-                            <button type="button" id="prefs-theme-dark"
-                                aria-pressed=move || (ui.theme.get() == "dark").to_string()
-                                on:click=move |_| ui.set_theme("dark".into())>"Dark"</button>
-                            <button type="button" id="prefs-theme-light"
-                                aria-pressed=move || (ui.theme.get() == "light").to_string()
-                                on:click=move |_| ui.set_theme("light".into())>"Light"</button>
-                        </div>
-                        <label>"Accent theme"</label>
-                        <div class="button-row">
-                            <button type="button" id="prefs-accent-crimson"
-                                aria-pressed=move || (ui.studio.accent.get() == "crimson").to_string()
-                                on:click=move |_| {
-                                    ui.set_accent("crimson");
-                                    prefs.update(|p| p.accent = "crimson".into());
-                                }>"Numera Crimson"</button>
-                            <button type="button" id="prefs-accent-blue"
-                                aria-pressed=move || (ui.studio.accent.get() == "blue").to_string()
-                                on:click=move |_| {
-                                    ui.set_accent("blue");
-                                    prefs.update(|p| p.accent = "blue".into());
-                                }>"ArtCraft Blue"</button>
-                        </div>
-                        <p class="hint">"Every interactive control, active tool, timeline clip, playhead, and primary button follows the selected accent with zero color mismatch."</p>
-                    </div>
-                </Show>
+                    <div class="prefs-content">
+                        <Show when=move || tab.get() == Tab::Appearance>
+                            <section role="tabpanel" aria-labelledby="prefs-tab-general" class="prefs-pane">
+                                <h3>"Workspace brightness"</h3>
+                                <p class="hint">"Match your lighting environment like Photoshop. Applies instantly."</p>
+                                <div class="swatch-grid">
+                                    {SURFACES.into_iter().map(|(id, label, color)| {
+                                        let btn_id = match id {
+                                            "dark" => "prefs-theme-dark",
+                                            "light" => "prefs-theme-light",
+                                            "black" => "prefs-surface-black",
+                                            _ => "prefs-surface-medium-gray",
+                                        };
+                                        view! {
+                                            <button type="button" id=btn_id class="swatch-card"
+                                                aria-pressed=move || (ui.studio.surface.get() == id).to_string()
+                                                on:click=move |_| {
+                                                    ui.set_surface(id);
+                                                    prefs.update(|p| {
+                                                        p.surface = id.into();
+                                                        p.theme = if id == "light" { "light" } else { "dark" }.into();
+                                                    });
+                                                }>
+                                                <span class="swatch-box" style=format!("background:{color}") aria-hidden="true"></span>
+                                                <span class="swatch-label">{label}</span>
+                                                <Show when=move || ui.studio.surface.get() == id><CheckIcon/></Show>
+                                            </button>
+                                        }
+                                    }).collect_view()}
+                                </div>
 
-                <Show when=move || tab.get() == Tab::Folders>
-                    <div role="tabpanel" aria-labelledby="prefs-tab-folders">
-                        <p class="hint">"Leave blank to use the default portable app data folders (Premiere-style scratch disks)."</p>
-                        <label for="prefs-projects-dir">"Default projects folder"</label>
-                        <div class="folder-row">
-                            <input id="prefs-projects-dir" type="text"
-                                placeholder=move || effective.with(|e| if e.effective_projects_dir.is_empty() { "Default (data/projects)".into() } else { e.effective_projects_dir.clone() })
-                                prop:value=move || prefs.with(|p| p.projects_dir.clone().unwrap_or_default())
-                                on:input=move |e| { let v = event_target_value(&e); prefs.update(|p| p.projects_dir = (!v.trim().is_empty()).then_some(v)); }/>
-                            <button type="button" on:click=move |_| pick("Projects folder")>"Browse…"</button>
-                            <button type="button" on:click=move |_| prefs.update(|p| p.projects_dir = None)>"Default"</button>
-                        </div>
-                        <label for="prefs-temp-dir">"Temp folder"</label>
-                        <div class="folder-row">
-                            <input id="prefs-temp-dir" type="text"
-                                placeholder=move || effective.with(|e| if e.effective_temp_dir.is_empty() { "Default (data/temp)".into() } else { e.effective_temp_dir.clone() })
-                                prop:value=move || prefs.with(|p| p.temp_dir.clone().unwrap_or_default())
-                                on:input=move |e| { let v = event_target_value(&e); prefs.update(|p| p.temp_dir = (!v.trim().is_empty()).then_some(v)); }/>
-                            <button type="button" on:click=move |_| pick("Temp folder")>"Browse…"</button>
-                            <button type="button" on:click=move |_| prefs.update(|p| p.temp_dir = None)>"Default"</button>
-                        </div>
-                        <label for="prefs-cache-dir">"Preview & cache folder"</label>
-                        <div class="folder-row">
-                            <input id="prefs-cache-dir" type="text"
-                                placeholder=move || effective.with(|e| if e.effective_cache_dir.is_empty() { "Default (data/cache)".into() } else { e.effective_cache_dir.clone() })
-                                prop:value=move || prefs.with(|p| p.cache_dir.clone().unwrap_or_default())
-                                on:input=move |e| { let v = event_target_value(&e); prefs.update(|p| p.cache_dir = (!v.trim().is_empty()).then_some(v)); }/>
-                            <button type="button" on:click=move |_| pick("Cache folder")>"Browse…"</button>
-                            <button type="button" on:click=move |_| prefs.update(|p| p.cache_dir = None)>"Default"</button>
-                        </div>
-                        <label for="prefs-exports-dir">"Default exports folder"</label>
-                        <div class="folder-row">
-                            <input id="prefs-exports-dir" type="text"
-                                placeholder=move || effective.with(|e| e.effective_exports_dir.clone().unwrap_or_else(|| "Default (choose on export)".into()))
-                                prop:value=move || prefs.with(|p| p.exports_dir.clone().unwrap_or_default())
-                                on:input=move |e| { let v = event_target_value(&e); prefs.update(|p| p.exports_dir = (!v.trim().is_empty()).then_some(v)); }/>
-                            <button type="button" on:click=move |_| pick("Exports folder")>"Browse…"</button>
-                            <button type="button" on:click=move |_| prefs.update(|p| p.exports_dir = None)>"Default"</button>
-                        </div>
-                        <div class="button-row" style="margin-top:8px">
-                            <button type="button" id="prefs-clear-cache" disabled=move || busy.get() on:click=clear>"Clear temp & cache"</button>
-                            <button type="button" id="prefs-reset-folders" on:click=reset_folders>"Reset all to defaults"</button>
-                        </div>
-                        <Show when=move || cache.with(|c| c.files > 0)>
-                            <p class="hint mono">{move || cache.with(|c| format!("{} cached files ({}) · {} / {}", c.files, fmt_bytes(c.bytes), c.cache_dir, c.temp_dir))}</p>
+                                <h3>"Color palette"</h3>
+                                <div class="swatch-grid">
+                                    {PALETTES.into_iter().map(|(id, label, bg)| view! {
+                                        <button type="button" id=format!("prefs-palette-{id}") class="swatch-card"
+                                            aria-pressed=move || (ui.studio.palette.get() == id).to_string()
+                                            on:click=move |_| {
+                                                ui.set_palette(id);
+                                                prefs.update(|p| p.palette = id.into());
+                                            }>
+                                            <span class="swatch-box" style=format!("background:{bg}") aria-hidden="true"></span>
+                                            <span class="swatch-label">{label}</span>
+                                            <Show when=move || ui.studio.palette.get() == id><CheckIcon/></Show>
+                                        </button>
+                                    }).collect_view()}
+                                </div>
+
+                                <h3>"Accent color"</h3>
+                                <div class="swatch-grid">
+                                    {ACCENTS.into_iter().map(|(id, label, color)| view! {
+                                        <button type="button" id=format!("prefs-accent-{id}") class="swatch-card"
+                                            aria-pressed=move || (ui.studio.accent.get() == id).to_string()
+                                            on:click=move |_| {
+                                                ui.set_accent(id);
+                                                prefs.update(|p| p.accent = id.into());
+                                            }>
+                                            <span class="swatch-box" style=format!("background:{color}") aria-hidden="true"></span>
+                                            <span class="swatch-label">{label}</span>
+                                            <Show when=move || ui.studio.accent.get() == id><CheckIcon/></Show>
+                                        </button>
+                                    }).collect_view()}
+                                </div>
+
+                                <h3>"Interface font size"</h3>
+                                <p class="hint">"ArtCraft Inter, Archivo, and Geist Mono scale proportionally across every panel."</p>
+                                <div class="font-size-row">
+                                    <input id="prefs-font-size" type="range" min="12" max="18" step="1"
+                                        aria-label="Interface font size in pixels"
+                                        prop:value=move || ui.studio.font_size.get().to_string()
+                                        on:input=move |e| {
+                                            if let Ok(px) = event_target_value(&e).parse::<u16>() {
+                                                ui.set_font_size(px);
+                                                prefs.update(|p| p.font_size = px);
+                                            }
+                                        }/>
+                                    <output class="mono font-size-readout">{move || format!("{} px", ui.studio.font_size.get())}</output>
+                                </div>
+                                <div class="button-row">
+                                    {FONT_PRESETS.into_iter().map(|px| view! {
+                                        <button type="button" class="swatch-card font-chip"
+                                            aria-pressed=move || (ui.studio.font_size.get() == px).to_string()
+                                            on:click=move |_| {
+                                                ui.set_font_size(px);
+                                                prefs.update(|p| p.font_size = px);
+                                            }>{format!("{px} px")}</button>
+                                    }).collect_view()}
+                                </div>
+                            </section>
                         </Show>
-                    </div>
-                </Show>
 
-                <Show when=move || tab.get() == Tab::Gpu>
-                    <div role="tabpanel" aria-labelledby="prefs-tab-gpu">
-                        <label class="check">
-                            <input id="prefs-gpu-decode" type="checkbox"
-                                prop:checked=move || prefs.with(|p| p.gpu_decode)
-                                on:change=move |e| prefs.update(|p| p.gpu_decode = event_target_checked(&e))/>
-                            <span>"Use GPU hardware decoding for playback, scrubbing, and OCR extraction"</span>
-                        </label>
-                        <p class="hint">"Tries CUDA, NVDEC, D3D11VA, VideoToolbox, or VAAPI automatically. Animated GIF, APNG, and WebP always decode on CPU for frame accuracy."</p>
-                        <label class="check">
-                            <input type="checkbox"
-                                prop:checked=move || ui.config.with(|c| c.gpu_required)
-                                on:change=move |e| ui.config.update(|c| c.gpu_required = event_target_checked(&e))/>
-                            <span>"Fail fast if proven GPU acceleration is unavailable during OCR extraction"</span>
-                        </label>
-                    </div>
-                </Show>
+                        <Show when=move || tab.get() == Tab::Workspace>
+                            <section role="tabpanel" aria-labelledby="prefs-tab-workspace" class="prefs-pane">
+                                <h3>"Window & guides"</h3>
+                                <label class="check">
+                                    <input id="prefs-start-maximized" type="checkbox"
+                                        prop:checked=move || prefs.with(|p| p.start_maximized)
+                                        on:change=move |e| prefs.update(|p| p.start_maximized = event_target_checked(&e))/>
+                                    <span>"Open main window maximized on launch"</span>
+                                </label>
+                                <label class="check">
+                                    <input id="prefs-snap-guides" type="checkbox"
+                                        prop:checked=move || ui.studio.snap_to_guides.get()
+                                        on:change=move |e| {
+                                            let on = event_target_checked(&e);
+                                            ui.set_snap_to_guides(on);
+                                            prefs.update(|p| p.snap_to_guides = on);
+                                        }/>
+                                    <span>"Snap regions and guides magnetically while dragging"</span>
+                                </label>
+                                <label class="check">
+                                    <input id="prefs-follow-cti" type="checkbox"
+                                        prop:checked=move || ui.studio.timeline_follow_cti.get()
+                                        on:change=move |e| {
+                                            let on = event_target_checked(&e);
+                                            ui.set_timeline_follow_cti(on);
+                                            prefs.update(|p| p.timeline_follow_cti = on);
+                                        }/>
+                                    <span>"Scroll timeline automatically to follow CTI during playback"</span>
+                                </label>
+                                <label for="prefs-ruler-unit">"Default ruler unit"</label>
+                                <select id="prefs-ruler-unit"
+                                    prop:value=move || ui.studio.ruler_unit.get().code()
+                                    on:change=move |e| {
+                                        let code = event_target_value(&e);
+                                        if let Some(unit) = RulerUnit::ALL.into_iter().find(|u| u.code() == code) {
+                                            ui.studio.set_ruler_unit(unit);
+                                        }
+                                    }>
+                                    {RulerUnit::ALL.into_iter().map(|u| view! {
+                                        <option value=u.code()>{format!("{} ({})", u.label(), u.code())}</option>
+                                    }).collect_view()}
+                                </select>
+                            </section>
+                        </Show>
 
-                <Show when=move || tab.get() == Tab::Updates>
-                    <div role="tabpanel" aria-labelledby="prefs-tab-updates">
-                        <p class="mono">{concat!("Current version: v", env!("CARGO_PKG_VERSION"))}</p>
-                        <p class="hint">"Checks GitHub Releases over HTTPS only when requested. Downloads require your approval and integrity verification."</p>
-                        <div class="button-row">
-                            <button type="button" id="prefs-check-updates" disabled=move || ui.busy.get()
-                                on:click=move |_| {
-                                    ui.request::<Status>("check_updates", json!({}), move |s| ui.maintenance.set(s));
-                                }>"Check for updates"</button>
+                        <Show when=move || tab.get() == Tab::Folders>
+                            <section role="tabpanel" aria-labelledby="prefs-tab-folders" class="prefs-pane">
+                                <h3>"Scratch disks & folders"</h3>
+                                <p class="hint">"Leave blank to use default app data folders."</p>
+                                <label for="prefs-projects-dir">"Projects folder"</label>
+                                <div class="folder-row">
+                                    <input id="prefs-projects-dir" type="text"
+                                        placeholder=move || effective.with(|e| if e.effective_projects_dir.is_empty() { "Default (data/projects)".into() } else { e.effective_projects_dir.clone() })
+                                        prop:value=move || prefs.with(|p| p.projects_dir.clone().unwrap_or_default())
+                                        on:input=move |e| { let v = event_target_value(&e); prefs.update(|p| p.projects_dir = (!v.trim().is_empty()).then_some(v)); }/>
+                                    <button type="button" on:click=move |_| pick("Projects folder")>"Browse…"</button>
+                                    <button type="button" on:click=move |_| prefs.update(|p| p.projects_dir = None)>"Default"</button>
+                                </div>
+                                <label for="prefs-temp-dir">"Temp folder"</label>
+                                <div class="folder-row">
+                                    <input id="prefs-temp-dir" type="text"
+                                        placeholder=move || effective.with(|e| if e.effective_temp_dir.is_empty() { "Default (data/temp)".into() } else { e.effective_temp_dir.clone() })
+                                        prop:value=move || prefs.with(|p| p.temp_dir.clone().unwrap_or_default())
+                                        on:input=move |e| { let v = event_target_value(&e); prefs.update(|p| p.temp_dir = (!v.trim().is_empty()).then_some(v)); }/>
+                                    <button type="button" on:click=move |_| pick("Temp folder")>"Browse…"</button>
+                                    <button type="button" on:click=move |_| prefs.update(|p| p.temp_dir = None)>"Default"</button>
+                                </div>
+                                <label for="prefs-cache-dir">"Preview & cache folder"</label>
+                                <div class="folder-row">
+                                    <input id="prefs-cache-dir" type="text"
+                                        placeholder=move || effective.with(|e| if e.effective_cache_dir.is_empty() { "Default (data/cache)".into() } else { e.effective_cache_dir.clone() })
+                                        prop:value=move || prefs.with(|p| p.cache_dir.clone().unwrap_or_default())
+                                        on:input=move |e| { let v = event_target_value(&e); prefs.update(|p| p.cache_dir = (!v.trim().is_empty()).then_some(v)); }/>
+                                    <button type="button" on:click=move |_| pick("Cache folder")>"Browse…"</button>
+                                    <button type="button" on:click=move |_| prefs.update(|p| p.cache_dir = None)>"Default"</button>
+                                </div>
+                                <label for="prefs-exports-dir">"Default exports folder"</label>
+                                <div class="folder-row">
+                                    <input id="prefs-exports-dir" type="text"
+                                        placeholder=move || effective.with(|e| e.effective_exports_dir.clone().unwrap_or_else(|| "Choose on export".into()))
+                                        prop:value=move || prefs.with(|p| p.exports_dir.clone().unwrap_or_default())
+                                        on:input=move |e| { let v = event_target_value(&e); prefs.update(|p| p.exports_dir = (!v.trim().is_empty()).then_some(v)); }/>
+                                    <button type="button" on:click=move |_| pick("Exports folder")>"Browse…"</button>
+                                    <button type="button" on:click=move |_| prefs.update(|p| p.exports_dir = None)>"Default"</button>
+                                </div>
+                                <div class="button-row" style="margin-top:10px">
+                                    <button type="button" id="prefs-clear-cache" disabled=move || busy.get() on:click=clear>"Clear temp & cache"</button>
+                                    <button type="button" id="prefs-reset-folders" on:click=move |_| {
+                                        prefs.update(|p| { p.projects_dir = None; p.temp_dir = None; p.cache_dir = None; p.exports_dir = None; });
+                                        status_msg.set("Folders reset to defaults. Save to apply.".into());
+                                    }>"Reset folders"</button>
+                                </div>
+                                <Show when=move || cache.with(|c| c.files > 0)>
+                                    <p class="hint mono">{move || cache.with(|c| format!("{} cached files ({}) · {} / {}", c.files, fmt_bytes(c.bytes), c.cache_dir, c.temp_dir))}</p>
+                                </Show>
+                            </section>
+                        </Show>
+
+                        <Show when=move || tab.get() == Tab::Gpu>
+                            <section role="tabpanel" aria-labelledby="prefs-tab-gpu" class="prefs-pane">
+                                <h3>"Hardware acceleration"</h3>
+                                <label class="check">
+                                    <input id="prefs-gpu-decode" type="checkbox"
+                                        prop:checked=move || prefs.with(|p| p.gpu_decode)
+                                        on:change=move |e| prefs.update(|p| p.gpu_decode = event_target_checked(&e))/>
+                                    <span>"Use GPU hardware decoding for playback, scrubbing, and OCR"</span>
+                                </label>
+                                <p class="hint">"Tries CUDA, NVDEC, D3D11VA, VideoToolbox, or VAAPI automatically. Animated GIF, APNG, and WebP always decode on CPU."</p>
+                                <label class="check">
+                                    <input type="checkbox"
+                                        prop:checked=move || ui.config.with(|c| c.gpu_required)
+                                        on:change=move |e| ui.config.update(|c| c.gpu_required = event_target_checked(&e))/>
+                                    <span>"Require verified GPU acceleration for OCR extraction"</span>
+                                </label>
+                            </section>
+                        </Show>
+
+                        <Show when=move || tab.get() == Tab::Updates>
+                            <section role="tabpanel" aria-labelledby="prefs-tab-updates" class="prefs-pane">
+                                <h3>"Software updates"</h3>
+                                <p class="mono">{concat!("Current version: v", env!("CARGO_PKG_VERSION"))}</p>
+                                <p class="hint">"Checks GitHub Releases over HTTPS only when requested. Downloads and installs always ask first."</p>
+                                <div class="button-row">
+                                    <button type="button" id="prefs-check-updates" disabled=move || ui.busy.get()
+                                        on:click=move |_| { ui.request::<Status>("check_updates", json!({}), move |s| ui.maintenance.set(s)); }>
+                                        "Check for updates"
+                                    </button>
+                                </div>
+                                <p class="hint" role="status">{move || ui.maintenance.with(|s| s.message.clone())}</p>
+                            </section>
+                        </Show>
+
+                        <Show when=move || !status_msg.with(String::is_empty)>
+                            <p class="hint prefs-status" role="status">{move || status_msg.get()}</p>
+                        </Show>
+                        <div class="dialog-actions prefs-footer">
+                            <button type="button" id="prefs-save" class="primary" disabled=move || busy.get() on:click=move |_| save()>"Save changes"</button>
+                            <button type="button" on:click=move |_| visible.set(false)>"Close"</button>
                         </div>
-                        <p class="hint" role="status">{move || ui.maintenance.with(|s| s.message.clone())}</p>
                     </div>
-                </Show>
-
-                <Show when=move || !status_msg.with(String::is_empty)>
-                    <p class="hint" role="status">{move || status_msg.get()}</p>
-                </Show>
-                <div class="dialog-actions">
-                    <button type="button" id="prefs-save" class="primary" disabled=move || busy.get() on:click=move |_| save()>"Save"</button>
-                    <button type="button" on:click=move |_| visible.set(false)>"Close"</button>
                 </div>
             </StudioDialog>
         }

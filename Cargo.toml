@@ -5,15 +5,15 @@ exclude = [".ci-work"]
 default-members = ["crates/core", "crates/app", "crates/cli", "xtask"]
 
 [workspace.package]
-version = "0.9.2"
+version = "0.9.3"
 edition = "2024"
 rust-version = "1.100.1"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/KiaroSama/Numera-Video-Sub-Finder"
 
 [workspace.dependencies]
-nvsf-core = { path = "crates/core", version = "=0.9.2" }
-nvsf-app = { path = "crates/app", version = "=0.9.2" }
+nvsf-core = { path = "crates/core", version = "=0.9.3" }
+nvsf-app = { path = "crates/app", version = "=0.9.3" }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
 thiserror = "=2.0.24"

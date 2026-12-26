@@ -81,21 +81,45 @@ pub fn mount() {
             &wasm_bindgen::JsValue::TRUE,
         );
     }
-    let saved = web_sys::window()
-        .and_then(|w| w.local_storage().ok().flatten())
-        .and_then(|s| s.get_item("nvsf-theme").ok().flatten());
-    let theme = helpers::resolve_theme(saved.as_deref(), true).to_string();
-    let accent = web_sys::window()
-        .and_then(|w| w.local_storage().ok().flatten())
-        .and_then(|s| s.get_item("nvsf-accent").ok().flatten())
-        .filter(|v| v == "blue")
+    let storage = web_sys::window().and_then(|w| w.local_storage().ok().flatten());
+    let read = |k: &str| storage.as_ref().and_then(|s| s.get_item(k).ok().flatten());
+    let theme = helpers::resolve_theme(read("nvsf-theme").as_deref(), true).to_string();
+    let surface = read("nvsf-surface")
+        .filter(|v| matches!(v.as_str(), "black" | "dark" | "medium-gray" | "light"))
+        .unwrap_or_else(|| if theme == "light" { "light" } else { "dark" }.into());
+    let palette = read("nvsf-palette")
+        .filter(|v| {
+            matches!(
+                v.as_str(),
+                "graphite" | "nord" | "tokyo-night" | "warm" | "high-contrast"
+            )
+        })
+        .unwrap_or_else(|| "graphite".into());
+    let accent = read("nvsf-accent")
+        .filter(|v| {
+            matches!(
+                v.as_str(),
+                "crimson" | "blue" | "emerald" | "amber" | "violet"
+            )
+        })
         .unwrap_or_else(|| "crimson".into());
+    let font_size: u16 = read("nvsf-font-size")
+        .and_then(|v| v.parse::<u16>().ok())
+        .map(|v| v.clamp(12, 18))
+        .unwrap_or(14);
     if let Some(root) = web_sys::window()
         .and_then(|w| w.document())
         .and_then(|d| d.document_element())
     {
         let _ = root.set_attribute("data-theme", &theme);
+        let _ = root.set_attribute("data-surface", &surface);
+        let _ = root.set_attribute("data-palette", &palette);
         let _ = root.set_attribute("data-accent", &accent);
+        if let Ok(html) = root.dyn_into::<web_sys::HtmlElement>() {
+            let _ = html
+                .style()
+                .set_property("--ui-font-size", &format!("{font_size}px"));
+        }
     }
     mount_trace("before-mount");
     leptos::mount::mount_to_body(move || view! {<App initial_theme=theme.clone()/>});
@@ -223,9 +247,26 @@ fn listen_native(ui: Ui, drop_ready: RwSignal<bool>, initial_theme: String) {
             Err(error) => ui.error.set(Some(error)),
         }
         if let Ok(val) = ipc::call::<serde_json::Value>("get_preferences", json!({})).await
-            && let Some(accent) = val["preferences"]["accent"].as_str()
+            && let Some(p) = val.get("preferences")
         {
-            ui.set_accent(accent);
+            if let Some(surface) = p["surface"].as_str() {
+                ui.set_surface(surface);
+            }
+            if let Some(palette) = p["palette"].as_str() {
+                ui.set_palette(palette);
+            }
+            if let Some(accent) = p["accent"].as_str() {
+                ui.set_accent(accent);
+            }
+            if let Some(font_size) = p["font_size"].as_u64() {
+                ui.set_font_size(font_size as u16);
+            }
+            if let Some(snap) = p["snap_to_guides"].as_bool() {
+                ui.set_snap_to_guides(snap);
+            }
+            if let Some(follow) = p["timeline_follow_cti"].as_bool() {
+                ui.set_timeline_follow_cti(follow);
+            }
         }
     });
     on_cleanup(move || {
@@ -244,11 +285,27 @@ fn listen_native(ui: Ui, drop_ready: RwSignal<bool>, initial_theme: String) {
 #[component]
 fn App(initial_theme: String) -> impl IntoView {
     let ui = Ui::new(initial_theme.clone());
-    if let Some(saved_accent) = web_sys::window()
-        .and_then(|w| w.local_storage().ok().flatten())
-        .and_then(|s| s.get_item("nvsf-accent").ok().flatten())
-    {
-        ui.set_accent(&saved_accent);
+    if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+        if let Ok(Some(v)) = storage.get_item("nvsf-surface") {
+            ui.set_surface(&v);
+        }
+        if let Ok(Some(v)) = storage.get_item("nvsf-palette") {
+            ui.set_palette(&v);
+        }
+        if let Ok(Some(v)) = storage.get_item("nvsf-accent") {
+            ui.set_accent(&v);
+        }
+        if let Ok(Some(v)) = storage.get_item("nvsf-font-size")
+            && let Ok(px) = v.parse::<u16>()
+        {
+            ui.set_font_size(px);
+        }
+        if let Ok(Some(v)) = storage.get_item("nvsf-snap-guides") {
+            ui.set_snap_to_guides(v != "false");
+        }
+        if let Ok(Some(v)) = storage.get_item("nvsf-follow-cti") {
+            ui.set_timeline_follow_cti(v != "false");
+        }
     }
     let drop_ready = RwSignal::new(false);
     crate::maintenance::watch(ui);

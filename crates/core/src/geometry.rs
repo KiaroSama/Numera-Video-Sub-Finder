@@ -115,23 +115,20 @@ impl Rect {
 fn parse_window(raw: &str) -> Result<(Option<u64>, Option<u64>)> {
     let (start_raw, end_raw) = raw
         .split_once("..")
-        .ok_or_else(|| Error::Invalid("region timing expects @START_MS..END_MS".into()))?;
+        .ok_or_else(|| Error::Invalid("region timing expects @START..END".into()))?;
     let parse_opt = |part: &str| -> Result<Option<u64>> {
         let trimmed = part.trim();
         if trimmed.is_empty() {
             Ok(None)
         } else {
-            trimmed
-                .parse::<u64>()
-                .map(Some)
-                .map_err(|_| Error::Invalid("region timing bounds must be whole ms".into()))
+            crate::time::parse_flexible_timecode(trimmed).map(Some)
         }
     };
     let start_ms = parse_opt(start_raw)?;
     let end_ms = parse_opt(end_raw)?;
     if start_ms.is_none() && end_ms.is_none() {
         return Err(Error::Invalid(
-            "region timing must specify start_ms and/or end_ms".into(),
+            "region timing must specify start and/or end".into(),
         ));
     }
     Ok((start_ms, end_ms))

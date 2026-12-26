@@ -2,7 +2,7 @@
 
 Exact command, flag, JSON output, and exit-code specification for `nvsf` (`crates/cli/`).
 
-Requires nvsf CLI v0.9.2 on 64-bit Windows or Linux.
+Requires nvsf CLI v0.9.3 on 64-bit Windows or Linux.
 
 The CLI skill is available for Claude Code, Codex, Cursor, Antigravity and Agent Plugins 1.0 hosts. See the [agent plugin installation guide](../../../docs/installation.md#agent-plugins). The skill uses the local `nvsf` executable and needs no MCP server.
 
@@ -81,7 +81,7 @@ Checks CLI version, build commit SHA, OS/architecture, paths, native runtime dia
 Stdout JSON:
 ```json
 {
-  "version": "0.9.2",
+  "version": "0.9.3",
   "source_sha": "...",
   "os": "windows",
   "architecture": "x86_64",
@@ -132,7 +132,7 @@ Prints a JSON array of all 30 supported video and animated image extensions (`mp
 
 ### `nvsf languages <SUBCOMMAND>`
 
-- `languages list`: JSON array of language pack statuses.
+- `languages list`: JSON array of 123 alphabetically sorted language pack statuses (`code`, `iso_code`, `name`, `native_name`, `installed`, `verified`, `bytes`, `primary`, `message`).
 - `languages install <CODE>`: downloads and hash-verifies a language pack from the official catalog.
 - `languages verify <CODE>`: verifies installed language pack hashes.
 - `languages import <CODE> <PATH>`: imports a language pack file.
@@ -404,9 +404,9 @@ Official releases cover `windows-x64`, `windows-arm64`, `linux-x64`, and `linux-
 - `nvsf updates config --enabled <true|false>`: updates `updates.json` preference.
 - `nvsf updates download --token <TOKEN> --consent [--output <PATH>] [--overwrite]`: fails closed without `--consent` (exit `3`). Downloads the official GitHub release asset to a staging file, verifies byte size, SHA-256, minisign artifact signature, and target binary header before writing to `--output` (or `<data-root>/cache/updates/<filename>`).
 - `nvsf updates verify --token <TOKEN> [--file <PATH>]` or `nvsf updates verify --file <PATH> --signature <SIG_OR_PATH> --version <SEMVER> [--sha256 <HEX>] [--target <TARGET>]`: verifies SHA-256, minisign signature, and optional target header offline.
-- `nvsf preferences get`: returns `{"schema", "update_checks_enabled", "last_update_attempt", "accent", "projects_dir", "temp_dir", "cache_dir", "exports_dir", "gpu_decode", "data_root"}`.
-- `nvsf preferences set [--update-checks <true|false>] [--reset-last-attempt] [--accent crimson|blue] [--projects-dir <DIR>] [--temp-dir <DIR>] [--cache-dir <DIR>] [--exports-dir <DIR>] [--gpu-decode <true|false>]`: updates `<data-root>/updates.json`.
-- `nvsf preferences reset`: resets folder overrides, accent (`crimson`), and GPU decode (`true`) to defaults.
+- `nvsf preferences get`: returns `{"schema", "update_checks_enabled", "last_update_attempt", "theme", "surface", "palette", "accent", "font_size", "snap_to_guides", "timeline_follow_cti", "start_maximized", "projects_dir", "temp_dir", "cache_dir", "exports_dir", "gpu_decode", "data_root"}`.
+- `nvsf preferences set [--update-checks <true|false>] [--reset-last-attempt] [--theme dark|light] [--surface black|dark|medium-gray|light] [--palette graphite|nord|tokyo-night|warm|high-contrast] [--accent crimson|blue|emerald|amber|violet] [--font-size 12..18] [--snap-to-guides <true|false>] [--timeline-follow-cti <true|false>] [--start-maximized <true|false>] [--projects-dir <DIR>] [--temp-dir <DIR>] [--cache-dir <DIR>] [--exports-dir <DIR>] [--gpu-decode <true|false>]`: updates `<data-root>/updates.json`.
+- `nvsf preferences reset`: resets folder overrides, theme (`dark`), surface (`dark`), palette (`graphite`), accent (`crimson`), font size (`14`), snapping (`true`), follow-CTI (`true`), start-maximized (`true`), and GPU decode (`true`) to defaults.
 - `nvsf cache status`: prints `{"files", "bytes", "temp_dir", "cache_dir"}`.
 - `nvsf cache clear`: deletes disposable files inside `cache` and `temp` (never touching `models`, `projects`, or logs) and prints `{"cleared_files", "cleared_bytes", "temp_dir", "cache_dir"}`.
 

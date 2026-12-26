@@ -22,11 +22,11 @@ Cue IDs are unique within a project. Original OCR is kept separately from edited
 
 Native close and application exit use the same host-owned handshake: freeze WebView input, acknowledge actual Rust UI dirty/draft/revision/busy state, obtain discard consent when needed, recheck that state and then perform bounded shutdown. Missing or changed acknowledgements preserve the open workspace. Completed extraction projects wait in UI state until a deferred close returns control; global save/undo cannot mutate the review while consent is pending.
 
-## Studio v4
+## Desktop Studio workspace
 
-The Leptos preview keeps the resizable left rail, playback rate and rulers in UI state. Select moves or resizes existing regions; Region creates them. The canvas converts pointer positions to normalized source coordinates, so fitting, zooming from 1% to 10000%, panning and changing ruler units do not change a region. Shift locks the aspect ratio when resizing; Alt keeps the center fixed. The seven ruler units and user guides affect the preview only. The speed slider controls playback, and **Help > Donate** opens a separate dialog.
+The Leptos preview keeps the resizable left tools rail, playback rate, rulers, and full-viewport guides in UI state. `Select Tool` moves or resizes existing regions; `Region Tool` creates them. The canvas converts pointer positions to normalized source coordinates, so fitting, zooming from 1% to 10000%, panning, and changing ruler units do not change a region. Shift locks the aspect ratio when resizing; Alt keeps the center fixed. Guides drag from all four edges across the frame and pasteboard with optional magnetic snapping (bypassed with Ctrl), toggled from Preferences or the View menu. The workspace uses ArtCraft SIL OFL-1.1 variable fonts (`Inter`, `Archivo`, `Geist Mono`), Photoshop-style 4-surface × 5-palette × 5-accent themes, and scalable font sizing (`12..=18 px`). **Help > Donate** opens a separate dialog.
 
-The Premiere-style timeline edits OCR spans on the source clock. The GUI and CLI use the same checked segment contract for OCR, inverted OCR and skipped spans. Inversion changes the pixels sent to OCR without altering source media. The preview can show that inversion separately from the stored frame.
+The Premiere-style timeline edits OCR spans and timed region/exclusion layers on the source clock using `HH:MM:SS.mmm` timecodes. A high-contrast Blue CTI uses hysteresis axis-locking so horizontal drags scrub smoothly while steeper vertical drags zoom gently, auto-centering the CTI on zoom with an optional **Follow CTI** scroll mode. The GUI and CLI use the same checked segment and `Preferences` contracts for OCR, inverted OCR, skipped spans, theme/palette/surface/font preferences, and alphabetical 123-language ISO metadata. Inversion changes the pixels sent to OCR without altering source media.
 
 ## Native admission and maintenance
 

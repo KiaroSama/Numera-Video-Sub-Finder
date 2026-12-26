@@ -104,7 +104,41 @@ pub fn db_regions(
 }
 
 pub fn signature(image: &RgbImage) -> Vec<u8> {
-    image::imageops::resize(image, 64, 16, image::imageops::FilterType::Triangle).into_raw()
+    const DST_W: usize = 64;
+    const DST_H: usize = 16;
+    let src_w = image.width() as usize;
+    let src_h = image.height() as usize;
+    let mut out = vec![0u8; DST_W * DST_H * 3];
+    if src_w == 0 || src_h == 0 {
+        return out;
+    }
+    let raw = image.as_raw();
+    let stride = src_w * 3;
+    for dy in 0..DST_H {
+        let y0 = dy * src_h / DST_H;
+        let y1 = ((dy + 1) * src_h / DST_H).max(y0 + 1).min(src_h);
+        for dx in 0..DST_W {
+            let x0 = dx * src_w / DST_W;
+            let x1 = ((dx + 1) * src_w / DST_W).max(x0 + 1).min(src_w);
+            let mut sum = [0u64; 3];
+            let mut count = 0u64;
+            for sy in y0..y1 {
+                let row = sy * stride;
+                for sx in x0..x1 {
+                    let i = row + sx * 3;
+                    sum[0] += u64::from(raw[i]);
+                    sum[1] += u64::from(raw[i + 1]);
+                    sum[2] += u64::from(raw[i + 2]);
+                    count += 1;
+                }
+            }
+            let dst = (dy * DST_W + dx) * 3;
+            out[dst] = (sum[0] / count) as u8;
+            out[dst + 1] = (sum[1] / count) as u8;
+            out[dst + 2] = (sum[2] / count) as u8;
+        }
+    }
+    out
 }
 
 pub fn changed(a: &[u8], b: &[u8], threshold: f32) -> bool {

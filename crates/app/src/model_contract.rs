@@ -223,7 +223,7 @@ mod tests {
 
     #[test]
     fn detector_profile_rejects_changed_pixel_and_postprocess_declarations() {
-        let original = models::metadata("det").unwrap();
+        let original = models::metadata("det").unwrap().replace("\r\n", "\n");
         for (from, to) in [
             ("PP-OCRv5_mobile_det", "other-det"),
             ("img_mode: BGR", "img_mode: RGB"),
@@ -259,7 +259,7 @@ mod tests {
 
     #[test]
     fn recognizer_profile_rejects_shape_decoder_dictionary_and_order_changes() {
-        let original = models::metadata("fa").unwrap();
+        let original = models::metadata("fa").unwrap().replace("\r\n", "\n");
         for (from, to) in [
             ("      - 48\n", "      - 32\n"),
             ("name: CTCLabelDecode", "name: AttentionDecode"),

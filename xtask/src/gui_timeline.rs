@@ -4,6 +4,7 @@ use std::path::Path;
 
 const IDLE: &str =
     "return document.querySelector('.preview-shell')?.getAttribute('aria-busy')==='false';";
+const TO_MS_JS: &str = r"const toMs=v=>{const s=String(v||'').trim();if(!s)return NaN;if(/^\d+$/.test(s))return Number(s);const m=s.match(/^(\d+):(\d+):(\d+)(?:\.(\d+))?$/);return m?((+m[1]*3600+ +m[2]*60+ +m[3])*1000+Number((m[4]||'0').padEnd(3,'0').slice(0,3))):NaN;};";
 
 fn seek(driver: &Driver, at_ms: u64) -> Result<()> {
     driver.script(&format!("const input=document.querySelector('#preview-timeline');input.value=String({at_ms});input.dispatchEvent(new Event('change',{{bubbles:true}}));return true;"))?;
@@ -11,7 +12,7 @@ fn seek(driver: &Driver, at_ms: u64) -> Result<()> {
 }
 
 fn selected(driver: &Driver) -> Result<Value> {
-    driver.script("return {start:Number(document.querySelector('#timeline-start').value),end:Number(document.querySelector('#timeline-end').value),selection:document.querySelector('#timeline-selection').value};")
+    driver.script(&format!("{TO_MS_JS}return {{start:toMs(document.querySelector('#timeline-start').value),end:toMs(document.querySelector('#timeline-end').value),selection:document.querySelector('#timeline-selection').value}};"))
 }
 
 fn key(driver: &Driver, selector: &str, key: &str) -> Result<Value> {
@@ -290,7 +291,7 @@ fn source_timing(driver: &Driver) -> Result<Value> {
                 selected_start:document.querySelector('#timeline-start').value,
                 selected_end:document.querySelector('#timeline-end').value,
                 selected_enabled:document.querySelector('#timeline-enabled').checked},
-            range:{start_ms:Number(document.querySelector('#range-start').value),end_ms:end===''?null:Number(end)},
+            range:{start_ms:(()=>{const s=String(document.querySelector('#range-start').value||'').trim();if(/^\d+$/.test(s))return Number(s);const m=s.match(/^(\d+):(\d+):(\d+)(?:\.(\d+))?$/);return m?((+m[1]*3600+ +m[2]*60+ +m[3])*1000+Number((m[4]||'0').padEnd(3,'0').slice(0,3))):NaN;})(),end_ms:end===''?null:(()=>{const s=String(end).trim();if(/^\d+$/.test(s))return Number(s);const m=s.match(/^(\d+):(\d+):(\d+)(?:\.(\d+))?$/);return m?((+m[1]*3600+ +m[2]*60+ +m[3])*1000+Number((m[4]||'0').padEnd(3,'0').slice(0,3))):NaN;})()},
             position_ms:Number(position.value),preview_inverted:document.querySelector('.frame.editable').getAttribute('data-ocr-inverted')==='true',
             save_label:document.querySelector('#header-save').getAttribute('aria-label'),
             undo_disabled:document.querySelector('#header-undo').disabled,redo_disabled:document.querySelector('#header-redo').disabled,
@@ -328,7 +329,7 @@ pub fn verify_raw_source_reset(driver: &Driver, output: &Path) -> Result<Value> 
     }
     driver.click("#timeline-invert")?;
     seek(driver, 3000)?;
-    driver.wait("return document.querySelector('#timeline-start').value==='2000'&&document.querySelector('#timeline-end').value==='5000'&&document.querySelector('#range-start').value==='2000'&&document.querySelector('#range-end').value==='5000'&&document.querySelector('#timeline-enabled').checked&&document.querySelector('#timeline-invert').checked&&document.querySelector('.frame.editable').getAttribute('data-ocr-inverted')==='true'&&document.querySelector('#header-save').getAttribute('aria-label')==='Save unsaved changes';",5)?;
+    driver.wait("return document.querySelector('#timeline-start').value==='00:00:02.000'&&document.querySelector('#timeline-end').value==='00:00:05.000'&&document.querySelector('#range-start').value==='00:00:02.000'&&document.querySelector('#range-end').value==='00:00:05.000'&&document.querySelector('#timeline-enabled').checked&&document.querySelector('#timeline-invert').checked&&document.querySelector('.frame.editable').getAttribute('data-ocr-inverted')==='true'&&document.querySelector('#header-save').getAttribute('aria-label')==='Save unsaved changes';",5)?;
     let before = source_timing(driver)?;
     if before["settings"] != initial["settings"]
         || before["settings"]["regions"]
@@ -343,7 +344,7 @@ pub fn verify_raw_source_reset(driver: &Driver, output: &Path) -> Result<Value> 
 
     // Keep this native fixture grant out of layout measurements; source admission is real.
     driver.script("const button=document.querySelector('[data-testid=e2e-load-raw-contrast]');if(!button||button.disabled)throw new Error('Raw-source fixture admission unavailable');button.click();return true;")?;
-    driver.wait("const image=document.querySelector('.source-frame');return image?.complete&&image.naturalWidth===320&&image.naturalHeight===240&&document.querySelector('.preview-shell')?.getAttribute('aria-busy')==='false'&&document.querySelector('[data-testid=e2e-load-raw-contrast]')?.disabled===false&&document.querySelectorAll('.ocr-timeline-segment').length===0&&document.querySelector('#range-start').value==='0'&&document.querySelector('#range-end').value===''&&document.querySelector('#preview-timeline').value==='0'&&document.querySelector('.frame.editable').getAttribute('data-ocr-inverted')==='false'&&document.querySelector('#header-save').getAttribute('aria-label')==='Save'&&document.querySelector('#header-undo').disabled&&document.querySelector('#header-redo').disabled;",15)?;
+    driver.wait("const image=document.querySelector('.source-frame');return image?.complete&&image.naturalWidth===320&&image.naturalHeight===240&&document.querySelector('.preview-shell')?.getAttribute('aria-busy')==='false'&&document.querySelector('[data-testid=e2e-load-raw-contrast]')?.disabled===false&&document.querySelectorAll('.ocr-timeline-segment').length===0&&document.querySelector('#range-start').value==='00:00:00.000'&&document.querySelector('#range-end').value===''&&document.querySelector('#preview-timeline').value==='0'&&document.querySelector('.frame.editable').getAttribute('data-ocr-inverted')==='false'&&document.querySelector('#header-save').getAttribute('aria-label')==='Save'&&document.querySelector('#header-undo').disabled&&document.querySelector('#header-redo').disabled;",15)?;
     let after = source_timing(driver)?;
     if after["source"]["name"] != "source-a.mp4"
         || after["source"]["duration_ms"] != 1000
@@ -441,7 +442,7 @@ pub fn verify(driver: &Driver, output: &Path) -> Result<()> {
         -0.1,
         false,
     )?;
-    driver.wait(&format!("return Number(document.querySelector('#timeline-end').value)<{}&&!document.querySelector('#ocr-timeline-editor').classList.contains('dragging');", before_trim["end"]), 5)?;
+    driver.wait(&format!("{TO_MS_JS}return toMs(document.querySelector('#timeline-end').value)<{}&&!document.querySelector('#ocr-timeline-editor').classList.contains('dragging');", before_trim["end"]), 5)?;
     let trimmed = selected(driver)?;
     if trimmed["start"] != 0 || trimmed["end"].as_u64().unwrap_or(0) < 1000 {
         return Err(format!("Trim did not preserve a positive source interval: {trimmed}").into());
@@ -449,7 +450,7 @@ pub fn verify(driver: &Driver, output: &Path) -> Result<()> {
     driver.click("#header-undo")?;
     driver.wait(
         &format!(
-            "return Number(document.querySelector('#timeline-end').value)==={};",
+            "{TO_MS_JS}return toMs(document.querySelector('#timeline-end').value)==={};",
             before_trim["end"]
         ),
         5,
@@ -457,13 +458,13 @@ pub fn verify(driver: &Driver, output: &Path) -> Result<()> {
     driver.click("#header-redo")?;
     driver.wait(
         &format!(
-            "return Number(document.querySelector('#timeline-end').value)==={};",
+            "{TO_MS_JS}return toMs(document.querySelector('#timeline-end').value)==={};",
             trimmed["end"]
         ),
         5,
     )?;
     let moved_drag = drag(driver, ".ocr-timeline-segment", 0.05, false)?;
-    driver.wait("return Number(document.querySelector('#timeline-start').value)>0&&!document.querySelector('#ocr-timeline-editor').classList.contains('dragging');",5)?;
+    driver.wait(&format!("{TO_MS_JS}return toMs(document.querySelector('#timeline-start').value)>0&&!document.querySelector('#ocr-timeline-editor').classList.contains('dragging');"),5)?;
     let moved = selected(driver)?;
     if moved["end"]
         .as_u64()
@@ -517,7 +518,7 @@ pub fn verify(driver: &Driver, output: &Path) -> Result<()> {
         seek(driver, end)?;
         driver.click("#set-end")?;
         driver.click("#timeline-add")?;
-        driver.wait(&format!("return Number(document.querySelector('#timeline-start').value)==={start}&&Number(document.querySelector('#timeline-end').value)==={end};"),5)?;
+        driver.wait(&format!("{TO_MS_JS}return toMs(document.querySelector('#timeline-start').value)==={start}&&toMs(document.querySelector('#timeline-end').value)==={end};"),5)?;
     }
     let marks = driver.script("return {segments:document.querySelectorAll('.ocr-timeline-segment').length,globalStart:document.querySelector('#range-start').value,globalEnd:document.querySelector('#range-end').value};")?;
     if marks["segments"] != 2
@@ -530,7 +531,7 @@ pub fn verify(driver: &Driver, output: &Path) -> Result<()> {
         .into());
     }
     driver.script("const input=document.querySelector('#timeline-start');input.value='1000';input.dispatchEvent(new Event('change',{bubbles:true}));return true;")?;
-    driver.wait("return document.querySelector('#timeline-start').value==='3000'&&!!document.querySelector('[role=alert]')?.textContent;",5)?;
+    driver.wait("return document.querySelector('#timeline-start').value==='00:00:03.000'&&!!document.querySelector('[role=alert]')?.textContent;",5)?;
     driver.script("const input=document.querySelector('#timeline-start');input.value='3000';input.dispatchEvent(new Event('change',{bubbles:true}));return true;")?;
     driver.wait(
         "return !document.querySelector('[role=alert]')?.textContent;",

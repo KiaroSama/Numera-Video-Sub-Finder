@@ -139,7 +139,7 @@ Use **Save** or **Save As** after loading a video to store its setup as a `.nvsf
 
 ## Agent plugins
 
-Install `nvsf` v0.9.0 first and make it available on the agent host's `PATH`. These plugins share the same CLI skill; none needs an MCP server. Use a published tag or a checked-out source tree that contains the manifests.
+Install `nvsf` v0.9.3 first and make it available on the agent host's `PATH`. These plugins share the same CLI skill; none needs an MCP server. Use a published tag or a checked-out source tree that contains the manifests.
 
 | Host | Installation |
 | --- | --- |

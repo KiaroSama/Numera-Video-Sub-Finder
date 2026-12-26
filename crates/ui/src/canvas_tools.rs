@@ -7,28 +7,28 @@ const TOOLS: [(&str, &str, &str, CanvasTool, &str); 4] = [
     (
         "tool-select",
         "Select",
-        "Select (V)",
+        "Select Tool (V)",
         CanvasTool::Select,
         "M4 3v15l4-4 4 7 3-2-4-7h6Z",
     ),
     (
         "tool-region",
         "Region",
-        "Region (R)",
+        "Region Tool (R)",
         CanvasTool::Region,
         "M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5M9 12h6m-3-3v6",
     ),
     (
         "tool-hand",
         "Hand",
-        "Hand (H)",
+        "Hand Tool (H)",
         CanvasTool::Hand,
         "M8 13V6a1.5 1.5 0 0 1 3 0v6-8a1.5 1.5 0 0 1 3 0v8-6a1.5 1.5 0 0 1 3 0v6-3a1.5 1.5 0 0 1 3 0v6a6 6 0 0 1-6 6h-1a5 5 0 0 1-4-2l-5-5a1.5 1.5 0 0 1 2-2Z",
     ),
     (
         "zoom-tool-toggle",
         "Zoom",
-        "Zoom (Z)",
+        "Zoom Tool (Z)",
         CanvasTool::Zoom,
         "M15.5 15.5 21 21M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0Z",
     ),
@@ -96,7 +96,7 @@ pub(crate) fn CanvasTools(ui: Ui) -> impl IntoView {
             role="toolbar" aria-orientation="vertical" aria-label="Canvas tools"
             style:width=move ||format!("{}px", width.get()) on:keydown=move_focus>
             {TOOLS.into_iter().enumerate().map(|(index, (id, label, title, tool, icon))| view! {
-                <button type="button" id=id aria-label=title title=title
+                <button type="button" id=id aria-label=title title=title data-tooltip=title
                     aria-pressed=move ||(ui.studio.tool.get()==tool).to_string()
                     tabindex=move ||if active.get()==index {"0"} else {"-1"}
                     on:focus=move |_|active.set(index)
@@ -111,7 +111,7 @@ pub(crate) fn CanvasTools(ui: Ui) -> impl IntoView {
                 </button>
             }).collect_view()}
             <span class="tool-sep" role="separator" aria-hidden="true"></span>
-            <button type="button" id=FIT aria-label="Fit (Ctrl+0)" title="Fit (Ctrl+0)"
+            <button type="button" id=FIT aria-label="Fit View Tool (Ctrl+0)" title="Fit View Tool (Ctrl+0)" data-tooltip="Fit View Tool (Ctrl+0)"
                 tabindex=move ||if active.get()==TOOLS.len() {"0"} else {"-1"}
                 on:focus=move |_|active.set(TOOLS.len()) on:click=move |_|ui.studio.fit_view()>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3H3v6m12-6h6v6m0 6v6h-6m-6 0H3v-6M7 8h10v8H7Z"/></svg>

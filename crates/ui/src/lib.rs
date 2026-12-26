@@ -7,6 +7,8 @@ mod timeline_editor;
 #[cfg(target_arch = "wasm32")]
 mod timeline_gestures;
 #[cfg(any(target_arch = "wasm32", test))]
+mod timeline_layers;
+#[cfg(any(target_arch = "wasm32", test))]
 mod timeline_viewport;
 
 #[cfg(any(target_arch = "wasm32", test))]

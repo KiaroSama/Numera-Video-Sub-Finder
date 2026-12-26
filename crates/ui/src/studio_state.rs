@@ -115,7 +115,13 @@ pub(crate) struct Studio {
     pub(crate) canvas_guides: RwSignal<Vec<CanvasGuide>>,
     pub(crate) next_guide_id: RwSignal<u64>,
     pub(crate) donate_open: RwSignal<bool>,
+    pub(crate) surface: RwSignal<String>,
+    pub(crate) palette: RwSignal<String>,
     pub(crate) accent: RwSignal<String>,
+    pub(crate) font_size: RwSignal<u16>,
+    pub(crate) snap_to_guides: RwSignal<bool>,
+    pub(crate) timeline_follow_cti: RwSignal<bool>,
+    pub(crate) snapped_guide: RwSignal<Option<u64>>,
     pub(crate) preferences_open: RwSignal<bool>,
     pub(crate) tools_guide_open: RwSignal<bool>,
     pub(crate) tool: RwSignal<CanvasTool>,
@@ -163,7 +169,13 @@ impl Studio {
             canvas_guides: RwSignal::new(Vec::new()),
             next_guide_id: RwSignal::new(1),
             donate_open: RwSignal::new(false),
+            surface: RwSignal::new("dark".into()),
+            palette: RwSignal::new("graphite".into()),
             accent: RwSignal::new("crimson".into()),
+            font_size: RwSignal::new(14),
+            snap_to_guides: RwSignal::new(true),
+            timeline_follow_cti: RwSignal::new(true),
+            snapped_guide: RwSignal::new(None),
             preferences_open: RwSignal::new(false),
             tools_guide_open: RwSignal::new(false),
             tool: RwSignal::new(CanvasTool::Select),
@@ -303,10 +315,10 @@ impl Studio {
             guides.push(CanvasGuide {
                 id,
                 horizontal,
-                position: if position.is_nan() {
-                    0.0
+                position: if position.is_finite() {
+                    position.clamp(-2.0, 3.0)
                 } else {
-                    position.clamp(0.0, 1.0)
+                    0.5
                 },
             })
         });
@@ -314,12 +326,12 @@ impl Studio {
     }
 
     pub(crate) fn move_canvas_guide(self, id: u64, position: f64) {
-        if position.is_nan() {
+        if !position.is_finite() {
             return;
         }
         self.canvas_guides.update(|guides| {
             if let Some(guide) = guides.iter_mut().find(|guide| guide.id == id) {
-                guide.position = position.clamp(0.0, 1.0);
+                guide.position = position.clamp(-2.0, 3.0);
             }
         });
     }

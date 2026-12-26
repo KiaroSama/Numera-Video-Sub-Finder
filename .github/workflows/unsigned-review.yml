@@ -42,6 +42,9 @@ jobs:
       matrix: ${{ fromJSON(needs.inventory.outputs.matrix) }}
     env:
       CARGO_TERM_COLOR: always
+      MATRIX_ID: ${{ matrix.id }}
+      MATRIX_TARGET: ${{ matrix.target }}
+      MATRIX_TRIPLET: ${{ matrix.triplet }}
       CARGO_BUILD_JOBS: 2
       RUST_TEST_THREADS: 2
       OMP_NUM_THREADS: 2
@@ -112,7 +115,7 @@ jobs:
           key: native-${{ matrix.id }}-${{ matrix.runner }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'ci/native-lock.json', 'ci/ports/**', 'ci/triplets/*.cmake', 'xtask/src/ci_native*.rs') }}
       - name: Verified native dependencies and runtime
         run: |
-          & $env:CI_XTASK ci-native --target-id '${{ matrix.id }}'
+          & $env:CI_XTASK ci-native --target-id "$env:MATRIX_ID"
           if ($LASTEXITCODE -ne 0) { throw 'Native dependency provisioning failed' }
           & $env:CI_XTASK generate-icons --output crates/desktop/icons
           if ($LASTEXITCODE -ne 0) { throw 'Approved native icon generation failed' }
@@ -128,10 +131,10 @@ jobs:
           $guardArgs = @('clippy','--locked','-vv','-p','nvsf-core','-p','nvsf-app','-p','nvsf-media-native','-p','nvsf-cli','-p','xtask','--','-D','warnings')
           & $env:CI_XTASK ci-guard --name pr-clippy --wall-seconds 1200 --idle-seconds 180 --executable cargo -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'Native Rust analysis failed' }
-          $guardArgs = @('build','--locked','--release','--target','${{ matrix.target }}','-p','nvsf-media-native')
+          $guardArgs = @('build','--locked','--release','--target',"$env:MATRIX_TARGET",'-p','nvsf-media-native')
           & $env:CI_XTASK ci-guard --name pr-media-adapter --wall-seconds 1800 --idle-seconds 360 --executable cargo -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'Native media adapter build failed' }
-          & $env:CI_XTASK ci-native --target-id '${{ matrix.id }}' --stage-media-adapter
+          & $env:CI_XTASK ci-native --target-id "$env:MATRIX_ID" --stage-media-adapter
           if ($LASTEXITCODE -ne 0) { throw 'Native media adapter staging failed' }
       - name: CLI and pinned frontend tools
         timeout-minutes: 55
@@ -170,7 +173,7 @@ jobs:
       - name: Every existing Rust suite with nonzero evidence
         timeout-minutes: 45
         run: |
-          & $env:CI_XTASK ci-tests --target-id '${{ matrix.id }}'
+          & $env:CI_XTASK ci-tests --target-id "$env:MATRIX_ID"
           if ($LASTEXITCODE -ne 0) { throw 'Required Rust suites failed' }
       - name: Actual Rust media FFI AddressSanitizer admission
         if: matrix.id == 'linux-x64'
@@ -186,7 +189,7 @@ jobs:
           $guardArgs = @('runtime-models','--data-root','.ci-work/data')
           & $env:CI_XTASK ci-guard --name pr-models --wall-seconds 1200 --idle-seconds 240 --executable $xtask -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'Pinned model provisioning failed' }
-          $ffmpeg = "$env:GITHUB_WORKSPACE/.ci-work/native/installed/${{ matrix.triplet }}/tools/ffmpeg/ffmpeg$ext"
+          $ffmpeg = "$env:GITHUB_WORKSPACE/.ci-work/native/installed/$env:MATRIX_TRIPLET/tools/ffmpeg/ffmpeg$ext"
           $guardArgs = @('fixtures','--ffmpeg',$ffmpeg,'--output','.ci-work/fixtures')
           & $env:CI_XTASK ci-guard --name pr-fixtures --wall-seconds 120 --idle-seconds 60 --executable $xtask -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'Native fixture generation failed' }
@@ -222,7 +225,7 @@ jobs:
         run: |
           $ext = if ($IsWindows) { '.exe' } else { '' }
           $xtask = Join-Path $env:GITHUB_WORKSPACE "target/release/xtask$ext"
-          $ffmpeg = "$env:GITHUB_WORKSPACE/.ci-work/native/installed/${{ matrix.triplet }}/tools/ffmpeg/ffmpeg$ext"
+          $ffmpeg = "$env:GITHUB_WORKSPACE/.ci-work/native/installed/$env:MATRIX_TRIPLET/tools/ffmpeg/ffmpeg$ext"
           $guardArgs = @('multilingual','--cli',"$env:GITHUB_WORKSPACE/target/release/nvsf$ext",'--ffmpeg',$ffmpeg,'--data-root','.ci-work/data','--output','.ci-work/multilingual')
           & $env:CI_XTASK ci-guard --name pr-multilingual --wall-seconds 510 --idle-seconds 90 --executable $xtask -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'Actual representative multilingual OCR witness failed' }
@@ -231,7 +234,7 @@ jobs:
         timeout-minutes: 3
         run: |
           $xtask = Join-Path $env:GITHUB_WORKSPACE 'target/release/xtask'
-          $ffmpeg = "$env:GITHUB_WORKSPACE/.ci-work/native/installed/${{ matrix.triplet }}/tools/ffmpeg/ffmpeg"
+          $ffmpeg = "$env:GITHUB_WORKSPACE/.ci-work/native/installed/$env:MATRIX_TRIPLET/tools/ffmpeg/ffmpeg"
           $guardArgs = @('ocr-evidence','--ffmpeg',$ffmpeg,'--fixture-dir','.ci-work/fixtures','--data-root','.ci-work/data','--output','.ci-work/ocr-evidence')
           & $env:CI_XTASK ci-guard --name pr-ocr-stage-evidence --wall-seconds 120 --idle-seconds 60 --executable $xtask -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'Generated fixture OCR evidence capture failed' }
@@ -273,10 +276,10 @@ jobs:
         timeout-minutes: 8
         run: |
           $xtask = Join-Path $env:GITHUB_WORKSPACE 'target/release/xtask'
-          $guardArgs = @('package','--target','${{ matrix.id }}','--cli','target/release/nvsf','--gui','target/release/numera-video-sub-finder','--runtimes','.ci-work/runtimes','--output','.ci-work/packages')
+          $guardArgs = @('package','--target',"$env:MATRIX_ID",'--cli','target/release/nvsf','--gui','target/release/numera-video-sub-finder','--runtimes','.ci-work/runtimes','--output','.ci-work/packages')
           & $env:CI_XTASK ci-guard --name pr-package-local --wall-seconds 180 --idle-seconds 60 --executable $xtask -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'Local unsigned package staging failed' }
-          $guardArgs = @('standalone','--target','${{ matrix.id }}','--packages','.ci-work/packages','--fixture-dir','.ci-work/fixtures')
+          $guardArgs = @('standalone','--target',"$env:MATRIX_ID",'--packages','.ci-work/packages','--fixture-dir','.ci-work/fixtures')
           & $env:CI_XTASK ci-guard --name pr-standalone --wall-seconds 240 --idle-seconds 90 --executable $xtask -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'Relocated unsigned extraction coverage witness failed' }
       - name: Linux x64 production GUI lifecycle for coverage
@@ -284,7 +287,7 @@ jobs:
         timeout-minutes: 3
         run: |
           $xtask = Join-Path $env:GITHUB_WORKSPACE 'target/release/xtask'
-          $gui = "$env:GITHUB_WORKSPACE/.ci-work/relocated/Numera 日本 portable ${{ matrix.id }}/numera-video-sub-finder"
+          $gui = "$env:GITHUB_WORKSPACE/.ci-work/relocated/Numera 日本 portable $env:MATRIX_ID/numera-video-sub-finder"
           $productionArgs = @('production','--gui',$gui,'--data-root','.ci-work/production-data','--output','.ci-work/production-evidence')
           $guardArgs = @('-a','-s','-screen 0 1600x1000x24','dbus-run-session','--',$xtask,'virtual-desktop','--executable',$xtask,'--arguments-json',($productionArgs | ConvertTo-Json -Compress))
           & $env:CI_XTASK ci-guard --name pr-production-gui --wall-seconds 90 --idle-seconds 30 --executable xvfb-run -- @guardArgs
@@ -293,7 +296,7 @@ jobs:
         if: matrix.id == 'linux-x64'
         timeout-minutes: 7
         run: |
-          & $env:CI_XTASK ci-coverage --phase report --target '${{ matrix.target }}'
+          & $env:CI_XTASK ci-coverage --phase report --target "$env:MATRIX_TARGET"
           if ($LASTEXITCODE -ne 0) { throw 'Unsigned candidate failed retained 80/90 coverage floors' }
       - name: Record unsigned review scope and source
         if: always()
@@ -301,11 +304,11 @@ jobs:
           REVIEW_STATE: ${{ job.status }}
         run: |
           $stamp = [DateTime]::UtcNow.ToString('yyyy-MM-dd HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture)
-          $destination = ".ci-work/pr-review/${{ matrix.id }}"
+          $destination = ".ci-work/pr-review/$env:MATRIX_ID"
           New-Item -ItemType Directory -Force -Path $destination | Out-Null
           $passed = $env:REVIEW_STATE -ceq 'success'
           $record = [ordered]@{
-            schema = 1; source_sha = $env:GITHUB_SHA; target = '${{ matrix.id }}'
+            schema = 1; source_sha = $env:GITHUB_SHA; target = "$env:MATRIX_ID"
             run_id = $env:GITHUB_RUN_ID; run_attempt = $env:GITHUB_RUN_ATTEMPT
             passed = $passed; unsigned_review = $true; release_qualified = $false
             scope = @('native adapter','Rust contract suites','WASM build','desktop build','native OCR smoke','representative multilingual extraction and cue recognition','Japanese specialist numeric admission','isolated optional visual numeric admission','instrumented GUI')
@@ -335,7 +338,7 @@ jobs:
             $script:reviewFiles++
           }
           $reports = [ordered]@{
-            'suites.json' = '.ci-work/packages/reports/${{ matrix.id }}-suites.json'
+            'suites.json' = ".ci-work/packages/reports/$env:MATRIX_ID-suites.json"
             'gui/gui-report.json' = '.ci-work/gui-evidence/gui-report.json'
             'specialist.json' = '.ci-work/specialist/specialist.json'
             'visual-model.json' = '.ci-work/visual-evidence/visual-model-report.json'
@@ -353,7 +356,7 @@ jobs:
             $reports['coverage-scope.json'] = 'ci/coverage-scope.json'
             $reports['worker-faults.json'] = '.ci-work/worker-faults/worker-fault-report.json'
             $reports['maintenance.json'] = '.ci-work/maintenance/maintenance-report.json'
-            $reports['standalone.json'] = '.ci-work/packages/reports/${{ matrix.id }}-standalone.json'
+            $reports['standalone.json'] = ".ci-work/packages/reports/$env:MATRIX_ID-standalone.json"
             $reports['production.json'] = '.ci-work/production-evidence/production-gui-report.json'
             $reports['ocr-pipeline.json'] = '.ci-work/ocr-evidence/pipeline.json'
           }
@@ -388,7 +391,7 @@ jobs:
             Write-Host "[$([DateTime]::UtcNow.ToString('yyyy-MM-dd HH:mm:ss')) UTC] [$Level] [PR-REVIEW] $Message"
           }
           try {
-            $destination = '.ci-work/pr-diagnostics/${{ matrix.id }}'
+            $destination = ".ci-work/pr-diagnostics/$env:MATRIX_ID"
             $diagnosticRoot = Join-Path $env:GITHUB_WORKSPACE '.ci-work'
             New-Item -ItemType Directory -Force -Path $destination | Out-Null
             $remaining = [long]16MB

@@ -40,13 +40,16 @@ struct RegionDrag {
     generation: u64,
 }
 
+pub(crate) use crate::timeline_layers::{PlayheadDragMode, classify_playhead_drag};
+
 #[derive(Clone)]
 struct PlayheadDrag {
     generation: u64,
+    start_x: i32,
     start_y: i32,
     start_span: u64,
     anchor_ms: u64,
-    zooming: bool,
+    mode: PlayheadDragMode,
 }
 
 #[derive(Clone)]
@@ -192,6 +195,13 @@ impl Gestures {
         this
     }
 
+    pub(crate) fn playhead_mode(self) -> Option<PlayheadDragMode> {
+        self.drag.with(|drag| match drag {
+            Some(Drag::Playhead(p)) => Some(p.mode),
+            _ => None,
+        })
+    }
+
     pub(crate) fn active(self) -> bool {
         self.drag.with(Option::is_some)
     }
@@ -276,10 +286,11 @@ impl Gestures {
         let vp = self.viewport.get_untracked();
         self.drag.set(Some(Drag::Playhead(PlayheadDrag {
             generation: self.ui.studio.source_generation.get_untracked(),
+            start_x: client_x,
             start_y: client_y,
             start_span: vp.span_ms,
             anchor_ms: at_ms,
-            zooming: false,
+            mode: PlayheadDragMode::Undecided,
         })));
         self.ui.scrub(at_ms);
         true
@@ -458,22 +469,28 @@ impl Gestures {
                     self.cancel();
                     return;
                 }
+                let dx_abs = (client_x - p.start_x).abs();
                 let dy = client_y - p.start_y;
-                if p.zooming || dy.abs() > 10 {
-                    p.zooming = true;
-                    // Drag down zooms IN toward single-frame detail; drag up zooms OUT toward Fit.
-                    let dur = self.ui.duration().unwrap_or(1).max(1);
-                    let factor = (-f64::from(dy) * 0.012).exp();
-                    let next_span = (p.start_span as f64 * factor).round().max(1.0) as u64;
-                    let fps = self.fps();
-                    self.viewport.update(|vp| {
-                        *vp = vp.zoom_around_anchor(p.anchor_ms, next_span, dur, fps);
-                    });
-                    self.drag.set(Some(Drag::Playhead(p)));
-                } else if let Some(at_ms) = self.pointer_time(client_x) {
-                    p.anchor_ms = at_ms;
-                    self.drag.set(Some(Drag::Playhead(p)));
-                    self.ui.scrub(at_ms);
+                p.mode = classify_playhead_drag(p.mode, dx_abs, dy.abs());
+                match p.mode {
+                    PlayheadDragMode::Zoom => {
+                        // Drag down zooms IN smoothly toward single-frame detail; drag up zooms OUT toward Fit.
+                        let dur = self.ui.duration().unwrap_or(1).max(1);
+                        let factor = (-f64::from(dy) * 0.006).exp();
+                        let next_span = (p.start_span as f64 * factor).round().max(1.0) as u64;
+                        let fps = self.fps();
+                        self.viewport.update(|vp| {
+                            *vp = vp.zoom_around_anchor(p.anchor_ms, next_span, dur, fps);
+                        });
+                        self.drag.set(Some(Drag::Playhead(p)));
+                    }
+                    PlayheadDragMode::Scrub | PlayheadDragMode::Undecided => {
+                        if let Some(at_ms) = self.pointer_time(client_x) {
+                            p.anchor_ms = at_ms;
+                            self.drag.set(Some(Drag::Playhead(p)));
+                            self.ui.scrub(at_ms);
+                        }
+                    }
                 }
             }
             Some(Drag::Clip(drag)) => {

@@ -1,11 +1,12 @@
 use crate::helpers::{LanguageOption, language_options};
 
-const MAX_MATCHES: usize = 30;
+const MAX_MATCHES: usize = 150;
 
 pub(crate) fn current_language_option(code: &str) -> Option<LanguageOption> {
+    let canonical = nvsf_core::languages::iso_code(code);
     if language_options("")
         .iter()
-        .any(|option| option.code == code)
+        .any(|option| option.code == code || option.code == canonical)
     {
         return None;
     }
@@ -129,11 +130,10 @@ mod tests {
 
     #[test]
     fn legacy_alias_and_unknown_current_codes_remain_truthfully_represented() {
-        let alias = current_language_option("fr").expect("legacy French alias");
-        assert_eq!(alias.code, "fr");
-        assert!(alias.label.contains("French"));
+        assert!(current_language_option("fr").is_none());
         assert!(current_language_option("fra").is_none());
         assert!(current_language_option("fa").is_none());
+        assert!(current_language_option("fas").is_none());
         let unknown = current_language_option("not-a-catalog-code").unwrap();
         assert_eq!(unknown.code, "not-a-catalog-code");
         assert_eq!(unknown.label, "Current configuration (not-a-catalog-code)");
@@ -204,19 +204,22 @@ mod tests {
     fn query_changes_reset_navigation_and_keep_every_catalog_language_reachable() {
         let mut search = LanguageSearch::default();
         assert_eq!(search.key("ArrowUp", false), KeyAction::Handled);
-        assert_eq!(search.options().len(), MAX_MATCHES);
+        assert_eq!(
+            search.options().len(),
+            nvsf_core::languages::catalog().len()
+        );
         assert_eq!(
             search.active_code(),
             search.options().last().map(|l| l.code.clone())
         );
         search.set_query("aze_cyrl".into());
-        assert_eq!(search.active_code().as_deref(), Some("aze_cyrl"));
+        assert_eq!(search.active_code().as_deref(), Some("az-Cyrl"));
         assert_eq!(search.choose("fa"), None);
-        assert_eq!(search.choose("aze_cyrl"), Some("aze_cyrl".into()));
+        assert_eq!(search.choose("az-Cyrl"), Some("az-Cyrl".into()));
         assert!(!search.is_open());
 
         let all = crate::helpers::language_options("");
-        assert_eq!(all.len(), nvsf_core::languages::catalog().len() + 3);
+        assert_eq!(all.len(), nvsf_core::languages::catalog().len());
         for language in all {
             search.set_query(language.code.clone());
             assert!(search.options().iter().any(|l| l.code == language.code));

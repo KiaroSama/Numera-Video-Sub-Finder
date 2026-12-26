@@ -533,6 +533,7 @@ pub(crate) enum UpdatesCommand {
 }
 
 #[derive(Subcommand)]
+#[allow(clippy::large_enum_variant)]
 pub(crate) enum PreferencesCommand {
     Get,
     Set {
@@ -541,7 +542,21 @@ pub(crate) enum PreferencesCommand {
         #[arg(long)]
         reset_last_attempt: bool,
         #[arg(long)]
+        theme: Option<String>,
+        #[arg(long)]
+        surface: Option<String>,
+        #[arg(long)]
+        palette: Option<String>,
+        #[arg(long)]
         accent: Option<String>,
+        #[arg(long)]
+        font_size: Option<u16>,
+        #[arg(long)]
+        snap_to_guides: Option<bool>,
+        #[arg(long)]
+        timeline_follow_cti: Option<bool>,
+        #[arg(long)]
+        start_maximized: Option<bool>,
         #[arg(long)]
         projects_dir: Option<String>,
         #[arg(long)]

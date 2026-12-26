@@ -224,40 +224,45 @@ pub struct LanguageOption {
 }
 
 pub fn language_options(query: &str) -> Vec<LanguageOption> {
-    let mut all = Vec::with_capacity(nvsf_core::languages::catalog().len() + 3);
-    all.push(LanguageOption {
-        code: "en".into(),
-        label: "English".into(),
-    });
-    all.push(LanguageOption {
-        code: "fa".into(),
-        label: "Persian / فارسی".into(),
-    });
-    all.push(LanguageOption {
-        code: "ja".into(),
-        label: "Japanese / 日本語".into(),
-    });
-    for language in nvsf_core::languages::catalog() {
-        all.push(LanguageOption {
-            code: language.code.clone(),
-            label: format!("{} ({})", language.name, language.code),
-        });
+    let catalog = nvsf_core::languages::catalog();
+    let mut rows: Vec<(String, LanguageOption, String)> = Vec::with_capacity(catalog.len());
+    for language in catalog {
+        let iso = nvsf_core::languages::iso_code(&language.code);
+        let name = nvsf_core::languages::display_name(&language.code);
+        let native = nvsf_core::languages::native_name(&language.code);
+        let label = if native.is_empty() {
+            format!("{name} ({iso})")
+        } else {
+            format!("{name} / {native} ({iso})")
+        };
+        let search_blob = format!(
+            "{} {} {} {} {}",
+            name.to_lowercase(),
+            native.to_lowercase(),
+            iso.to_lowercase(),
+            language.code.to_lowercase(),
+            language.name.to_lowercase()
+        );
+        rows.push((
+            name.to_lowercase(),
+            LanguageOption {
+                code: iso.to_owned(),
+                label,
+            },
+            search_blob,
+        ));
     }
+    rows.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.code.cmp(&b.1.code)));
     let terms: Vec<String> = query
         .split_whitespace()
         .map(|part| part.to_lowercase())
         .collect();
     if terms.is_empty() {
-        return all;
+        return rows.into_iter().map(|(_, opt, _)| opt).collect();
     }
-    all.into_iter()
-        .filter(|entry| {
-            let label = entry.label.to_lowercase();
-            let code = entry.code.to_lowercase();
-            terms
-                .iter()
-                .all(|term| label.contains(term) || code.contains(term))
-        })
+    rows.into_iter()
+        .filter(|(_, _, blob)| terms.iter().all(|term| blob.contains(term)))
+        .map(|(_, opt, _)| opt)
         .collect()
 }
 
@@ -361,23 +366,25 @@ mod tests {
     #[test]
     fn language_search_filters_by_any_term_and_code() {
         let all = language_options("");
-        assert_eq!(all.len(), nvsf_core::languages::catalog().len() + 3);
-        assert_eq!(all[0].code, "en");
-        assert_eq!(all[1].code, "fa");
-        assert_eq!(all[2].code, "ja");
+        assert_eq!(all.len(), nvsf_core::languages::catalog().len());
+        assert_eq!(all[0].code, "af");
+        assert!(all.windows(2).all(|w| {
+            nvsf_core::languages::display_name(&w[0].code).to_lowercase()
+                <= nvsf_core::languages::display_name(&w[1].code).to_lowercase()
+        }));
 
         let persian = language_options("فارسی");
         assert_eq!(persian.len(), 1);
         assert_eq!(persian[0].code, "fa");
 
         let chinese_vert = language_options("chinese vertical");
-        assert!(chinese_vert.iter().any(|l| l.code == "chi_sim_vert"));
-        assert!(chinese_vert.iter().any(|l| l.code == "chi_tra_vert"));
+        assert!(chinese_vert.iter().any(|l| l.code == "zh-Hans-vert"));
+        assert!(chinese_vert.iter().any(|l| l.code == "zh-Hant-vert"));
         assert!(!chinese_vert.iter().any(|l| l.code == "en"));
 
         let by_code = language_options("aze_cyrl");
         assert_eq!(by_code.len(), 1);
-        assert_eq!(by_code[0].code, "aze_cyrl");
+        assert_eq!(by_code[0].code, "az-Cyrl");
 
         assert!(language_options("zzzz-no-language").is_empty());
     }

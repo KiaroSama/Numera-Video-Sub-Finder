@@ -31,11 +31,11 @@ Extract burned-in subtitles from video locally, inspect each subtitle against it
 
 ## Features
 
-- **Studio v5 workspace:** Flat graphite panels (Dark and Light themes) with a resizable external tools dock left of the video frame, Studio Blue active states, rulers/guides, zoom (1% to 10000%), and drag-and-drop video or folder queueing.
-- **Offline OCR:** PaddleOCR v5 via ONNX Runtime plus Tesseract packs across 126 searchable languages, with CPU, `auto`, CUDA, and DirectML device modes.
-- **OCR timeline:** Premiere-style clips with **Select (`V`)**, **Razor (`C`)**, **Snap**, gaps, and per-clip **Invert colors** without modifying the source video.
+- **ArtCraft-inspired workspace:** Variable typography (`Inter`, `Archivo`, `Geist Mono`), Photoshop-style 4-surface × 5-palette × 5-accent themes, scalable font size (12–18 px), a resizable external tools dock (`Select Tool`, `Region Tool`, `Hand Tool`, `Zoom Tool`, `Fit View Tool`), full-viewport 4-edge guides with optional magnetic snapping, zoom (1% to 10000%), and drag-and-drop video or folder queueing.
+- **Offline OCR:** PaddleOCR v5 via ONNX Runtime plus Tesseract packs across 123 searchable, alphabetically sorted ISO-coded languages, with CPU, `auto`, CUDA, and DirectML device modes.
+- **OCR timeline:** Premiere-style clips and timed region/exclusion layers with a high-contrast Blue CTI (axis-locked horizontal scrub vs. vertical zoom), **Follow CTI** auto-scroll, center-on-zoom, `HH:MM:SS.mmm` timecodes, **Select Tool (`V`)**, **Razor Tool (`C`)**, **Snap**, gaps, and per-clip **Invert colors** without modifying the source video.
 - **Frame-level review:** Edit cue text and timestamps, split or merge cues, undo/redo, inspect source crops, save `.nvsf` projects, and export SRT, WebVTT, ASS, or JSON.
-- **Scriptable CLI:** `nvsf` shares the same native engine for extraction, probing, batch queues, preview strips, and project edits across 14 agent plugin harnesses.
+- **Scriptable CLI & Windows uninstaller:** `nvsf` shares the same native engine for extraction, probing, batch queues, preferences, language listing, and project edits across 14 agent plugin harnesses. Windows installs include `uninstall.exe` inside the install folder with Control Panel registration and the embedded app logo.
 - **Local-first privacy:** Video frames, crops, projects, and logs never leave your machine.
 
 ## Install
@@ -61,6 +61,9 @@ nvsf extract --input "video.mp4" --output "subtitles.srt" --language fa --qualit
 nvsf extract --input "video.mp4" --output "subtitles.srt" --language en --segment "1000:5000:ocr" --segment "8000:12000:invert" --segment "15000:17000:skip"
 nvsf probe "video.mp4"
 nvsf bulk --input-dir "./videos" --output-dir "./subtitles" --language en --concurrency 2
+nvsf preferences get
+nvsf preferences set --surface medium-gray --palette nord --accent blue --font-size 15 --snap-to-guides true --timeline-follow-cti true --start-maximized true
+nvsf languages list
 nvsf doctor
 ```
 

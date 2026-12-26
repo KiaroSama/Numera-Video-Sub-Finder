@@ -13,6 +13,18 @@ pub struct Paths {
     pub exports: Option<PathBuf>,
 }
 
+/// Strips Windows verbatim prefixes (`\\?\`, `\\?\UNC\`) for clean UI/CLI display.
+pub fn display_path(path: &Path) -> String {
+    let raw = path.to_string_lossy();
+    if let Some(unc) = raw.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{unc}")
+    } else if let Some(plain) = raw.strip_prefix(r"\\?\") {
+        plain.to_owned()
+    } else {
+        raw.into_owned()
+    }
+}
+
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct CacheStats {
     pub cache_dir: String,
@@ -150,8 +162,8 @@ impl Paths {
             }
         }
         CacheStats {
-            cache_dir: self.cache.to_string_lossy().into_owned(),
-            temp_dir: self.temp.to_string_lossy().into_owned(),
+            cache_dir: display_path(&self.cache),
+            temp_dir: display_path(&self.temp),
             files,
             bytes,
         }
@@ -186,8 +198,8 @@ impl Paths {
             }
         }
         Ok(CacheStats {
-            cache_dir: self.cache.to_string_lossy().into_owned(),
-            temp_dir: self.temp.to_string_lossy().into_owned(),
+            cache_dir: display_path(&self.cache),
+            temp_dir: display_path(&self.temp),
             files: removed_files,
             bytes: removed_bytes,
         })

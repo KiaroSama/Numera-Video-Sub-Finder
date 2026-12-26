@@ -1,6 +1,6 @@
 [[permission]]
 identifier = "allow-workspace"
-description = "Local subtitle workspace operations; native dialogs grant paths and previews use registered tokens. No filesystem, shell or external URL permissions."
+description = "Local subtitle workspace operations; native dialogs grant paths, previews use registered tokens, and open_repository opens only the hardcoded official GitHub URL. No filesystem, shell or arbitrary external URL permissions."
 commands.allow = [
   "update_status", "check_updates", "set_update_checks", "download_update", "install_update", "cancel_update", "save_update",
   "repair_runtimes", "ui_ready", "set_unsaved", "pick_source", "accept_dropped_paths", "choose_output", "preview_frame", "preview_transport", "preview_thumbnail", "start_job",
@@ -9,6 +9,6 @@ commands.allow = [
   "save_project", "save_project_as", "export_project", "pick_project", "take_startup_project", "list_history",
   "restart_app", "preview_initial_frame", "confirm_close", "set_window_theme", "set_window_fullscreen", "bind_project_source",
   "language_catalog", "install_language", "import_language", "export_language", "remove_language",
-  "get_preferences", "save_preferences", "pick_folder", "clear_cache",
+  "get_preferences", "save_preferences", "pick_folder", "clear_cache", "open_repository",
   "open_history", "model_catalog", "install_models", "cancel_model_install", "import_model", "export_model", "doctor", "suggest_regions", "recognize_cue", "cue_evidence", "install_visual_retry", "cancel_visual_retry", "propose_visual_retry"
 ]

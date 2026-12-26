@@ -213,6 +213,48 @@ mod dom {
             self.alt = event.alt_key();
         }
 
+        fn rect_snapped(
+            self,
+            ui: Ui,
+            bounds: NodeRef<leptos::html::Div>,
+            bypass: bool,
+        ) -> Option<(Rect, Option<u64>)> {
+            let base = self.rect()?;
+            let Gesture::Edit(_, _, edges) = self.gesture else {
+                return Some((base, None));
+            };
+            if bypass
+                || !ui.studio.guides.get_untracked()
+                || !ui.studio.snap_to_guides.get_untracked()
+            {
+                return Some((base, None));
+            }
+            let rect_px = bounds.get_untracked()?.get_bounding_client_rect();
+            let tol_x = if rect_px.width() > 0.0 {
+                8.0 / rect_px.width()
+            } else {
+                0.015
+            };
+            let tol_y = if rect_px.height() > 0.0 {
+                8.0 / rect_px.height()
+            } else {
+                0.015
+            };
+            let (mut h, mut v) = (Vec::new(), Vec::new());
+            ui.studio.canvas_guides.with_untracked(|gs| {
+                for g in gs {
+                    if g.horizontal {
+                        h.push((g.id, g.position));
+                    } else {
+                        v.push((g.id, g.position));
+                    }
+                }
+            });
+            Some(roi_geometry::snap_rect_to_guides(
+                base, edges, &h, &v, tol_x, tol_y,
+            ))
+        }
+
         fn rect(self) -> Option<Rect> {
             match self.gesture {
                 Gesture::Draw(_) => roi_geometry::rubber_band(self.start, self.current),
@@ -343,6 +385,8 @@ mod dom {
                     && let Some(point) = frame_point(bounds, &e)
                 {
                     drag.update(point, &e);
+                    let snapped = drag.rect_snapped(ui, bounds, e.ctrl_key());
+                    ui.studio.snapped_guide.set(snapped.and_then(|(_, g)| g));
                     ui.studio.roi_drag.set(Some(drag));
                 }
             });
@@ -352,6 +396,7 @@ mod dom {
                 }
                 if let Some(mut drag) = ui.studio.roi_drag.get_untracked() {
                     ui.studio.roi_drag.set(None);
+                    ui.studio.snapped_guide.set(None);
                     if let Some(point) = frame_point(bounds, &e)
                         && editing_tool(ui.studio.tool.get_untracked())
                         && ui.route.get_untracked() == "Extract"
@@ -366,7 +411,8 @@ mod dom {
                                 }
                             }
                             Gesture::Edit(id, _, _) if drag.current != drag.start => {
-                                if let Some(rect) = drag.rect() {
+                                if let Some((rect, _)) = drag.rect_snapped(ui, bounds, e.ctrl_key())
+                                {
                                     moved.set(true);
                                     ui.update_region(id, rect);
                                 }
@@ -376,7 +422,10 @@ mod dom {
                     }
                 }
             });
-            let blur = window_event_listener(ev::blur, move |_| ui.studio.roi_drag.set(None));
+            let blur = window_event_listener(ev::blur, move |_| {
+                ui.studio.roi_drag.set(None);
+                ui.studio.snapped_guide.set(None);
+            });
             on_cleanup(move || {
                 movement.remove();
                 release.remove();
@@ -526,30 +575,32 @@ mod dom {
                             Err(error)=>ui.error.set(Some(error.to_string())),
                         }}/>
                     <div class="region-timing">
-                        <input type="number" min="0" placeholder="Start ms" aria-label=format!("{kind} {number} start ms")
-                            prop:value=rect.start_ms.map(|v| v.to_string()).unwrap_or_default()
+                        <input type="text" placeholder="00:00:00.000" aria-label=format!("{kind} {number} start time")
+                            title="Start time (HH:MM:SS.mmm, MM:SS, 12.5s, or ms)"
+                            prop:value=rect.start_ms.map(helpers::time_label).unwrap_or_default()
                             on:change=move |e| {
                                 let v = event_target_value(&e);
-                                let parsed = if v.trim().is_empty() { Ok(None) } else { v.trim().parse::<u64>().map(Some) };
+                                let parsed = if v.trim().is_empty() { Ok(None) } else { nvsf_core::time::parse_flexible_timecode(&v).map(Some).map_err(|err| err.to_string()) };
                                 match parsed {
                                     Ok(s) => match rect.with_window(s, rect.end_ms) {
                                         Ok(next) => ui.update_region(id, next),
                                         Err(err) => ui.error.set(Some(err.to_string())),
                                     },
-                                    Err(_) => ui.error.set(Some("Start ms must be a non-negative integer".into())),
+                                    Err(msg) => ui.error.set(Some(msg)),
                                 }
                             }/>
-                        <input type="number" min="0" placeholder="End ms" aria-label=format!("{kind} {number} end ms")
-                            prop:value=rect.end_ms.map(|v| v.to_string()).unwrap_or_default()
+                        <input type="text" placeholder="End of video" aria-label=format!("{kind} {number} end time")
+                            title="End time (HH:MM:SS.mmm, MM:SS, 12.5s, or ms)"
+                            prop:value=rect.end_ms.map(helpers::time_label).unwrap_or_default()
                             on:change=move |e| {
                                 let v = event_target_value(&e);
-                                let parsed = if v.trim().is_empty() { Ok(None) } else { v.trim().parse::<u64>().map(Some) };
+                                let parsed = if v.trim().is_empty() { Ok(None) } else { nvsf_core::time::parse_flexible_timecode(&v).map(Some).map_err(|err| err.to_string()) };
                                 match parsed {
                                     Ok(end) => match rect.with_window(rect.start_ms, end) {
                                         Ok(next) => ui.update_region(id, next),
                                         Err(err) => ui.error.set(Some(err.to_string())),
                                     },
-                                    Err(_) => ui.error.set(Some("End ms must be a non-negative integer".into())),
+                                    Err(msg) => ui.error.set(Some(msg)),
                                 }
                             }/>
                     </div>
@@ -560,19 +611,19 @@ mod dom {
                             if let Ok(next) = rect.with_window(Some(now), end) {
                                 ui.update_region(id, next);
                             }
-                        }>"In=CTI"</button>
+                        }>"In = CTI"</button>
                         <button type="button" on:click=move |_| {
                             let now = ui.time.get_untracked();
                             let start = rect.start_ms.filter(|&s| s < now);
                             if let Ok(next) = rect.with_window(start, Some(now)) {
                                 ui.update_region(id, next);
                             }
-                        }>"Out=CTI"</button>
+                        }>"Out = CTI"</button>
                         <button type="button" on:click=move |_| {
                             if let Ok(next) = rect.with_window(None, None) {
                                 ui.update_region(id, next);
                             }
-                        }>"All"</button>
+                        }>"Full video"</button>
                     </div>
                 </div>
             }

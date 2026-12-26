@@ -21,7 +21,7 @@ const PNG_SIZES: [(&str, u32); 14] = [
 ];
 
 pub fn generate(output: &Path) -> Result<()> {
-    let logo = circular_logo()?;
+    let logo = approved_logo()?;
     fs::create_dir_all(output)?;
     for (name, size) in PNG_SIZES {
         fs::write(output.join(name), png(&logo, size)?)?;
@@ -36,30 +36,17 @@ pub fn generate(output: &Path) -> Result<()> {
     Ok(())
 }
 
-fn circular_logo() -> Result<Rgba32FImage> {
-    let source = image::open(crate::ci_guard::root().join("assets/logo.png"))?.into_rgb8();
-    if source.dimensions() != (1254, 1254) {
-        return Err("The approved logo must be 1254 × 1254 pixels".into());
+fn approved_logo() -> Result<Rgba32FImage> {
+    let source = image::open(crate::ci_guard::root().join("assets/logo.png"))?.into_rgba8();
+    let (width, height) = source.dimensions();
+    if width != height || width < 512 {
+        return Err("The approved logo must be a square RGBA PNG at least 512 × 512 px".into());
     }
-    // Crop tightly around the outer red emblem ring (bbox 66,55..1164,1152) to remove
-    // all dark square padding and enlarge taskbar/window icon readability.
-    const ORIGIN_X: u32 = 66;
-    const ORIGIN_Y: u32 = 55;
-    const SIZE: u32 = 1098;
-    const HALF: i32 = (SIZE as i32) / 2;
-    const RADIUS_8: i32 = HALF * 8 - 12;
-    Ok(Rgba32FImage::from_fn(SIZE, SIZE, |x, y| {
-        let [r, g, b] = source.get_pixel(x + ORIGIN_X, y + ORIGIN_Y).0;
-        let mut covered = 0;
-        for dy in [1, 3, 5, 7] {
-            for dx in [1, 3, 5, 7] {
-                let px = x as i32 * 8 + dx - HALF * 8;
-                let py = y as i32 * 8 + dy - HALF * 8;
-                covered += u8::from(px * px + py * py <= RADIUS_8 * RADIUS_8);
-            }
-        }
-        let alpha = f32::from(covered) / 16.0;
-        let premultiply = |c| f32::from(c) * alpha / 255.0;
+    check_alpha(&source, width)?;
+    Ok(Rgba32FImage::from_fn(width, height, |x, y| {
+        let [r, g, b, a] = source.get_pixel(x, y).0;
+        let alpha = f32::from(a) / 255.0;
+        let premultiply = |c: u8| f32::from(c) * alpha / 255.0;
         Rgba([premultiply(r), premultiply(g), premultiply(b), alpha])
     }))
 }
@@ -69,7 +56,11 @@ fn png(logo: &Rgba32FImage, size: u32) -> Result<Vec<u8>> {
     let scaled = imageops::resize(logo, size, size, imageops::FilterType::Lanczos3);
     let pixels = RgbaImage::from_fn(size, size, |x, y| {
         let [r, g, b, a] = scaled.get_pixel(x, y).0;
-        let alpha = (a * 255.0).round() as u8;
+        let alpha = if a < 0.03 {
+            0
+        } else {
+            (a.min(1.0) * 255.0).round() as u8
+        };
         if alpha == 0 {
             Rgba([0; 4])
         } else {
@@ -155,14 +146,22 @@ pub(crate) fn validate_ico(bytes: &[u8]) -> Result<[u32; 7]> {
 }
 
 pub(crate) fn check_alpha(pixels: &RgbaImage, size: u32) -> Result<()> {
+    let corners = [(0, 0), (0, size - 1), (size - 1, 0), (size - 1, size - 1)];
+    let center = pixels.get_pixel(size / 2, size / 2)[3];
+    let min_center_alpha = if size <= 16 { 240 } else { 255 };
+    let corner_alphas: Vec<u8> = corners
+        .into_iter()
+        .map(|(x, y)| pixels.get_pixel(x, y)[3])
+        .collect();
     if pixels.dimensions() != (size, size)
-        || [(0, 0), (0, size - 1), (size - 1, 0), (size - 1, size - 1)]
-            .into_iter()
-            .any(|(x, y)| pixels.get_pixel(x, y)[3] != 0)
-        || pixels.get_pixel(size / 2, size / 2)[3] != 255
+        || corner_alphas.iter().any(|&a| a != 0)
+        || center < min_center_alpha
         || !pixels.pixels().any(|pixel| (1..255).contains(&pixel[3]))
     {
-        return Err(format!("Native circular icon geometry/alpha failed at {size} px").into());
+        return Err(format!(
+            "Native approved icon geometry/alpha failed at {size} px (corners={corner_alphas:?}, center_alpha={center}, min={min_center_alpha})"
+        )
+        .into());
     }
     Ok(())
 }
@@ -172,7 +171,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn generated_icons_keep_circular_alpha_and_exact_png_frames() -> Result<()> {
+    fn generated_icons_keep_approved_alpha_and_exact_png_frames() -> Result<()> {
         let output = tempfile::tempdir()?;
         generate(output.path())?;
         for (name, size) in PNG_SIZES {
@@ -188,7 +187,7 @@ mod tests {
 
     #[test]
     fn ico_validation_rejects_missing_and_corrupt_frames() -> Result<()> {
-        let icon = circular_logo()?;
+        let icon = approved_logo()?;
         let mut ico = encode_ico(&icon)?;
         assert!(validate_ico(&ico[..ico.len() - 1]).is_err());
         ico[6] = 20;

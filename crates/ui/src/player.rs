@@ -493,10 +493,10 @@ pub(crate) fn Preview(ui: Ui, #[prop(optional)] editor: bool) -> impl IntoView {
             </select>
             <span class="preview-zoom-value mono" aria-hidden="true">{move || if ui.studio.fit_mode.get() { "Fit · 100%".to_owned() } else { format!("{}%", ui.studio.zoom.get()) }}</span>
             </span></label>
-            <button aria-label="Pan preview left" disabled=move ||ui.studio.zoom.get()==100 on:click=move |_|pan(-120,0)>"Left"</button>
-            <button aria-label="Pan preview right" disabled=move ||ui.studio.zoom.get()==100 on:click=move |_|pan(120,0)>"Right"</button>
-            <button aria-label="Pan preview up" disabled=move ||ui.studio.zoom.get()==100 on:click=move |_|pan(0,-120)>"Up"</button>
-            <button aria-label="Pan preview down" disabled=move ||ui.studio.zoom.get()==100 on:click=move |_|pan(0,120)>"Down"</button>
+            <button aria-label="Pan preview left" disabled=move ||ui.studio.fit_mode.get() || ui.studio.zoom.get()<=100 on:click=move |_|pan(-120,0)>"Left"</button>
+            <button aria-label="Pan preview right" disabled=move ||ui.studio.fit_mode.get() || ui.studio.zoom.get()<=100 on:click=move |_|pan(120,0)>"Right"</button>
+            <button aria-label="Pan preview up" disabled=move ||ui.studio.fit_mode.get() || ui.studio.zoom.get()<=100 on:click=move |_|pan(0,-120)>"Up"</button>
+            <button aria-label="Pan preview down" disabled=move ||ui.studio.fit_mode.get() || ui.studio.zoom.get()<=100 on:click=move |_|pan(0,120)>"Down"</button>
             {(!editor).then(||view! { <button title="Reset zoom (Ctrl+0)" on:click=move |_|ui.change_zoom(0)>"Reset view"</button> })}
             {editor.then(||view! {
                 <button id="focus-mode-toggle" aria-pressed=move ||ui.studio.focus_mode.get().to_string()

@@ -68,8 +68,8 @@ impl TimelineViewport {
         (t * 1000.0).round().clamp(0.0, 1000.0) as u32
     }
 
-    /// Zooms to `new_span` keeping `anchor_ms` (e.g. CTI) pinned at its screen fraction.
-    /// If the anchor is currently outside the viewport, it centers on `anchor_ms`.
+    /// Zooms to `new_span` centering `anchor_ms` (e.g. CTI) in the middle (`0.5`) of the timeline,
+    /// clamped cleanly to `0..=duration - span`.
     pub(crate) fn zoom_around_anchor(
         self,
         anchor_ms: u64,
@@ -81,12 +81,7 @@ impl TimelineViewport {
         let min_span = Self::min_span_ms(dur, fps);
         let span = new_span.clamp(min_span, dur);
         let anchor = anchor_ms.min(dur);
-        let frac = if anchor >= self.start_ms && anchor <= self.end_ms() && self.span_ms > 0 {
-            ((anchor - self.start_ms) as f64 / self.span_ms as f64).clamp(0.0, 1.0)
-        } else {
-            0.5
-        };
-        let desired_start = anchor as f64 - frac * span as f64;
+        let desired_start = anchor as f64 - 0.5 * span as f64;
         let max_start = dur.saturating_sub(span) as f64;
         Self {
             start_ms: desired_start.round().clamp(0.0, max_start) as u64,
@@ -236,16 +231,19 @@ mod tests {
     }
 
     #[test]
-    fn cti_anchored_zoom_keeps_cti_pinned_and_centers_when_offscreen() {
+    fn cti_anchored_zoom_centers_cti_and_clamps_edges() {
         let dur = 100_000;
         let vp = TimelineViewport::fit(dur);
         let zoomed = vp.zoom_around_anchor(25_000, 20_000, dur, Some(30.0));
         assert_eq!(zoomed.span_ms, 20_000);
-        // 25_000 was at 25% of full view -> stays at 25% of 20_000 => start = 20_000
-        assert_eq!(zoomed.start_ms, 20_000);
-        // Off-screen anchor recenters
-        let recentered = zoomed.zoom_around_anchor(80_000, 20_000, dur, Some(30.0));
-        assert_eq!(recentered.start_ms, 70_000);
+        // 25_000 centered inside 20_000 span => start = 15_000
+        assert_eq!(zoomed.start_ms, 15_000);
+        // Near end clamps smoothly to dur - span
+        let near_end = zoomed.zoom_around_anchor(98_000, 20_000, dur, Some(30.0));
+        assert_eq!(near_end.start_ms, 80_000);
+        // Near start clamps smoothly to 0
+        let near_start = zoomed.zoom_around_anchor(2_000, 20_000, dur, Some(30.0));
+        assert_eq!(near_start.start_ms, 0);
     }
 
     #[test]

@@ -125,7 +125,15 @@ pub fn LanguagePacks(ui: Ui) -> impl IntoView {
         <div class="language-pack-picker">
             <label for="language-pack">"Language pack"</label>
             <select id="language-pack" prop:value=move ||selected.get() on:change=move |event|selected.set(event_target_value(&event))>
-                {catalog.iter().map(|language|view!{<option value=language.code.clone()>{format!("{} ({})",language.name,language.code)}</option>}).collect_view()}
+                {{
+                    let mut sorted: Vec<_> = catalog.iter().collect();
+                    sorted.sort_by_key(|lang| nvsf_core::languages::display_name(&lang.code).to_lowercase());
+                    sorted.into_iter().map(|language| {
+                        let iso = nvsf_core::languages::iso_code(&language.code);
+                        let clean = nvsf_core::languages::display_name(&language.code);
+                        view!{<option value=language.code.clone()>{format!("{clean} ({iso} · {})", language.code)}</option>}
+                    }).collect_view()
+                }}
             </select>
         </div>
         <div class="button-row"><button data-testid="languages-verify" disabled=move ||ui.busy.get()||refreshing.get() on:click=move |_|refresh()>"Verify language packs"</button>

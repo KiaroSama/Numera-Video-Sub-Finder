@@ -14,6 +14,8 @@ jobs:
       matrix: ${{ steps.targets.outputs.matrix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - id: targets
         run: |
           jq -e '.schema == 1 and (.targets | length == 4) and .scope == "desktop-only"' ci/targets.json
@@ -29,6 +31,9 @@ jobs:
       matrix: ${{ fromJSON(needs.inventory.outputs.matrix) }}
     env:
       CARGO_TERM_COLOR: always
+      MATRIX_ID: ${{ matrix.id }}
+      MATRIX_TARGET: ${{ matrix.target }}
+      MATRIX_TRIPLET: ${{ matrix.triplet }}
       CARGO_BUILD_JOBS: 2
       OMP_NUM_THREADS: 2
       NVSF_TARGET_ID: ${{ matrix.id }}
@@ -60,6 +65,8 @@ jobs:
           }
           Write-Host "[$stamp UTC] [INFO] [SIGNING] Required signing inputs are present for refs/heads/main."
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable action source
         with:
           toolchain: 1.100.1
@@ -116,7 +123,7 @@ jobs:
       - name: Native dependency source builds and verified runtime
         id: native-provision
         run: |
-          & $env:CI_XTASK ci-native --target-id '${{ matrix.id }}'
+          & $env:CI_XTASK ci-native --target-id "$env:MATRIX_ID"
       - name: Retain successful native dependencies
         if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && steps.native-provision.outcome == 'success' && steps.native-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -158,10 +165,10 @@ jobs:
       - name: Same-target native media adapter and loader closure
         timeout-minutes: 35
         run: |
-          $guardArgs = @('build','--locked','--release','--target','${{ matrix.target }}','-p','nvsf-media-native')
+          $guardArgs = @('build','--locked','--release','--target',"$env:MATRIX_TARGET",'-p','nvsf-media-native')
           & $env:CI_XTASK ci-guard --name media-adapter-release --wall-seconds 1800 --idle-seconds 360 --executable cargo -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'Native media adapter build failed' }
-          & $env:CI_XTASK ci-native --target-id '${{ matrix.id }}' --stage-media-adapter
+          & $env:CI_XTASK ci-native --target-id "$env:MATRIX_ID" --stage-media-adapter
           if ($LASTEXITCODE -ne 0) { throw 'Native media adapter loader staging failed' }
       - name: CLI and frontend build
         run: |
@@ -267,7 +274,7 @@ jobs:
           $guardArgs = @('worker-faults','--output','.ci-work/worker-faults')
           & $env:CI_XTASK ci-guard --name worker-faults --wall-seconds 80 --idle-seconds 20 --executable $xtask -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'Owned worker fault or cleanup contract failed' }
-          Copy-Item '.ci-work/worker-faults/worker-fault-report.json' '.ci-work/packages/reports/${{ matrix.id }}-worker-faults.json'
+          Copy-Item '.ci-work/worker-faults/worker-fault-report.json' ".ci-work/packages/reports/$env:MATRIX_ID-worker-faults.json"
       - name: Missing-native bootstrap and maintenance CLI contracts
         timeout-minutes: 2
         run: |
@@ -276,7 +283,7 @@ jobs:
           $guardArgs = @('maintenance','--cli',"target/release/nvsf$ext",'--runtimes','.ci-work/runtimes','--output','.ci-work/maintenance')
           & $env:CI_XTASK ci-guard --name maintenance-cli --wall-seconds 90 --idle-seconds 30 --executable $xtask -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'Actual bootstrap/maintenance CLI witness failed' }
-          Copy-Item '.ci-work/maintenance/maintenance-report.json' '.ci-work/packages/reports/${{ matrix.id }}-maintenance.json'
+          Copy-Item '.ci-work/maintenance/maintenance-report.json' ".ci-work/packages/reports/$env:MATRIX_ID-maintenance.json"
       - name: Native desktop package build
         timeout-minutes: 30
         run: |
@@ -292,7 +299,7 @@ jobs:
           $guardArgs = @('runtime-models','--data-root','.ci-work/data')
           & $env:CI_XTASK ci-guard --name provision-models --wall-seconds 1200 --idle-seconds 240 --executable $xtask -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'Model provisioning failed' }
-          $ffmpeg = ".ci-work/native/installed/${{ matrix.triplet }}/tools/ffmpeg/ffmpeg$ext"
+          $ffmpeg = ".ci-work/native/installed/$env:MATRIX_TRIPLET/tools/ffmpeg/ffmpeg$ext"
           $guardArgs = @('fixtures','--ffmpeg',"$env:GITHUB_WORKSPACE/$ffmpeg",'--output','.ci-work/fixtures')
           & $env:CI_XTASK ci-guard --name generate-fixtures --wall-seconds 120 --idle-seconds 60 --executable $xtask -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'Fixture generation failed' }
@@ -303,7 +310,7 @@ jobs:
           & $env:CI_XTASK ci-guard --name cli-smoke --wall-seconds 210 --idle-seconds 90 --executable $xtask -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'Actual native extraction smoke failed' }
           New-Item -ItemType Directory -Force -Path '.ci-work/packages/reports' | Out-Null
-          Copy-Item '.ci-work/fixtures/extraction-lifecycle/report.json' '.ci-work/packages/reports/${{ matrix.id }}-extraction-lifecycle.json'
+          Copy-Item '.ci-work/fixtures/extraction-lifecycle/report.json' ".ci-work/packages/reports/$env:MATRIX_ID-extraction-lifecycle.json"
       - name: Actual native Japanese specialist numeric admission
         timeout-minutes: 3
         run: |
@@ -312,7 +319,7 @@ jobs:
           $guardArgs = @('specialist','--fixture-dir','.ci-work/fixtures','--data-root','.ci-work/data','--output','.ci-work/specialist')
           & $env:CI_XTASK ci-guard --name specialist --wall-seconds 120 --idle-seconds 60 --executable $xtask -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'Actual specialist numeric model admission failed' }
-          Copy-Item '.ci-work/specialist/specialist.json' '.ci-work/packages/reports/${{ matrix.id }}-specialist.json'
+          Copy-Item '.ci-work/specialist/specialist.json' ".ci-work/packages/reports/$env:MATRIX_ID-specialist.json"
       - name: Explicit isolated optional visual model provisioning
         timeout-minutes: 21
         run: |
@@ -329,17 +336,17 @@ jobs:
           $guardArgs = @('visual-model','--fixture-dir','.ci-work/fixtures','--data-root','.ci-work/visual-data','--output','.ci-work/visual-evidence')
           & $env:CI_XTASK ci-guard --name visual-model --wall-seconds 120 --idle-seconds 60 --executable $xtask -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'Actual optional visual numeric model admission failed' }
-          Copy-Item '.ci-work/visual-evidence/visual-model-report.json' '.ci-work/packages/reports/${{ matrix.id }}-visual-model.json'
+          Copy-Item '.ci-work/visual-evidence/visual-model-report.json' ".ci-work/packages/reports/$env:MATRIX_ID-visual-model.json"
       - name: Actual representative language extraction and cue recognition
         timeout-minutes: 9
         run: |
           $ext = if ($IsWindows) { '.exe' } else { '' }
           $xtask = Join-Path $env:GITHUB_WORKSPACE "target/release/xtask$ext"
-          $ffmpeg = "$env:GITHUB_WORKSPACE/.ci-work/native/installed/${{ matrix.triplet }}/tools/ffmpeg/ffmpeg$ext"
+          $ffmpeg = "$env:GITHUB_WORKSPACE/.ci-work/native/installed/$env:MATRIX_TRIPLET/tools/ffmpeg/ffmpeg$ext"
           $guardArgs = @('multilingual','--cli',"$env:GITHUB_WORKSPACE/target/release/nvsf$ext",'--ffmpeg',$ffmpeg,'--data-root','.ci-work/data','--output','.ci-work/multilingual')
           & $env:CI_XTASK ci-guard --name multilingual --wall-seconds 510 --idle-seconds 90 --executable $xtask -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'Actual representative multilingual OCR witness failed' }
-          Copy-Item '.ci-work/multilingual/multilingual-report.json' '.ci-work/packages/reports/${{ matrix.id }}-multilingual.json'
+          Copy-Item '.ci-work/multilingual/multilingual-report.json' ".ci-work/packages/reports/$env:MATRIX_ID-multilingual.json"
       - name: Actual native GUI extraction and correction
         timeout-minutes: 5
         run: |
@@ -358,7 +365,7 @@ jobs:
         run: |
           $ext = if ($IsWindows) { '.exe' } else { '' }
           $xtask = Join-Path $env:GITHUB_WORKSPACE "target/release/xtask$ext"
-          & $xtask package --target '${{ matrix.id }}' --cli "target/release/nvsf$ext" --gui "target/release/numera-video-sub-finder$ext" --runtimes '.ci-work/runtimes' --output '.ci-work/packages'
+          & $xtask package --target "$env:MATRIX_ID" --cli "target/release/nvsf$ext" --gui "target/release/numera-video-sub-finder$ext" --runtimes '.ci-work/runtimes' --output '.ci-work/packages'
           if ($LASTEXITCODE -ne 0) { throw 'Native artifact assembly failed' }
       - name: Authenticated candidate runtime assets and actual native health
         timeout-minutes: 4
@@ -368,14 +375,14 @@ jobs:
         run: |
           $ext = if ($IsWindows) { '.exe' } else { '' }
           $xtask = Join-Path $env:GITHUB_WORKSPACE "target/release/xtask$ext"
-          $guardArgs = @('runtime-pack','--target','${{ matrix.id }}','--runtimes','.ci-work/runtimes','--output','.ci-work/packages/${{ matrix.id }}')
+          $guardArgs = @('runtime-pack','--target',"$env:MATRIX_ID",'--runtimes','.ci-work/runtimes','--output',".ci-work/packages/$env:MATRIX_ID")
           & $env:CI_XTASK ci-guard --name runtime-pack --wall-seconds 180 --idle-seconds 60 --executable $xtask -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'Runtime asset signature or actual native health failed' }
       - name: Relocated artifact-only extraction
         run: |
           $ext = if ($IsWindows) { '.exe' } else { '' }
           $xtask = Join-Path $env:GITHUB_WORKSPACE "target/release/xtask$ext"
-          $guardArgs = @('standalone','--target','${{ matrix.id }}','--packages','.ci-work/packages','--fixture-dir','.ci-work/fixtures')
+          $guardArgs = @('standalone','--target',"$env:MATRIX_ID",'--packages','.ci-work/packages','--fixture-dir','.ci-work/fixtures')
           & $env:CI_XTASK ci-guard --name standalone-smoke --wall-seconds 240 --idle-seconds 90 --executable $xtask -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'Relocated package validation failed' }
       - name: Actual installer and archive formats
@@ -385,7 +392,7 @@ jobs:
           NVSF_WINDOWS_CODESIGN_PFX: ${{ matrix.os == 'windows' && secrets.NVSF_WINDOWS_CODESIGN_PFX || '' }}
           NVSF_WINDOWS_CODESIGN_PASSWORD: ${{ matrix.os == 'windows' && secrets.NVSF_WINDOWS_CODESIGN_PASSWORD || '' }}
         run: |
-          & $env:CI_XTASK ci-bundle --target-id '${{ matrix.id }}' --packages-root '.ci-work/packages'
+          & $env:CI_XTASK ci-bundle --target-id "$env:MATRIX_ID" --packages-root '.ci-work/packages'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Signed internal updater payload and metadata candidates
         timeout-minutes: 8
@@ -395,7 +402,7 @@ jobs:
         run: |
           $ext = if ($IsWindows) { '.exe' } else { '' }
           $xtask = Join-Path $env:GITHUB_WORKSPACE "target/release/xtask$ext"
-          $guardArgs = @('update-assets','--target','${{ matrix.id }}','--packages','.ci-work/packages')
+          $guardArgs = @('update-assets','--target',"$env:MATRIX_ID",'--packages','.ci-work/packages')
           & $env:CI_XTASK ci-guard --name update-assets --wall-seconds 420 --idle-seconds 90 --executable $xtask -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'Internal update candidate admission failed; no publication authorized' }
       - name: Actual production GUI without test listener
@@ -404,7 +411,7 @@ jobs:
           $ext = if ($IsWindows) { '.exe' } else { '' }
           $xtask = Join-Path $env:GITHUB_WORKSPACE "target/release/xtask$ext"
           $name = if ($IsWindows) { 'Numera Video Sub Finder.exe' } else { 'numera-video-sub-finder' }
-          $gui = "$env:GITHUB_WORKSPACE/.ci-work/relocated/Numera 日本 portable ${{ matrix.id }}/$name"
+          $gui = "$env:GITHUB_WORKSPACE/.ci-work/relocated/Numera 日本 portable $env:MATRIX_ID/$name"
           $args = @('production','--gui',$gui,'--data-root','.ci-work/production-data','--output','.ci-work/production-evidence')
           if ($IsLinux) {
             $guardArgs = @('-a','-s','-screen 0 1600x1000x24','dbus-run-session','--',$xtask,'virtual-desktop','--executable',$xtask,'--arguments-json',($args | ConvertTo-Json -Compress))
@@ -415,12 +422,12 @@ jobs:
             & $env:CI_XTASK ci-guard --name production-gui --wall-seconds 90 --idle-seconds 30 --executable $xtask -- @guardArgs
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-          Copy-Item '.ci-work/production-evidence/production-gui-report.json' '.ci-work/packages/reports/${{ matrix.id }}-production.json'
-          Copy-Item '.ci-work/gui-evidence/gui-report.json' '.ci-work/packages/reports/${{ matrix.id }}-gui.json'
+          Copy-Item '.ci-work/production-evidence/production-gui-report.json' ".ci-work/packages/reports/$env:MATRIX_ID-production.json"
+          Copy-Item '.ci-work/gui-evidence/gui-report.json' ".ci-work/packages/reports/$env:MATRIX_ID-gui.json"
       - name: Native coverage floors
         if: matrix.id == 'linux-x64'
         run: |
-          & $env:CI_XTASK ci-coverage --phase report --target '${{ matrix.target }}'
+          & $env:CI_XTASK ci-coverage --phase report --target "$env:MATRIX_TARGET"
           if ($LASTEXITCODE -ne 0) { throw 'Retained coverage floors failed' }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -579,6 +586,8 @@ jobs:
           test "$INVENTORY" = success
           test "$NATIVE" = success
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: desktop-*-${{ github.sha }}

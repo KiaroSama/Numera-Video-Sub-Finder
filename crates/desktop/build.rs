@@ -56,6 +56,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "save_preferences",
             "pick_folder",
             "clear_cache",
+            "open_repository",
             "install_models",
             "cancel_model_install",
             "import_model",

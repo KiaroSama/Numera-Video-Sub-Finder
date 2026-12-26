@@ -29,8 +29,12 @@ enum MenuAction {
     Rulers,
     RulerUnitLabel,
     Unit(RulerUnit),
+    SnapGuides,
+    NewGuideH,
+    NewGuideV,
     ClearGuides,
     Donate,
+    OpenRepository,
     HandTool,
     ZoomTool,
     ToggleAudio,
@@ -72,6 +76,9 @@ const MENUS: [&[(&str, &str, MenuAction)]; 5] = [
         ("Focus mode", "`", FocusMode),
         ("Audio on/off", "M", ToggleAudio),
         ("Show Rulers", "Ctrl+R", Rulers),
+        ("Snap to Guides", "", SnapGuides),
+        ("New Horizontal Guide", "", NewGuideH),
+        ("New Vertical Guide", "", NewGuideV),
         ("Ruler unit", "", RulerUnitLabel),
         ("px", "", Unit(RulerUnit::Px)),
         ("mm", "", Unit(RulerUnit::Mm)),
@@ -86,17 +93,18 @@ const MENUS: [&[(&str, &str, MenuAction)]; 5] = [
         ("Run diagnostics", "", RunDoctor),
         ("Open Queue", "", Route("Queue")),
         ("Manage Models", "", Route("Models")),
-        ("Select tool", "V", SelectTool),
-        ("Hand tool", "H", HandTool),
-        ("Region tool", "R", RegionTool),
-        ("Zoom tool", "Z", ZoomTool),
-        ("Fit / Reset view", "Ctrl+0", Zoom(0)),
+        ("Select Tool", "V", SelectTool),
+        ("Hand Tool", "H", HandTool),
+        ("Region Tool", "R", RegionTool),
+        ("Zoom Tool", "Z", ZoomTool),
+        ("Fit View Tool", "Ctrl+0", Zoom(0)),
     ],
     &[
         ("Tools & workflow guide", "Shift+F1", ToolsGuide),
         ("Keyboard shortcuts", "F1", Shortcuts),
         ("Check for updates", "", Updates),
         ("About Numera Video Sub Finder", "", About),
+        ("GitHub Repository", "", OpenRepository),
         ("Donate", "", Donate),
     ],
 ];
@@ -105,11 +113,13 @@ impl MenuAction {
     fn id(self, menu: &str, index: usize) -> String {
         match self {
             Rulers => "menu-view-rulers".into(),
+            SnapGuides => "menu-view-snap-guides".into(),
             ClearGuides => "menu-view-clear-guides".into(),
             Preferences => "menu-edit-preferences".into(),
             ToolsGuide => "menu-help-tools-guide".into(),
             Updates => "menu-help-check-updates".into(),
             About => "menu-help-about".into(),
+            OpenRepository => "menu-help-repo".into(),
             Donate => "menu-help-donate".into(),
             _ => format!("menu-item-{menu}-{index}"),
         }
@@ -118,6 +128,7 @@ impl MenuAction {
     fn checked(self, ui: Ui) -> Option<bool> {
         match self {
             Rulers => Some(ui.studio.show_rulers.get()),
+            SnapGuides => Some(ui.studio.snap_to_guides.get()),
             Unit(unit) => Some(ui.studio.ruler_unit.get() == unit),
             _ => None,
         }
@@ -200,12 +211,22 @@ impl MenuAction {
             SelectTool => ui.studio.set_tool(CanvasTool::Select),
             RegionTool => ui.studio.toggle_region_tool(),
             Rulers => ui.studio.toggle_rulers(),
+            SnapGuides => ui.set_snap_to_guides(!ui.studio.snap_to_guides.get_untracked()),
+            NewGuideH => {
+                ui.studio.guides.set(true);
+                ui.studio.add_canvas_guide(true, 0.7);
+            }
+            NewGuideV => {
+                ui.studio.guides.set(true);
+                ui.studio.add_canvas_guide(false, 0.5);
+            }
             RulerUnitLabel => ui
                 .studio
                 .set_ruler_unit(ui.studio.ruler_unit.get_untracked().next()),
             Unit(unit) => ui.studio.set_ruler_unit(unit),
             ClearGuides => ui.studio.clear_canvas_guides(),
             Donate => ui.studio.open_donate(),
+            OpenRepository => crate::donate_modal::open_repository_in_browser(None),
             HandTool => ui.studio.toggle_hand_tool(),
             ZoomTool => ui.studio.toggle_zoom_tool(),
             ToggleAudio => ui.toggle_audio(),
@@ -354,7 +375,7 @@ pub(crate) fn MenuBar(ui: Ui, about: RwSignal<bool>) -> impl IntoView {
                         hidden=move || open.get() != Some(index) inert=move || open.get() != Some(index)>
                         {MENUS[index].iter().copied().enumerate().map(|(item, (label, shortcut, action))| view! {
                             <button type="button" id=action.id(id,item)
-                                role=match action { Rulers => "menuitemcheckbox", Unit(_) => "menuitemradio", _ => "menuitem" }
+                                role=match action { Rulers | SnapGuides => "menuitemcheckbox", Unit(_) => "menuitemradio", _ => "menuitem" }
                                 aria-checked=move || action.checked(ui).map(|checked| checked.to_string())
                                 tabindex="-1" disabled=move || action.disabled(ui)
                                 on:click=move |_| {
@@ -365,7 +386,7 @@ pub(crate) fn MenuBar(ui: Ui, about: RwSignal<bool>) -> impl IntoView {
                                     }
                                 }>
                                 <span>
-                                    {matches!(action, Rulers | Unit(_)).then(||view! {
+                                    {matches!(action, Rulers | SnapGuides | Unit(_)).then(||view! {
                                         <span aria-hidden="true">{move ||if action.checked(ui) == Some(true) { "✓ " } else { "\u{2007} " }}</span>
                                     })}
                                     {move || if matches!(action, RulerUnitLabel) {
@@ -389,6 +410,16 @@ pub(crate) fn AboutModal(visible: RwSignal<bool>) -> impl IntoView {
             <p>{concat!("Version ", env!("CARGO_PKG_VERSION"))}</p>
             <p>"GPL-3.0-or-later"</p>
             <p>"An offline desktop subtitle extraction and review app built with Rust, Tauri, and Leptos."</p>
+            <p>
+                <a id="about-repo-link" class="donate-repo-link" href=crate::donate_modal::REPOSITORY_URL
+                    target="_blank" rel="noopener noreferrer"
+                    on:click=move |event: web_sys::MouseEvent| {
+                        event.prevent_default();
+                        crate::donate_modal::open_repository_in_browser(None);
+                    }>
+                    {crate::donate_modal::REPOSITORY_URL}
+                </a>
+            </p>
             <div class="dialog-actions"><button type="button" autofocus on:click=move |_| visible.set(false)>"Close"</button></div>
         </StudioDialog>
     }

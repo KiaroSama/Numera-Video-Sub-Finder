@@ -72,6 +72,61 @@ fn restart_app(app: tauri::AppHandle, host: tauri::State<'_, Host>) -> state::Re
     Ok(())
 }
 
+const REPOSITORY_URL: &str = "https://github.com/KiaroSama/Numera-Video-Sub-Finder";
+
+#[tauri::command]
+fn open_repository() -> crate::state::Result<()> {
+    #[cfg(windows)]
+    {
+        #[link(name = "shell32")]
+        unsafe extern "system" {
+            fn ShellExecuteW(
+                hwnd: *mut std::ffi::c_void,
+                operation: *const u16,
+                file: *const u16,
+                parameters: *const u16,
+                directory: *const u16,
+                show_cmd: i32,
+            ) -> isize;
+        }
+        let op: Vec<u16> = "open\0".encode_utf16().collect();
+        let url: Vec<u16> = format!("{REPOSITORY_URL}\0").encode_utf16().collect();
+        // SAFETY: Both strings are valid NUL-terminated UTF-16 buffers kept alive during the call.
+        let code = unsafe {
+            ShellExecuteW(
+                std::ptr::null_mut(),
+                op.as_ptr(),
+                url.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                1,
+            )
+        };
+        if code <= 32 {
+            return Err(format!(
+                "Could not open browser (ShellExecuteW code {code})"
+            ));
+        }
+        return Ok(());
+    }
+    #[cfg(target_os = "linux")]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(REPOSITORY_URL)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(REPOSITORY_URL)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+}
+
 #[tauri::command]
 fn ui_ready(
     window: tauri::WebviewWindow,
@@ -83,6 +138,18 @@ fn ui_ready(
         .log
         .event("INFO", "DESKTOP", "phase=ui-ready-received");
     apply_window_theme(&window, host, &theme)?;
+    #[cfg(not(feature = "e2e"))]
+    if std::env::var_os("NVSF_NO_MAXIMIZE").is_none()
+        && nvsf_app::updates::preferences(&host.0.paths).is_ok_and(|p| p.start_maximized)
+    {
+        if let Err(error) = window.maximize() {
+            host.0.log.event(
+                "WARNING",
+                "DESKTOP",
+                &format!("phase=window-maximize-failed error={error}"),
+            );
+        }
+    }
     window.show().map_err(|e| {
         host.0
             .log
@@ -407,6 +474,7 @@ fn main() {
             preferences::save_preferences,
             preferences::pick_folder,
             preferences::clear_cache,
+            open_repository,
             model_manager::install_models,
             model_manager::cancel_model_install,
             model_manager::import_model,

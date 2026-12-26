@@ -4,7 +4,6 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-  security-events: write
 concurrency:
   group: final-verification-${{ github.ref }}
   cancel-in-progress: false
@@ -67,6 +66,9 @@ jobs:
     uses: ./.github/workflows/security.yml
   source-analysis:
     if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      security-events: write
     uses: ./.github/workflows/codeql.yml
   unsigned-review:
     if: github.ref != 'refs/heads/main'

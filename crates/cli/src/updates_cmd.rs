@@ -36,7 +36,14 @@ fn print_preferences_json(
             "schema": prefs.schema,
             "update_checks_enabled": prefs.enabled,
             "last_update_attempt": prefs.last_attempt,
+            "theme": prefs.theme,
+            "surface": prefs.surface,
+            "palette": prefs.palette,
             "accent": prefs.accent,
+            "font_size": prefs.font_size,
+            "snap_to_guides": prefs.snap_to_guides,
+            "timeline_follow_cti": prefs.timeline_follow_cti,
+            "start_maximized": prefs.start_maximized,
             "projects_dir": prefs.projects_dir,
             "temp_dir": prefs.temp_dir,
             "cache_dir": prefs.cache_dir,
@@ -60,7 +67,14 @@ pub(crate) fn run_preferences(paths: &Paths, command: PreferencesCommand) -> Res
             prefs.temp_dir = None;
             prefs.cache_dir = None;
             prefs.exports_dir = None;
+            prefs.theme = "dark".into();
+            prefs.surface = "dark".into();
+            prefs.palette = "graphite".into();
             prefs.accent = "crimson".into();
+            prefs.font_size = 14;
+            prefs.snap_to_guides = true;
+            prefs.timeline_follow_cti = true;
+            prefs.start_maximized = true;
             prefs.gpu_decode = true;
             updates::save_preferences(paths, &prefs)?;
             print_preferences_json(paths, &prefs)
@@ -68,7 +82,14 @@ pub(crate) fn run_preferences(paths: &Paths, command: PreferencesCommand) -> Res
         PreferencesCommand::Set {
             update_checks,
             reset_last_attempt,
+            theme,
+            surface,
+            palette,
             accent,
+            font_size,
+            snap_to_guides,
+            timeline_follow_cti,
+            start_maximized,
             projects_dir,
             temp_dir,
             cache_dir,
@@ -77,7 +98,14 @@ pub(crate) fn run_preferences(paths: &Paths, command: PreferencesCommand) -> Res
         } => {
             if update_checks.is_none()
                 && !reset_last_attempt
+                && theme.is_none()
+                && surface.is_none()
+                && palette.is_none()
                 && accent.is_none()
+                && font_size.is_none()
+                && snap_to_guides.is_none()
+                && timeline_follow_cti.is_none()
+                && start_maximized.is_none()
                 && projects_dir.is_none()
                 && temp_dir.is_none()
                 && cache_dir.is_none()
@@ -95,8 +123,29 @@ pub(crate) fn run_preferences(paths: &Paths, command: PreferencesCommand) -> Res
             if reset_last_attempt {
                 prefs.last_attempt = None;
             }
+            if let Some(value) = theme {
+                prefs.theme = value;
+            }
+            if let Some(value) = surface {
+                prefs.surface = value;
+            }
+            if let Some(value) = palette {
+                prefs.palette = value;
+            }
             if let Some(value) = accent {
                 prefs.accent = value;
+            }
+            if let Some(value) = font_size {
+                prefs.font_size = value;
+            }
+            if let Some(value) = snap_to_guides {
+                prefs.snap_to_guides = value;
+            }
+            if let Some(value) = timeline_follow_cti {
+                prefs.timeline_follow_cti = value;
+            }
+            if let Some(value) = start_maximized {
+                prefs.start_maximized = value;
             }
             if let Some(value) = projects_dir {
                 prefs.projects_dir = (!value.trim().is_empty()).then_some(value);

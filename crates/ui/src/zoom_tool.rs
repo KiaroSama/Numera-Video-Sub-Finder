@@ -84,12 +84,10 @@ mod dom {
             })
         }
 
-        fn point(self, e: &MouseEvent) -> Option<(f64, f64)> {
-            helpers::frame_point(f64::from(e.client_x()), f64::from(e.client_y()), self.frame)
-        }
-
         fn anchor(self, e: &MouseEvent) -> Option<Anchor> {
-            let point = self.point(e)?;
+            let point =
+                helpers::frame_point(f64::from(e.client_x()), f64::from(e.client_y()), self.frame)
+                    .unwrap_or((0.5, 0.5));
             let offset = (
                 f64::from(e.client_x()) - self.origin.0,
                 f64::from(e.client_y()) - self.origin.1,

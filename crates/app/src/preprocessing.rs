@@ -89,6 +89,22 @@ fn make_norm_lut(mean: f32, std: f32) -> [f32; 256] {
     lut
 }
 
+fn detector_luts() -> &'static [[f32; 256]; 3] {
+    static LUTS: std::sync::OnceLock<[[f32; 256]; 3]> = std::sync::OnceLock::new();
+    LUTS.get_or_init(|| {
+        [
+            make_norm_lut(0.485, 0.229),
+            make_norm_lut(0.456, 0.224),
+            make_norm_lut(0.406, 0.225),
+        ]
+    })
+}
+
+fn recognition_lut() -> &'static [f32; 256] {
+    static LUT: std::sync::OnceLock<[f32; 256]> = std::sync::OnceLock::new();
+    LUT.get_or_init(|| make_norm_lut(0.5, 0.5))
+}
+
 pub(crate) fn detector(image: &RgbImage) -> Result<Array4<f32>> {
     let (width, height) = detector_size(image.width(), image.height())?;
     let resized = imageops::resize(image, width, height, imageops::FilterType::Triangle);
@@ -96,9 +112,7 @@ pub(crate) fn detector(image: &RgbImage) -> Result<Array4<f32>> {
     let h = height as usize;
     let plane = w * h;
     let mut input = Array4::<f32>::zeros((1, 3, h, w));
-    let lut0 = make_norm_lut(0.485, 0.229);
-    let lut1 = make_norm_lut(0.456, 0.224);
-    let lut2 = make_norm_lut(0.406, 0.225);
+    let [lut0, lut1, lut2] = detector_luts();
     if let Some(slice) = input.as_slice_mut() {
         let (ch0, rest) = slice.split_at_mut(plane);
         let (ch1, ch2) = rest.split_at_mut(plane);
@@ -119,7 +133,7 @@ pub(crate) fn recognition(crop: &RgbImage) -> Result<Array4<f32>> {
     let pad = padded as usize;
     let plane = 48 * pad;
     let mut input = Array4::<f32>::zeros((1, 3, 48, pad));
-    let lut = make_norm_lut(0.5, 0.5);
+    let lut = recognition_lut();
     if let Some(slice) = input.as_slice_mut() {
         let (ch0, rest) = slice.split_at_mut(plane);
         let (ch1, ch2) = rest.split_at_mut(plane);

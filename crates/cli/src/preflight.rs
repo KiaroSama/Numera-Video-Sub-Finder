@@ -275,7 +275,14 @@ pub fn validate(cli: &Cli) -> Result<()> {
             PreferencesCommand::Set {
                 update_checks,
                 reset_last_attempt,
+                theme,
+                surface,
+                palette,
                 accent,
+                font_size,
+                snap_to_guides,
+                timeline_follow_cti,
+                start_maximized,
                 projects_dir,
                 temp_dir,
                 cache_dir,
@@ -284,7 +291,14 @@ pub fn validate(cli: &Cli) -> Result<()> {
             } => {
                 if update_checks.is_none()
                     && !reset_last_attempt
+                    && theme.is_none()
+                    && surface.is_none()
+                    && palette.is_none()
                     && accent.is_none()
+                    && font_size.is_none()
+                    && snap_to_guides.is_none()
+                    && timeline_follow_cti.is_none()
+                    && start_maximized.is_none()
                     && projects_dir.is_none()
                     && temp_dir.is_none()
                     && cache_dir.is_none()
@@ -293,11 +307,42 @@ pub fn validate(cli: &Cli) -> Result<()> {
                 {
                     return Err(invalid("preferences set requires at least one flag"));
                 }
-                if let Some(a) = accent
-                    && a != "crimson"
-                    && a != "blue"
+                if let Some(t) = theme
+                    && !matches!(t.as_str(), "dark" | "light")
                 {
-                    return Err(invalid("Accent theme must be 'crimson' or 'blue'"));
+                    return Err(invalid("Theme must be 'dark' or 'light'"));
+                }
+                if let Some(s) = surface
+                    && !matches!(s.as_str(), "black" | "dark" | "medium-gray" | "light")
+                {
+                    return Err(invalid(
+                        "Surface must be 'black', 'dark', 'medium-gray', or 'light'",
+                    ));
+                }
+                if let Some(p) = palette
+                    && !matches!(
+                        p.as_str(),
+                        "graphite" | "nord" | "tokyo-night" | "warm" | "high-contrast"
+                    )
+                {
+                    return Err(invalid(
+                        "Palette must be 'graphite', 'nord', 'tokyo-night', 'warm', or 'high-contrast'",
+                    ));
+                }
+                if let Some(a) = accent
+                    && !matches!(
+                        a.as_str(),
+                        "crimson" | "blue" | "emerald" | "amber" | "violet"
+                    )
+                {
+                    return Err(invalid(
+                        "Accent must be 'crimson', 'blue', 'emerald', 'amber', or 'violet'",
+                    ));
+                }
+                if let Some(sz) = font_size
+                    && !(12..=18).contains(sz)
+                {
+                    return Err(invalid("Font size must be between 12 and 18 pixels"));
                 }
             }
         },

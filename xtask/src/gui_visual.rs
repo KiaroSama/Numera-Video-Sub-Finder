@@ -108,7 +108,7 @@ pub fn theme(driver: &Driver, output: &Path, name: &str) -> Result<()> {
         || observation["logoSource"] != "logo.svg"
         || observation["logoAlpha"] != json!([0, 0, 255])
     {
-        return Err("Rendered source pixels or official circular logo contract failed".into());
+        return Err("Rendered source pixels or approved logo contract failed".into());
     }
     std::fs::write(
         output.join(format!("visual-{name}.json")),

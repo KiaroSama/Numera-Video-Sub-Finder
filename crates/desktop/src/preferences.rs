@@ -20,13 +20,13 @@ fn snapshot(host: &Host) -> PreferencesSnapshot {
     paths.apply_preferences(&preferences);
     let cache = paths.cache_stats();
     PreferencesSnapshot {
-        effective_projects_dir: paths.projects.to_string_lossy().into_owned(),
-        effective_temp_dir: paths.temp.to_string_lossy().into_owned(),
-        effective_cache_dir: paths.cache.to_string_lossy().into_owned(),
+        effective_projects_dir: nvsf_app::paths::display_path(&paths.projects),
+        effective_temp_dir: nvsf_app::paths::display_path(&paths.temp),
+        effective_cache_dir: nvsf_app::paths::display_path(&paths.cache),
         effective_exports_dir: paths
             .exports
             .as_ref()
-            .map(|p| p.to_string_lossy().into_owned()),
+            .map(|p| nvsf_app::paths::display_path(p)),
         preferences,
         cache,
     }
@@ -72,7 +72,7 @@ pub async fn pick_folder(app: tauri::AppHandle, title: Option<String>) -> Result
             return Ok(None);
         };
         let path = folder.into_path().map_err(|e| e.to_string())?;
-        Ok(Some(path.to_string_lossy().into_owned()))
+        Ok(Some(nvsf_app::paths::display_path(&path)))
     })
     .await
 }
@@ -113,6 +113,9 @@ mod tests {
         let exports_override = dir.path().join("custom-exports");
         let prefs = Preferences {
             accent: "blue".into(),
+            surface: "medium-gray".into(),
+            palette: "nord".into(),
+            font_size: 15,
             gpu_decode: false,
             projects_dir: Some(projects_override.to_string_lossy().into_owned()),
             temp_dir: Some(temp_override.to_string_lossy().into_owned()),

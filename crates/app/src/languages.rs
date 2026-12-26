@@ -15,7 +15,9 @@ use std::{
 #[derive(Debug, Clone, Serialize)]
 pub struct LanguageStatus {
     pub code: String,
+    pub iso_code: String,
     pub name: String,
+    pub native_name: String,
     pub installed: bool,
     pub verified: bool,
     pub bytes: u64,
@@ -50,7 +52,7 @@ pub fn verify(paths: &Paths, code: &str) -> Result<PathBuf> {
 }
 
 pub fn catalog(paths: &Paths) -> Vec<LanguageStatus> {
-    languages::catalog()
+    let mut rows: Vec<LanguageStatus> = languages::catalog()
         .iter()
         .map(|language| {
             let installed = paths
@@ -61,7 +63,9 @@ pub fn catalog(paths: &Paths) -> Vec<LanguageStatus> {
             let verified = installed && verify(paths, &language.code).is_ok();
             LanguageStatus {
                 code: language.code.clone(),
-                name: language.name.clone(),
+                iso_code: languages::iso_code(&language.code).into(),
+                name: languages::display_name(&language.code).into(),
+                native_name: languages::native_name(&language.code).into(),
                 installed,
                 verified,
                 bytes: language.bytes,
@@ -77,7 +81,14 @@ pub fn catalog(paths: &Paths) -> Vec<LanguageStatus> {
                 .into(),
             }
         })
-        .collect()
+        .collect();
+    rows.sort_by(|a, b| {
+        a.name
+            .to_ascii_lowercase()
+            .cmp(&b.name.to_ascii_lowercase())
+            .then_with(|| a.code.cmp(&b.code))
+    });
+    rows
 }
 
 pub fn install(paths: &Paths, code: &str, cancel: &AtomicBool) -> Result<()> {

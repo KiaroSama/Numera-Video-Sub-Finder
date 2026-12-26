@@ -43,10 +43,6 @@ mod dom {
     fn box_style([x, y, width, height]: [f64; 4]) -> String {
         format!("left:{x}px;top:{y}px;width:{width}px;height:{height}px")
     }
-    fn frame_style(frame: [f64; 4]) -> String {
-        let (x, y) = ((-frame[0]).max(0.0), (-frame[1]).max(0.0));
-        format!("{};--visible-x:{x}px;--visible-y:{y}px", box_style(frame))
-    }
 
     fn source_size(ui: Ui, x_axis: bool) -> f64 {
         ui.source.with(|source| {
@@ -129,19 +125,63 @@ mod dom {
         (size > 0.0).then(|| (f64::from(client) - start) / size)
     }
 
-    fn inside(position: f64) -> bool {
-        (0.0..=1.0).contains(&position)
+    fn snap_guide(ui: Ui, horizontal: bool, raw: f64, bypass: bool) -> f64 {
+        if bypass || !ui.studio.snap_to_guides.get_untracked() {
+            return raw;
+        }
+        let tol = 0.015;
+        let mut best = raw;
+        let mut best_d = tol;
+        for target in [0.0, 0.5, 1.0] {
+            let d = (target - raw).abs();
+            if d <= best_d {
+                best = target;
+                best_d = d;
+            }
+        }
+        ui.config.with_untracked(|c| {
+            for rect in c.regions.iter().chain(&c.exclusions) {
+                let edges = if horizontal {
+                    [rect.y, rect.y + rect.height / 2.0, rect.y + rect.height]
+                } else {
+                    [rect.x, rect.x + rect.width / 2.0, rect.x + rect.width]
+                };
+                for target in edges {
+                    let d = (target - raw).abs();
+                    if d <= best_d {
+                        best = target;
+                        best_d = d;
+                    }
+                }
+            }
+        });
+        best
     }
 
-    fn guide_style(horizontal: bool, position: f64) -> String {
-        let axis = if horizontal { "top" } else { "left" };
-        format!("{axis}:{}%", position.clamp(0.0, 1.0) * 100.0)
+    fn in_viewport(viewport: Div, e: &PointerEvent) -> bool {
+        viewport.get_untracked().is_some_and(|el| {
+            let rect = el.get_bounding_client_rect();
+            let (x, y) = (f64::from(e.client_x()), f64::from(e.client_y()));
+            x >= rect.left() && x <= rect.right() && y >= rect.top() && y <= rect.bottom()
+        })
+    }
+
+    /// Maps normalized frame coordinate to pixel offset inside the FULL viewport layer
+    /// so every Photoshop-style guide spans edge-to-edge across frame AND empty pasteboard.
+    fn guide_style(geometry: Geometry, horizontal: bool, pos: f64) -> String {
+        if horizontal {
+            let y = geometry.frame[1] + pos * geometry.frame[3];
+            format!("top:{y:.2}px")
+        } else {
+            let x = geometry.frame[0] + pos * geometry.frame[2];
+            format!("left:{x:.2}px")
+        }
     }
 
     fn readout(ui: Ui, horizontal: bool, position: f64) -> String {
         let total = source_size(ui, !horizontal);
         let unit = ui.studio.ruler_unit.get();
-        unit.format(position.clamp(0.0, 1.0) * total, total)
+        unit.format(position * total, total)
     }
 
     #[component]
@@ -183,7 +223,12 @@ mod dom {
                 && !ui.closing.get_untracked()
                 && let Some(raw) = position(viewport, &e, horizontal)
             {
-                let value = guide.map_or(raw, |guide| guide.position);
+                let value = guide.map_or(raw, |g| g.position);
+                if guide.is_none() {
+                    ui.studio.guides.set(true);
+                }
+                e.prevent_default();
+                e.stop_propagation();
                 drag.set(Some(Drag {
                     pointer: e.pointer_id(),
                     guide,
@@ -198,7 +243,8 @@ mod dom {
             if state.pointer != e.pointer_id() {
                 return None;
             }
-            state.position = position(viewport, e, state.horizontal)? - state.offset;
+            let raw = position(viewport, e, state.horizontal)? - state.offset;
+            state.position = snap_guide(ui, state.horizontal, raw, e.ctrl_key());
             Some(state)
         };
         let over_ruler = |e: &PointerEvent| {
@@ -218,14 +264,13 @@ mod dom {
         };
         let release = window_event_listener(ev::pointerup, move |e| {
             if let Some(state) = sample(&e) {
+                let inside_vp = in_viewport(viewport, &e) && !over_ruler(&e);
                 match state.guide {
-                    Some(guide) if !inside(state.position) || over_ruler(&e) => {
-                        ui.studio.remove_canvas_guide(guide.id)
-                    }
+                    Some(guide) if !inside_vp => ui.studio.remove_canvas_guide(guide.id),
                     Some(guide) if (state.position - guide.position).abs() > 1e-9 => {
                         ui.studio.move_canvas_guide(guide.id, state.position)
                     }
-                    None if inside(state.position) && !over_ruler(&e) => {
+                    None if inside_vp => {
                         ui.studio.add_canvas_guide(state.horizontal, state.position);
                     }
                     _ => {}
@@ -260,18 +305,30 @@ mod dom {
                     {move ||geometry.get().and_then(|value|ticks(ui,value,false))}
                 </svg>
             </Show>
-            <Show when=move || ui.studio.guides.get() && geometry.with(Option::is_some) && (ui.studio.show_rulers.get() || !ui.studio.canvas_guides.with(Vec::is_empty))>
+            // Subtle 4-edge drag strips let users pull Photoshop-style guides from ANY side (top/bottom/left/right).
+            <Show when=move || ui.source.with(Option::is_some)>
+                <div class="guide-edge-strip top" aria-hidden="true" title="Drag down to add horizontal guide" on:pointerdown=move |e|begin(e,true,None)></div>
+                <div class="guide-edge-strip bottom" aria-hidden="true" title="Drag up to add horizontal guide" on:pointerdown=move |e|begin(e,true,None)></div>
+                <div class="guide-edge-strip left" aria-hidden="true" title="Drag right to add vertical guide" on:pointerdown=move |e|begin(e,false,None)></div>
+                <div class="guide-edge-strip right" aria-hidden="true" title="Drag left to add vertical guide" on:pointerdown=move |e|begin(e,false,None)></div>
+            </Show>
+            <Show when=move || ui.studio.guides.get() && geometry.with(Option::is_some)>
                 <div class="canvas-guides-layer" style=move ||geometry.get().map(|g| box_style(g.view))>
-                    <div class="canvas-guides-frame" style=move ||geometry.get().map(|g| frame_style(g.frame))>
-                        {move ||ui.studio.canvas_guides.get().into_iter().map(|guide| {
+                    {move || {
+                        let Some(g) = geometry.get() else { return Vec::new(); };
+                        ui.studio.canvas_guides.get().into_iter().map(|guide| {
                             let horizontal = guide.horizontal;
                             let id = guide.id;
-                            let moving = move || drag.get().filter(|state|state.guide.is_some_and(|guide|guide.id == id));
+                            let moving = move || drag.get().filter(|state|state.guide.is_some_and(|cur|cur.id == id));
                             let remove = move ||ui.studio.remove_canvas_guide(id);
                             view! {
-                                <div class="canvas-guide" class:horizontal=horizontal class:vertical=!horizontal
-                                    style=move ||guide_style(horizontal,moving().map_or(guide.position, |state|state.position))
-                                    on:pointerdown=move |e|begin(e,horizontal,Some(guide)) on:dblclick=move |_|remove()
+                                <div class="canvas-guide"
+                                    class:horizontal=horizontal
+                                    class:vertical=!horizontal
+                                    class:snapped=move || ui.studio.snapped_guide.get() == Some(id)
+                                    style=move ||guide_style(g, horizontal, moving().map_or(guide.position, |state|state.position))
+                                    on:pointerdown=move |e|begin(e,horizontal,Some(guide))
+                                    on:dblclick=move |_|remove()
                                     on:keydown=move |e|if matches!(e.key().as_str(), "Delete" | "Backspace") {
                                         e.prevent_default(); remove();
                                     }>
@@ -281,13 +338,16 @@ mod dom {
                                     {move ||moving().map(|state|view! {<span class="canvas-guide-readout" aria-hidden="true">{readout(ui,horizontal,state.position)}</span>})}
                                 </div>
                             }
-                        }).collect_view()}
-                        {move ||drag.get().filter(|state|state.guide.is_none() && inside(state.position)).map(|state|view! {
-                            <div class="canvas-guide draft" class:horizontal=state.horizontal class:vertical=!state.horizontal style=guide_style(state.horizontal,state.position)>
+                        }).collect::<Vec<_>>()
+                    }}
+                    {move || {
+                        let g = geometry.get()?;
+                        drag.get().filter(|state|state.guide.is_none()).map(|state| view! {
+                            <div class="canvas-guide draft" class:horizontal=state.horizontal class:vertical=!state.horizontal style=guide_style(g, state.horizontal, state.position)>
                                 <span class="canvas-guide-readout" aria-hidden="true">{readout(ui,state.horizontal,state.position)}</span>
                             </div>
-                        })}
-                    </div>
+                        })
+                    }}
                 </div>
             </Show>
         }

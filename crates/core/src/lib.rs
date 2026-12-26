@@ -7,7 +7,7 @@ pub mod maintenance;
 pub mod media_abi;
 pub mod media_formats;
 mod refinement;
-mod time;
+pub mod time;
 mod timeline;
 mod tracking;
 mod types;
