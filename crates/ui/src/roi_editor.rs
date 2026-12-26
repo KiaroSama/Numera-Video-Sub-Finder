@@ -224,6 +224,8 @@ mod dom {
                 return Some((base, None));
             };
             if bypass
+                || self.alt
+                || self.shift
                 || !ui.studio.guides.get_untracked()
                 || !ui.studio.snap_to_guides.get_untracked()
             {

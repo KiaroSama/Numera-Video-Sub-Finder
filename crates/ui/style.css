@@ -4,7 +4,7 @@
 .shell {
   position: relative;
   display: grid;
-  grid-template-columns: var(--sidebar-w, 160px) minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-w, 168px) minmax(0, 1fr);
   grid-template-rows: 26px minmax(0, 1fr);
   background: var(--bg);
 }
