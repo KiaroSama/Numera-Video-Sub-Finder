@@ -87,7 +87,7 @@ pub fn theme(driver: &Driver, output: &Path, name: &str) -> Result<()> {
     let (expected_hover, expected_pressed) = if name == "light" {
         ("#9E2222", "#8A1C1C")
     } else {
-        ("#CB4242", "#AF3333")
+        ("#B43030", "#962525")
     };
     if text < 4.5
         || muted < 4.5

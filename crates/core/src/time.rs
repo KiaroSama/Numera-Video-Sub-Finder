@@ -209,10 +209,17 @@ mod tests {
             "01:02.1234",
             "abc",
             "1:2:3:4",
-            "99999999999999:00:00",
-            "18446744073709551615s",
         ] {
-            assert!(parse_flexible_timecode(bad).is_err(), "accepted {bad:?}");
+            assert!(
+                matches!(parse_flexible_timecode(bad), Err(Error::Invalid(_))),
+                "expected Invalid for {bad:?}"
+            );
+        }
+        for huge in ["99999999999999:00:00", "18446744073709551615s"] {
+            assert!(
+                matches!(parse_flexible_timecode(huge), Err(Error::Overflow)),
+                "expected Overflow for {huge:?}"
+            );
         }
     }
 }
