@@ -49,7 +49,7 @@ fn print_preferences_json(
             "cache_dir": prefs.cache_dir,
             "exports_dir": prefs.exports_dir,
             "gpu_decode": prefs.gpu_decode,
-            "data_root": paths.root,
+            "data_root": nvsf_app::paths::display_path(&paths.root),
         }))?
     );
     Ok(())
@@ -95,6 +95,10 @@ pub(crate) fn run_preferences(paths: &Paths, command: PreferencesCommand) -> Res
             cache_dir,
             exports_dir,
             gpu_decode,
+            custom_bg,
+            custom_surface,
+            custom_text,
+            custom_accent,
         } => {
             if update_checks.is_none()
                 && !reset_last_attempt
@@ -111,6 +115,10 @@ pub(crate) fn run_preferences(paths: &Paths, command: PreferencesCommand) -> Res
                 && cache_dir.is_none()
                 && exports_dir.is_none()
                 && gpu_decode.is_none()
+                && custom_bg.is_none()
+                && custom_surface.is_none()
+                && custom_text.is_none()
+                && custom_accent.is_none()
             {
                 return Err(AppError::InvalidConfig(
                     "preferences set requires at least one flag".into(),
@@ -161,6 +169,26 @@ pub(crate) fn run_preferences(paths: &Paths, command: PreferencesCommand) -> Res
             }
             if let Some(value) = gpu_decode {
                 prefs.gpu_decode = value;
+            }
+            if custom_bg.is_some()
+                || custom_surface.is_some()
+                || custom_text.is_some()
+                || custom_accent.is_some()
+            {
+                let mut custom = prefs.custom_palette.unwrap_or_default();
+                if let Some(v) = custom_bg {
+                    custom.bg = v;
+                }
+                if let Some(v) = custom_surface {
+                    custom.surface = v;
+                }
+                if let Some(v) = custom_text {
+                    custom.text = v;
+                }
+                if let Some(v) = custom_accent {
+                    custom.accent = v;
+                }
+                prefs.custom_palette = Some(custom);
             }
             prefs
                 .validate()

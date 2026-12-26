@@ -228,7 +228,7 @@ impl Native {
             "ffmpeg_version":lock["ffmpeg"], "ffmpeg_source_commit":"74e4393595cf2b5857f0da925c4e0dd74ea306e5",
             "ffmpeg_preview_decode_requirements":lock["ffmpeg_preview_decode"][&self.target.os],
             "tesseract_version":lock["tesseract"], "tesseract_source_commit":"4292f6890aa86ef64eba32090358f40f69dd6d28",
-            "overlay_port_inputs":overlay_inputs, "ort_version":"1.31.0", "overlay_triplet":self.target.triplet,
+            "overlay_port_inputs":overlay_inputs, "ort_version":if cfg!(windows) { "1.24.4" } else { "1.31.0" }, "overlay_triplet":self.target.triplet,
             "linkage":"dynamic", "build_type":"release", "media_adapter":null,
             "runtime_execution":"NOT_RUN", "final_package_closure":"PENDING_HOSTED_TEST"});
         record.extend(

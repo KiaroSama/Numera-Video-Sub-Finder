@@ -468,11 +468,16 @@ pub async fn export_project(
     format: String,
     bom: bool,
     crlf: bool,
+    region_export: Option<String>,
 ) -> Result<Option<String>> {
     host.ensure_idle()?;
     if !["srt", "vtt", "ass", "json"].contains(&format.as_str()) {
         return Err("Unsupported export format".into());
     }
+    let mode = match region_export {
+        Some(raw) => nvsf_core::ExportMode::parse(&raw).map_err(|e| e.to_string())?,
+        None => nvsf_core::ExportMode::Combined,
+    };
     let project = lock(&host.inner().0.project)?
         .clone()
         .ok_or_else(|| "No project is open".to_string())?;
@@ -488,7 +493,7 @@ pub async fn export_project(
             return Ok(None);
         };
         let path = file.into_path().map_err(|e| e.to_string())?;
-        export_project_to(&project, &path, &format, bom, crlf, || {
+        export_project_to_mode(&project, &path, &format, bom, crlf, mode, || {
             Ok(confirm_replace(&app))
         })
     })
@@ -538,9 +543,30 @@ pub(crate) fn export_project_to(
     crlf: bool,
     confirm: impl FnOnce() -> Result<bool>,
 ) -> Result<Option<String>> {
-    let (prepared, overwrite) =
-        nvsf_app::export::PreparedExport::for_confirmation(project, path, format, bom, crlf)
-            .map_err(|e| e.to_string())?;
+    export_project_to_mode(
+        project,
+        path,
+        format,
+        bom,
+        crlf,
+        nvsf_core::ExportMode::Combined,
+        confirm,
+    )
+}
+
+pub(crate) fn export_project_to_mode(
+    project: &Project,
+    path: &std::path::Path,
+    format: &str,
+    bom: bool,
+    crlf: bool,
+    mode: nvsf_core::ExportMode,
+    confirm: impl FnOnce() -> Result<bool>,
+) -> Result<Option<String>> {
+    let (prepared, overwrite) = nvsf_app::export::PreparedExport::for_confirmation_with_mode(
+        project, path, format, bom, crlf, mode,
+    )
+    .map_err(|e| e.to_string())?;
     if overwrite && !confirm()? {
         return Ok(None);
     }

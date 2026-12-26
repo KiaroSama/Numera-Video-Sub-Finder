@@ -186,6 +186,28 @@ pub struct Progress {
     pub message: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ExportMode {
+    #[default]
+    Combined,
+    PerRegion,
+    Both,
+}
+
+impl ExportMode {
+    pub fn parse(value: &str) -> Result<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "combined" | "single" => Ok(Self::Combined),
+            "per-region" | "separate" | "regions" => Ok(Self::PerRegion),
+            "both" | "all" => Ok(Self::Both),
+            _ => Err(Error::Invalid(
+                "Export mode must be combined, per-region, or both".into(),
+            )),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Project {
     pub schema: u32,

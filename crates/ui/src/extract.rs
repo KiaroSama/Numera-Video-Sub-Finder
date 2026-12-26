@@ -1,8 +1,5 @@
 use crate::{
-    helpers,
-    language_search::{KeyAction, LanguageSearch, current_language_option},
-    player::Preview,
-    roi_editor::Regions,
+    helpers, language_search::current_language_option, player::Preview, roi_editor::Regions,
     state::Ui,
 };
 use leptos::ev;
@@ -13,30 +10,6 @@ use wasm_bindgen::JsCast;
 
 #[component]
 pub fn Extract(ui: Ui) -> impl IntoView {
-    let language_search = RwSignal::new(LanguageSearch::default());
-    let language_matches = Memo::new(move |_| language_search.with(LanguageSearch::options));
-    let language_input = NodeRef::<leptos::html::Input>::new();
-    Effect::new(move |_| {
-        let Some(code) = language_search.with(LanguageSearch::active_code) else {
-            return;
-        };
-        let document = document();
-        if let (Some(list), Some(option)) = (
-            document.get_element_by_id("language-results"),
-            document.get_element_by_id(&format!("language-option-{code}")),
-        ) {
-            let bounds = list.get_bounding_client_rect();
-            let item = option.get_bounding_client_rect();
-            let top = bounds.top() + f64::from(list.client_top());
-            let bottom = top + f64::from(list.client_height());
-            let delta = if item.top() < top {
-                item.top() - top
-            } else {
-                (item.bottom() - bottom).max(0.0)
-            };
-            list.set_scroll_top(list.scroll_top() + delta.round() as i32);
-        }
-    });
     let split = NodeRef::<leptos::html::Div>::new();
     let sidebar = RwSignal::new(None::<i32>);
     let inspector = RwSignal::new(Some(320));
@@ -94,98 +67,44 @@ pub fn Extract(ui: Ui) -> impl IntoView {
             <section id="extract-inspector" class="panel settings-panel" aria-label="Extraction inspector">
                 <div class="panel-tabbar"><span class="panel-tab active">"Recognition"</span></div>
                 <div class="inspector-section">
-                <label for="language-search">"Subtitle language"</label>
-                <div class="language-picker">
-                    <div class="language-search-row">
-                        <input
-                            id="language-search"
-                            node_ref=language_input
-                            type="search"
-                            autocomplete="off"
-                            placeholder="Search language by name or code…"
-                            aria-label="Search subtitle language"
-                            role="combobox"
-                            aria-autocomplete="list"
-                            aria-controls="language-results"
-                            aria-expanded=move || language_search.with(LanguageSearch::is_open).to_string()
-                            aria-activedescendant=move || language_search.with(LanguageSearch::active_code).map(|code|format!("language-option-{code}"))
-                            prop:value=move || language_search.with(|search|search.query().to_owned())
-                            on:input=move |e| language_search.update(|search|search.set_query(event_target_value(&e)))
-                            on:focus=move |_| language_search.update(LanguageSearch::open)
-                            on:blur=move |_| language_search.update(LanguageSearch::close)
-                            on:keydown=move |e: web_sys::KeyboardEvent| {
-                                let mut action = KeyAction::Ignored;
-                                language_search.update(|search|action=search.key(&e.key(),e.is_composing()||e.key_code()==229));
-                                if action != KeyAction::Ignored {
-                                    e.prevent_default();
+                <label for="language-trigger">"Subtitle language"</label>
+                <crate::searchable_select::SearchableSelect
+                    id="language"
+                    aria_label="Subtitle language"
+                    placeholder="Search language by name or code…"
+                    items=Signal::derive(move || {
+                        let mut opts: Vec<crate::searchable_select::SelectItem> = helpers::language_options("")
+                            .into_iter()
+                            .map(|lang| {
+                                let iso = nvsf_core::languages::iso_code(&lang.code);
+                                let clean = nvsf_core::languages::display_name(&lang.code);
+                                let native = nvsf_core::languages::native_name(&lang.code);
+                                crate::searchable_select::SelectItem {
+                                    value: lang.code.clone(),
+                                    label: clean.to_string(),
+                                    meta: format!("{iso} · {}", lang.code),
+                                    search_blob: format!("{native} {} {}", lang.label, lang.code),
+                                    badge: None,
                                 }
-                                if let KeyAction::Selected(code)=action {
-                                    ui.config.update(|c|c.language=code);
-                                }
-                            }
-                        />
-                        <Show when=move || language_search.with(|search|!search.query().is_empty())>
-                            <button
-                                type="button"
-                                class="clear-search"
-                                aria-label="Clear language search"
-                                on:mousedown=move |e|e.prevent_default()
-                                on:click=move |_| {
-                                    language_search.update(LanguageSearch::clear);
-                                    if let Some(input)=language_input.get_untracked(){let _=input.focus();}
-                                }
-                            >"×"</button>
-                        </Show>
-                    </div>
-                    <Show when=move || language_search.with(LanguageSearch::is_open)>
-                        <div id="language-results" class="language-matches" role="listbox" aria-label="Matching subtitle languages">
-                            {move || {
-                                    language_matches.get()
-                                        .into_iter()
-                                        .map(|lang| {
-                                            let code = lang.code.clone();
-                                            let active_code = lang.code.clone();
-                                            let selected_code = lang.code.clone();
-                                            view! {
-                                                <button
-                                                    id=format!("language-option-{}",lang.code)
-                                                    type="button"
-                                                    role="option"
-                                                    tabindex="-1"
-                                                    class="language-option"
-                                                    class:active=move || language_search.with(|search|search.active_code().as_ref()==Some(&active_code))
-                                                    aria-selected=move || language_search.with(|search|search.active_code().as_ref()==Some(&selected_code)).to_string()
-                                                    on:mousedown=move |e|e.prevent_default()
-                                                    on:click=move |_| {
-                                                        let mut selected=None;
-                                                        language_search.update(|search|selected=search.choose(&code));
-                                                        if let Some(code)=selected {ui.config.update(|c|c.language=code);}
-                                                        if let Some(input)=language_input.get_untracked(){let _=input.focus();}
-                                                    }
-                                                >{lang.label}</button>
-                                            }
-                                        })
-                                        .collect_view()
-                            }}
-                        </div>
-                        <Show when=move ||language_matches.with(Vec::is_empty)>
-                            <div class="language-empty muted" role="status">"No matching language"</div>
-                        </Show>
-                    </Show>
-                    <select id="language" aria-label="Selected subtitle language" prop:value=move || ui.config.with(|c| c.language.clone()) on:change=move |e| {
-                        ui.config.update(|c|c.language=event_target_value(&e));language_search.update(LanguageSearch::clear);
-                    }>
-                        {
-                            helpers::language_options("")
-                                .into_iter()
-                                .map(|language| view! { <option value=language.code>{language.label}</option> })
-                                .collect_view()
+                            })
+                            .collect();
+                        if let Some(extra) = ui.config.with(|c| current_language_option(&c.language)) {
+                            opts.insert(
+                                0,
+                                crate::searchable_select::SelectItem {
+                                    value: extra.code.clone(),
+                                    label: extra.label,
+                                    meta: extra.code,
+                                    search_blob: String::new(),
+                                    badge: Some("Current".into()),
+                                },
+                            );
                         }
-                        {move ||ui.config.with(|config|current_language_option(&config.language)).map(|language|view!{
-                            <option value=language.code selected=true>{language.label}</option>
-                        })}
-                    </select>
-                </div>
+                        opts
+                    })
+                    selected=Signal::derive(move || ui.config.with(|c| c.language.clone()))
+                    on_select=Callback::new(move |code| ui.config.update(|c| c.language = code))
+                />
                 <label for="device">"Processing device"</label>
                 <select id="device" prop:value=move || ui.config.with(|c| c.device.clone()) on:change=move |e| ui.config.update(|c| c.device=event_target_value(&e))>
                     <option value="auto">"Auto · acceleration first"</option><option value="cpu">"CPU"</option><option value="cuda">"CUDA"</option>
@@ -209,25 +128,35 @@ pub fn Extract(ui: Ui) -> impl IntoView {
                     }>"Suggest subtitle regions"</button>
                 </div>
                 <details class="advanced"><summary>"Range and safety options"</summary>
-                    <label for="range-start">"Start (HH:MM:SS.mmm or ms)"</label>
-                    <input id="range-start" type="text" placeholder="00:00:00.000"
-                        prop:value=move || ui.config.with(|c| helpers::time_label(c.start_ms))
-                        on:change=move |e| match nvsf_core::time::parse_flexible_timecode(&event_target_value(&e)) {
-                            Ok(v) => ui.set_start(v),
-                            Err(err) => ui.error.set(Some(err.to_string())),
+                    <label for="range-start">"Start (HH:MM:SS.mmm)"</label>
+                    <input id="range-start" type="text" inputmode="numeric" class="mono" placeholder="00:00:00.000"
+                        prop:value=move || ui.config.with(|c| nvsf_core::time_mask::TimeMask::from_ms(c.start_ms).formatted())
+                        on:input=move |e| {
+                            let mut mask = nvsf_core::time_mask::TimeMask::from_ms(ui.config.with_untracked(|c| c.start_ms));
+                            mask.apply_edit(&event_target_value(&e));
+                            let max_ms = ui.source.with_untracked(|s| s.as_ref().and_then(|s| s.media.duration_ms));
+                            let ms = mask.commit_clamped(max_ms);
+                            ui.set_start(ms);
+                        }
+                        on:blur=move |_| {
+                            let max_ms = ui.source.with_untracked(|s| s.as_ref().and_then(|s| s.media.duration_ms));
+                            let mut mask = nvsf_core::time_mask::TimeMask::from_ms(ui.config.with_untracked(|c| c.start_ms));
+                            let ms = mask.commit_clamped(max_ms);
+                            ui.set_start(ms);
                         }/>
                     <label for="range-end">"End (HH:MM:SS.mmm, empty = full video)"</label>
-                    <input id="range-end" type="text" placeholder="End of video"
-                        prop:value=move || ui.config.with(|c| c.end_ms.map(helpers::time_label).unwrap_or_default())
-                        on:change=move |e| {
+                    <input id="range-end" type="text" inputmode="numeric" class="mono" placeholder="00:00:00.000"
+                        prop:value=move || ui.config.with(|c| c.end_ms.map(|ms| nvsf_core::time_mask::TimeMask::from_ms(ms).formatted()).unwrap_or_default())
+                        on:input=move |e| {
                             let value = event_target_value(&e);
                             if value.trim().is_empty() {
                                 ui.set_end(None);
                             } else {
-                                match nvsf_core::time::parse_flexible_timecode(&value) {
-                                    Ok(v) => ui.set_end(Some(v)),
-                                    Err(err) => ui.error.set(Some(err.to_string())),
-                                }
+                                let prev = ui.config.with_untracked(|c| c.end_ms).unwrap_or(0);
+                                let mut mask = nvsf_core::time_mask::TimeMask::from_ms(prev);
+                                mask.apply_edit(&value);
+                                let max_ms = ui.source.with_untracked(|s| s.as_ref().and_then(|s| s.media.duration_ms));
+                                ui.set_end(Some(mask.commit_clamped(max_ms)));
                             }
                         }/>
                     <label class="check"><input type="checkbox" prop:checked=move || ui.config.with(|c|c.gpu_required) on:change=move |e|ui.config.update(|c|c.gpu_required=event_target_checked(&e))/><span>"Require proven GPU execution"</span></label>

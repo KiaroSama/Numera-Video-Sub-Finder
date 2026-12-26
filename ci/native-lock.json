@@ -14,6 +14,18 @@
   },
   "tesseract": "5.5.5",
   "onnxruntime": "1.31.0",
+  "onnxruntime_windows_directml": {
+    "package": "microsoft.ml.onnxruntime.directml",
+    "version": "1.24.4",
+    "url": "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.directml/1.24.4/microsoft.ml.onnxruntime.directml.1.24.4.nupkg",
+    "bytes": 12458649,
+    "sha256": "57e9f11b73437bef7a309496135d4c1f96b1a8e9ddba60013fa27bfc1d788681",
+    "directml_package": "microsoft.ai.directml",
+    "directml_version": "1.15.4",
+    "directml_url": "https://api.nuget.org/v3-flatcontainer/microsoft.ai.directml/1.15.4/microsoft.ai.directml.1.15.4.nupkg",
+    "directml_bytes": 202292617,
+    "directml_sha256": "4e7cb7ddce8cf837a7a75dc029209b520ca0101470fcdf275c1f49736a3615b9"
+  },
   "ort": "2.0.0-rc.15",
   "telemetry": false
 }

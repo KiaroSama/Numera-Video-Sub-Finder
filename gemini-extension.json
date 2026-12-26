@@ -1,5 +1,5 @@
 {
   "name": "numera-video-sub-finder",
-  "version": "0.9.3",
+  "version": "0.9.4",
   "description": "Extract burned-in subtitles locally, resume batches, and review or export subtitle projects with the nvsf CLI."
 }

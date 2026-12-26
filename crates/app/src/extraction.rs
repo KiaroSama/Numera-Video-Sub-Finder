@@ -350,6 +350,12 @@ fn run_inner(
     let mut committed_appearances = project.active_appearances.clone();
     let mut committed_ms = project.processed_ms;
     let mut frames = 0u64;
+    let mut last_observed_ms: Option<u64> = None;
+    let min_stride_ms: u64 = match config.quality.as_str() {
+        "fast" => 120,
+        "balanced" => 80,
+        _ => 0,
+    };
     let mut last_saved = Instant::now();
     let started = Instant::now();
     let mut process = |frame: media::DecodedFrame, end: u64| -> Result<()> {
@@ -366,6 +372,14 @@ fn run_inner(
             }
             std::thread::park_timeout(Duration::from_millis(50));
         }
+        if min_stride_ms > 0
+            && let Some(prev_ms) = last_observed_ms
+            && frame.time_ms.saturating_sub(prev_ms) < min_stride_ms
+            && end < config.end_ms.unwrap_or(u64::MAX)
+        {
+            return Ok(());
+        }
+        last_observed_ms = Some(frame.time_ms);
         let finished = timeline.observe_frame(config, frame.time_ms.max(start), end, |i, slice, cache| {
             if control.cancel.load(Ordering::Relaxed) {
                 return Err(AppError::Cancelled);
@@ -384,11 +398,15 @@ fn run_inner(
                 slice.invert,
             )?;
             let signature = vision::signature(&crop);
-            let refresh = if config.quality == "fast" { 500 } else { 200 };
-            let threshold = if config.quality == "accurate" {
-                0.3
-            } else {
-                3.0
+            let refresh = match config.quality.as_str() {
+                "fast" => 1000,
+                "balanced" => 600,
+                _ => 200,
+            };
+            let threshold = match config.quality.as_str() {
+                "accurate" => 0.3,
+                "fast" => 4.0,
+                _ => 2.5,
             };
             if config.quality == "accurate"
                 || vision::changed(&cache.signature, &signature, threshold)
@@ -549,13 +567,40 @@ fn run_inner(
             .iter()
             .chain(&config.exclusions)
             .any(|r| r.is_timed());
+        let effective_end = if config.end_ms.is_none()
+            && !config.regions.is_empty()
+            && config.regions.iter().all(|r| r.end_ms.is_some())
+        {
+            config.regions.iter().filter_map(|r| r.end_ms).max()
+        } else {
+            config.end_ms
+        };
+        let effective_start = if start == 0
+            && !config.regions.is_empty()
+            && config.regions.iter().all(|r| r.start_ms.is_some())
+        {
+            config
+                .regions
+                .iter()
+                .filter_map(|r| r.start_ms)
+                .min()
+                .unwrap_or(0)
+        } else {
+            start
+        };
         if config.timeline.is_empty() && !has_timed_regions {
-            runtime.decode_with_hardware(&input, start, config.end_ms, allow_hardware, receive)
+            runtime.decode_with_hardware(
+                &input,
+                effective_start,
+                effective_end,
+                allow_hardware,
+                receive,
+            )
         } else {
             runtime.decode_with_preroll_policy(
                 &input,
-                start,
-                config.end_ms,
+                effective_start,
+                effective_end,
                 allow_hardware,
                 receive,
             )
@@ -615,6 +660,8 @@ fn run_inner(
         return Err(error);
     }
     let profiles = profiles.transpose()?;
+    project.cues =
+        crate::stabilize::stabilize_cues(std::mem::take(&mut project.cues), &config.quality);
     project.cues.sort_by_key(|c| (c.start_ms, c.track));
     project.active_appearances.clear();
     checkpoint_owner.export(

@@ -18,6 +18,7 @@ pub mod regions;
 mod runtime_health;
 pub mod runtimes;
 mod session_contract;
+mod stabilize;
 pub mod storage;
 pub mod tesseract;
 pub mod update_payload;

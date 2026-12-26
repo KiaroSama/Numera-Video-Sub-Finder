@@ -133,11 +133,17 @@ impl TimelineViewport {
     }
 
     pub(crate) fn tick_step_ms(self, fps: Option<f64>) -> u64 {
+        self.tick_step_ms_for_width(fps, 1200.0)
+    }
+
+    /// Choose a clean major tick interval targeting ~90 px between labeled timestamps.
+    pub(crate) fn tick_step_ms_for_width(self, fps: Option<f64>, width_px: f64) -> u64 {
         let frame_ms = fps
             .filter(|f| f.is_finite() && *f > 0.0)
             .map(|f| (1000.0 / f).round().max(1.0) as u64)
             .unwrap_or(33);
-        let target = self.span_ms / 8;
+        let desired_labels = (width_px.max(320.0) / 92.0).clamp(6.0, 32.0);
+        let target = ((self.span_ms as f64) / desired_labels).ceil().max(1.0) as u64;
         if target <= frame_ms {
             return frame_ms.max(1);
         }
@@ -167,13 +173,18 @@ impl TimelineViewport {
             .max(1)
     }
 
+    #[cfg(test)]
     pub(crate) fn visible_ticks(self, fps: Option<f64>) -> Vec<u64> {
-        let step = self.tick_step_ms(fps).max(1);
+        self.visible_ticks_for_width(fps, 1200.0)
+    }
+
+    pub(crate) fn visible_ticks_for_width(self, fps: Option<f64>, width_px: f64) -> Vec<u64> {
+        let step = self.tick_step_ms_for_width(fps, width_px).max(1);
         let first = (self.start_ms / step) * step;
         let end = self.end_ms();
         let mut ticks = Vec::new();
         let mut t = first;
-        while t <= end && ticks.len() < 32 {
+        while t <= end && ticks.len() < 128 {
             if t >= self.start_ms {
                 ticks.push(t);
             }
@@ -183,6 +194,29 @@ impl TimelineViewport {
             }
         }
         ticks
+    }
+
+    /// Four minor sub-ticks between consecutive major ticks for ruler precision.
+    pub(crate) fn minor_ticks_for_width(self, fps: Option<f64>, width_px: f64) -> Vec<u64> {
+        let step = self.tick_step_ms_for_width(fps, width_px).max(1);
+        if step < 4 {
+            return Vec::new();
+        }
+        let minor = (step / 4).max(1);
+        let first = (self.start_ms / minor) * minor;
+        let end = self.end_ms();
+        let mut out = Vec::new();
+        let mut t = first;
+        while t <= end && out.len() < 256 {
+            if t >= self.start_ms && !t.is_multiple_of(step) {
+                out.push(t);
+            }
+            match t.checked_add(minor) {
+                Some(next) if next > t => t = next,
+                _ => break,
+            }
+        }
+        out
     }
 
     pub(crate) fn format_tick(ms: u64, step_ms: u64, fps: Option<f64>) -> String {

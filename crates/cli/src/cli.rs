@@ -45,6 +45,8 @@ pub(crate) enum Commands {
         output: PathBuf,
         #[arg(long, default_value = "srt")]
         format: String,
+        #[arg(long, default_value = "combined")]
+        region_export: String,
         #[arg(long)]
         overwrite: bool,
         #[arg(long)]
@@ -567,6 +569,14 @@ pub(crate) enum PreferencesCommand {
         exports_dir: Option<String>,
         #[arg(long)]
         gpu_decode: Option<bool>,
+        #[arg(long)]
+        custom_bg: Option<String>,
+        #[arg(long)]
+        custom_surface: Option<String>,
+        #[arg(long)]
+        custom_text: Option<String>,
+        #[arg(long)]
+        custom_accent: Option<String>,
     },
     Reset,
 }

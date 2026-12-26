@@ -19,7 +19,7 @@ struct Catalog {
 
 /// Complete ISO 639-1 / BCP-47 code, clean English name, and optional native name
 /// for all 123 spoken Tesseract `tessdata_best` subtitle languages.
-const META: [(&str, &str, &str, &str); 123] = [
+const META: [(&str, &str, &str, &str); 160] = [
     ("afr", "af", "Afrikaans", ""),
     ("amh", "am", "Amharic", "አማርኛ"),
     ("ara", "ar", "Arabic", "العربية"),
@@ -152,6 +152,83 @@ const META: [(&str, &str, &str, &str); 123] = [
     ("uzb_cyrl", "uz-Cyrl", "Uzbek (Cyrillic)", "Ўзбек"),
     ("vie", "vi", "Vietnamese", "Tiếng Việt"),
     ("yid", "yi", "Yiddish", ""),
+    ("script_arabic", "script-arabic", "Script: Arabic", ""),
+    ("script_armenian", "script-armenian", "Script: Armenian", ""),
+    ("script_bengali", "script-bengali", "Script: Bengali", ""),
+    (
+        "script_canadian_aboriginal",
+        "script-canadian-aboriginal",
+        "Script: Canadian Aboriginal",
+        "",
+    ),
+    ("script_cherokee", "script-cherokee", "Script: Cherokee", ""),
+    ("script_cyrillic", "script-cyrillic", "Script: Cyrillic", ""),
+    (
+        "script_devanagari",
+        "script-devanagari",
+        "Script: Devanagari",
+        "",
+    ),
+    ("script_ethiopic", "script-ethiopic", "Script: Ethiopic", ""),
+    ("script_fraktur", "script-fraktur", "Script: Fraktur", ""),
+    ("script_georgian", "script-georgian", "Script: Georgian", ""),
+    ("script_greek", "script-greek", "Script: Greek", ""),
+    ("script_gujarati", "script-gujarati", "Script: Gujarati", ""),
+    ("script_gurmukhi", "script-gurmukhi", "Script: Gurmukhi", ""),
+    ("script_hangul", "script-hangul", "Script: Hangul", ""),
+    (
+        "script_hangul_vert",
+        "script-hangul-vert",
+        "Script: Hangul (vertical)",
+        "",
+    ),
+    ("script_hans", "script-hans", "Script: HanS", ""),
+    (
+        "script_hans_vert",
+        "script-hans-vert",
+        "Script: HanS (vertical)",
+        "",
+    ),
+    ("script_hant", "script-hant", "Script: HanT", ""),
+    (
+        "script_hant_vert",
+        "script-hant-vert",
+        "Script: HanT (vertical)",
+        "",
+    ),
+    ("script_hebrew", "script-hebrew", "Script: Hebrew", ""),
+    ("script_japanese", "script-japanese", "Script: Japanese", ""),
+    (
+        "script_japanese_vert",
+        "script-japanese-vert",
+        "Script: Japanese (vertical)",
+        "",
+    ),
+    ("script_kannada", "script-kannada", "Script: Kannada", ""),
+    ("script_khmer", "script-khmer", "Script: Khmer", ""),
+    ("script_lao", "script-lao", "Script: Lao", ""),
+    ("script_latin", "script-latin", "Script: Latin", ""),
+    (
+        "script_malayalam",
+        "script-malayalam",
+        "Script: Malayalam",
+        "",
+    ),
+    ("script_myanmar", "script-myanmar", "Script: Myanmar", ""),
+    ("script_oriya", "script-oriya", "Script: Oriya", ""),
+    ("script_sinhala", "script-sinhala", "Script: Sinhala", ""),
+    ("script_syriac", "script-syriac", "Script: Syriac", ""),
+    ("script_tamil", "script-tamil", "Script: Tamil", ""),
+    ("script_telugu", "script-telugu", "Script: Telugu", ""),
+    ("script_thaana", "script-thaana", "Script: Thaana", ""),
+    ("script_thai", "script-thai", "Script: Thai", ""),
+    ("script_tibetan", "script-tibetan", "Script: Tibetan", ""),
+    (
+        "script_vietnamese",
+        "script-vietnamese",
+        "Script: Vietnamese",
+        "",
+    ),
     ("yor", "yo", "Yoruba", ""),
 ];
 
@@ -250,7 +327,7 @@ mod tests {
             assert_eq!(find(iso).unwrap().code, lang.code);
             assert_eq!(find(&lang.code).unwrap().code, lang.code);
         }
-        assert_eq!(catalog().len(), 123);
+        assert_eq!(catalog().len(), 160);
         assert_eq!(find("en").unwrap().code, "eng");
         assert_eq!(find("fa").unwrap().code, "fas");
         assert_eq!(find("ja").unwrap().code, "jpn");

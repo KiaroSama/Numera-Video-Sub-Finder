@@ -174,7 +174,7 @@ pub(crate) fn DonateModal(ui: Ui) -> impl IntoView {
                         });
                     };
                     view! {
-                        <tr><th scope="row">{currency}<small>{network}</small></th>
+                        <tr><th scope="row"><div class="donate-cell-stack"><span class="donate-currency">{currency}</span><small class="donate-network">{format!(" · {network}")}</small></div></th>
                             <td><div class="donate-address"><code>{address}</code>
                                 <button type="button" id=format!("copy-wallet-{network}")
                                     aria-label=format!("Copy {currency} address on {network}")

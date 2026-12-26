@@ -162,7 +162,38 @@ fn begin_request(app: &tauri::AppHandle, host: &Host, restart: bool) -> Result<(
         host,
         armed: true,
     };
-    let before = snapshot(&window)?;
+    let before = match snapshot(&window) {
+        Ok(state) => state,
+        Err(error) => {
+            host.0.log.event(
+                "WARNING",
+                "DESKTOP",
+                &format!("WebView close snapshot unavailable ({error}); using host state"),
+            );
+            let dirty = host.0.unsaved.load(Ordering::Acquire);
+            if !dirty {
+                return finish(app, &mut recovery, restart);
+            }
+            if restart {
+                return Err("Save or discard the current corrections before restarting".into());
+            }
+            if !app
+                .dialog()
+                .message(
+                    "Your project has unsaved changes. Return to save them, or discard and close?",
+                )
+                .title("Unsaved project changes")
+                .buttons(MessageDialogButtons::OkCancelCustom(
+                    "Discard and close".into(),
+                    "Return to project".into(),
+                ))
+                .blocking_show()
+            {
+                return Ok(());
+            }
+            return finish(app, &mut recovery, restart);
+        }
+    };
     if before.dirty || before.draft || host.0.unsaved.load(Ordering::Acquire) {
         if restart {
             return Err("Save or discard the current corrections before restarting".into());

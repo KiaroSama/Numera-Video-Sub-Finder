@@ -83,7 +83,7 @@ impl Tesseract {
         let data = {
             use sha2::{Digest, Sha256};
             use std::io::Read;
-            if language.bytes == 0 || language.bytes > 32 * 1024 * 1024 {
+            if language.bytes == 0 || language.bytes > 128 * 1024 * 1024 {
                 return Err(fail("Tesseract model exceeds its memory limit"));
             }
             let mut bytes = Vec::with_capacity(language.bytes as usize);

@@ -1,6 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1250 1250" role="img" aria-labelledby="title">
-  <title id="title">Numera Video Sub Finder</title>
-  <defs>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="title">
+<title id="title">Numera Video Sub Finder</title>
+<rect id="background" width="1024" height="1024" rx="224" fill="#FFC6AC"/>
+<g id="symbol" transform="translate(512 512) scale(0.6963350785) translate(-625 -625)">
+<defs>
     <linearGradient id="left" gradientUnits="userSpaceOnUse" x1="394" y1="510" x2="162" y2="692">
       <stop stop-color="#880304"/>
       <stop offset=".56" stop-color="#D9070E"/>
@@ -34,4 +36,6 @@
     <rect x="274" y="954" width="702" height="50" rx="25"/>
     <rect x="380" y="1046" width="490" height="50" rx="25"/>
   </g>
+
+</g>
 </svg>

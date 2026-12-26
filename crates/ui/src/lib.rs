@@ -32,12 +32,16 @@ mod player_media;
 mod preferences_modal;
 #[cfg(any(target_arch = "wasm32", test))]
 mod project_save;
+#[cfg(target_arch = "wasm32")]
+mod review_qc;
 #[cfg(any(target_arch = "wasm32", test))]
 mod roi_editor;
 #[cfg(any(target_arch = "wasm32", test))]
 mod roi_geometry;
 #[cfg(any(target_arch = "wasm32", test))]
 mod rulers;
+#[cfg(target_arch = "wasm32")]
+mod searchable_select;
 #[cfg(any(target_arch = "wasm32", test))]
 mod studio_state;
 #[cfg(any(target_arch = "wasm32", test))]

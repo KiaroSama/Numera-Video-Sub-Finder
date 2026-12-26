@@ -50,6 +50,7 @@ pub fn Review(ui: Ui) -> impl IntoView {
                 <button on:click=move |_|ui.save(false) disabled=move ||!ui.can_save()>"Save project"</button>
                 <span class="edit-state">{move ||if ui.dirty.get(){"Unsaved corrections"}else{"Project loaded"}}</span>
             </div>
+            <crate::review_qc::ReviewQcBar ui/>
             <div class="review-grid">
                 <section class="panel cue-panel" aria-label="Subtitle cue list">
                     <div class="cue-heading"><h2>"Subtitle cues"</h2><span class="muted">"Text / source time"</span></div>
@@ -175,8 +176,8 @@ fn CueEditor(ui: Ui) -> impl IntoView {
                 <span class="muted">{move ||ui.selected_cue().and_then(|c|c.confidence).map(|c|format!("Model score {c:.3}")).unwrap_or_else(||"Confidence not reported".into())}</span></div>
             <label for="cue-text">"Subtitle text (logical Unicode)"</label>
             <textarea id="cue-text" dir="auto" rows="4" spellcheck="false" disabled=move ||!ui.review_editable() prop:value=move ||text.get() on:input=move |e|{if ui.begin_draft(){text.set(event_target_value(&e));}}></textarea>
-            <div class="time-fields"><label for="cue-start">"Start"<input id="cue-start" class="mono" disabled=move ||!ui.review_editable() prop:value=move ||start.get() on:input=move |e|{if ui.begin_draft(){start.set(event_target_value(&e));}}/></label>
-                <label for="cue-end">"End"<input id="cue-end" class="mono" disabled=move ||!ui.review_editable() prop:value=move ||end.get() on:input=move |e|{if ui.begin_draft(){end.set(event_target_value(&e));}}/></label></div>
+            <div class="time-fields"><label for="cue-start">"Start"<input id="cue-start" type="text" inputmode="numeric" class="mono" disabled=move ||!ui.review_editable() prop:value=move ||start.get() on:input=move |e|{if ui.begin_draft(){let mut mask=nvsf_core::time_mask::TimeMask::parse_paste(&start.get_untracked());mask.apply_edit(&event_target_value(&e));start.set(mask.formatted());}}/></label>
+                <label for="cue-end">"End"<input id="cue-end" type="text" inputmode="numeric" class="mono" disabled=move ||!ui.review_editable() prop:value=move ||end.get() on:input=move |e|{if ui.begin_draft(){let mut mask=nvsf_core::time_mask::TimeMask::parse_paste(&end.get_untracked());mask.apply_edit(&event_target_value(&e));end.set(mask.formatted());}}/></label></div>
             <div class="button-row"><button id="cue-apply" class="primary" disabled=move ||!ui.review_editable() on:click=move |_|apply()>"Apply correction"</button>
                 <button disabled=move ||!ui.review_editable()||!ui.draft_dirty.get() on:click=move |_|{if ui.review_editable(){ui.draft_dirty.set(false);ui.revision.update(|v|*v+=1);}}>"Discard draft"</button>
                 <button data-testid="cue-mark-reviewed" disabled=move ||!ui.review_editable()||ui.draft_dirty.get() on:click=move |_|if let Some(id)=ui.selected.get_untracked(){ui.edit(move |cues|{let cue=cues.iter_mut().find(|c|c.id==id).ok_or_else(||Error::Invalid("Cue not found".into()))?;cue.reviewed=true;Ok(())});}>"Accept cue"</button>
@@ -216,11 +217,18 @@ fn CueEditor(ui: Ui) -> impl IntoView {
 #[component]
 fn Export(ui: Ui) -> impl IntoView {
     let format = RwSignal::new("srt".to_string());
+    let region_mode = RwSignal::new("combined".to_string());
     let bom = RwSignal::new(false);
     let crlf = RwSignal::new(false);
     view! {<div class="export-panel"><h3>"Export corrections"</h3><div class="button-row">
     <label for="export-format" class="sr-only">"Export format"</label><select id="export-format" on:change=move |e|format.set(event_target_value(&e))><option value="srt">"SRT"</option><option value="vtt">"WebVTT"</option><option value="ass">"ASS"</option><option value="json">"JSON evidence"</option></select>
-    <button class="primary" disabled=move ||!ui.review_editable()||ui.preview_busy.get() on:click=move |_|ui.persist(Some(format.get_untracked()),bom.get_untracked(),crlf.get_untracked())>"Export…"</button></div>
+    <label for="export-region-mode" class="sr-only">"Region export mode"</label>
+    <select id="export-region-mode" prop:value=move ||region_mode.get() on:change=move |e|region_mode.set(event_target_value(&e))>
+        <option value="combined">"Combined single file"</option>
+        <option value="per-region">"Separate file per region"</option>
+        <option value="both">"Both combined & separate"</option>
+    </select>
+    <button class="primary" disabled=move ||!ui.review_editable()||ui.preview_busy.get() on:click=move |_|ui.persist_with_mode(Some(format.get_untracked()),bom.get_untracked(),crlf.get_untracked(),Some(region_mode.get_untracked()))>"Export…"</button></div>
     <div class="button-row"><label class="check"><input type="checkbox" on:change=move |e|bom.set(event_target_checked(&e))/><span>"UTF-8 BOM"</span></label><label class="check"><input type="checkbox" on:change=move |e|crlf.set(event_target_checked(&e))/><span>"CRLF line endings"</span></label></div>
-    <p class="hint">"Export uses a native save dialog and confirms existing-file replacement. Unsupported formats return the backend error."</p></div>}
+    <p class="hint">"Separate files use <name>_R1_00-02-00_00-02-10.ext (or _R1_full.ext for full-video regions). Existing files are confirmed before replacement."</p></div>}
 }

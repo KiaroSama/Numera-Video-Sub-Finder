@@ -90,13 +90,20 @@ impl Checkpoint {
         bom: bool,
         crlf: bool,
     ) -> Result<()> {
-        crate::export::export_project_checked(
+        let tracks: std::collections::BTreeSet<_> = project.cues.iter().map(|c| c.track).collect();
+        let mode = if tracks.len() > 1 {
+            nvsf_core::ExportMode::Both
+        } else {
+            nvsf_core::ExportMode::Combined
+        };
+        crate::export::export_project_checked_with_mode(
             project,
             output,
             "srt",
             overwrite,
             bom,
             crlf,
+            mode,
             |destination| {
                 for reserved in [&self.path, &self.output_lock_path, &self.selected_lock_path] {
                     if destination.conflicts_with(reserved)? {

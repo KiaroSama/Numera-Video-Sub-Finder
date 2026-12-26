@@ -1,0 +1,138 @@
+//! Post-extraction cue stabilization: suppresses single-frame noise blips and merges
+//! consecutive near-identical cues caused by background motion or anti-aliasing jitter.
+
+use nvsf_core::Cue;
+
+const MAX_BLIP_MS: u64 = 120;
+const MERGE_GAP_MS: u64 = 180;
+const SIMILARITY_THRESHOLD: f32 = 0.88;
+
+fn normalized(text: &str) -> String {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+fn similarity(a: &str, b: &str) -> f32 {
+    if a == b {
+        return 1.0;
+    }
+    let a_chars: Vec<char> = a.chars().collect();
+    let b_chars: Vec<char> = b.chars().collect();
+    let max_len = a_chars.len().max(b_chars.len());
+    if max_len == 0 {
+        return 1.0;
+    }
+    if a_chars.is_empty() || b_chars.is_empty() {
+        return 0.0;
+    }
+    // Bounded Levenshtein distance (two rows, O(min(m, n)) memory).
+    let (short, long) = if a_chars.len() <= b_chars.len() {
+        (&a_chars, &b_chars)
+    } else {
+        (&b_chars, &a_chars)
+    };
+    let mut prev: Vec<usize> = (0..=short.len()).collect();
+    let mut curr = vec![0usize; short.len() + 1];
+    for (i, &lc) in long.iter().enumerate() {
+        curr[0] = i + 1;
+        for (j, &sc) in short.iter().enumerate() {
+            let cost = usize::from(lc != sc);
+            curr[j + 1] = (prev[j + 1] + 1).min(curr[j] + 1).min(prev[j] + cost);
+        }
+        std::mem::swap(&mut prev, &mut curr);
+    }
+    let dist = prev[short.len()];
+    1.0 - (dist as f32 / max_len as f32)
+}
+
+/// Stabilize cues within each track and reassign sequential 1-based IDs.
+pub fn stabilize_cues(cues: Vec<Cue>, quality: &str) -> Vec<Cue> {
+    if cues.is_empty() || quality == "accurate" {
+        return cues;
+    }
+    let mut ordered = cues;
+    ordered.sort_by_key(|c| (c.track, c.start_ms, c.end_ms, c.id));
+    let mut out: Vec<Cue> = Vec::with_capacity(ordered.len());
+    for cue in ordered {
+        let dur = cue.end_ms.saturating_sub(cue.start_ms);
+        let norm_curr = normalized(&cue.text);
+        if norm_curr.is_empty() {
+            continue;
+        }
+        if let Some(prev) = out.last_mut().filter(|p| p.track == cue.track) {
+            let gap = cue.start_ms.saturating_sub(prev.end_ms);
+            let norm_prev = normalized(&prev.text);
+            if gap <= MERGE_GAP_MS && similarity(&norm_prev, &norm_curr) >= SIMILARITY_THRESHOLD {
+                prev.end_ms = prev.end_ms.max(cue.end_ms);
+                let prev_conf = prev.confidence.unwrap_or(0.0);
+                let curr_conf = cue.confidence.unwrap_or(0.0);
+                if curr_conf > prev_conf {
+                    prev.text = cue.text;
+                    prev.raw_text = cue.raw_text;
+                    prev.confidence = cue.confidence;
+                    if cue.crop.is_some() {
+                        prev.crop = cue.crop;
+                    }
+                }
+                continue;
+            }
+        }
+        // Drop ultra-short low-confidence OCR flicker blips in fast/balanced modes.
+        let low_conf = cue.confidence.is_some_and(|c| c < 0.65);
+        if dur <= MAX_BLIP_MS && low_conf {
+            continue;
+        }
+        out.push(cue);
+    }
+    out.sort_by_key(|c| (c.start_ms, c.end_ms, c.track, c.id));
+    for (idx, cue) in out.iter_mut().enumerate() {
+        cue.id = (idx as u64) + 1;
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cue(id: u64, s: u64, e: u64, text: &str, conf: f32) -> Cue {
+        Cue {
+            id,
+            track: 0,
+            start_ms: s,
+            end_ms: e,
+            text: text.into(),
+            raw_text: text.into(),
+            confidence: Some(conf),
+            reviewed: false,
+            edited: false,
+            crop: None,
+        }
+    }
+
+    #[test]
+    fn merges_near_identical_flicker_and_drops_short_noise() {
+        let cues = vec![
+            cue(1, 0, 200, "Hello world", 0.90),
+            cue(2, 200, 400, "Hello world.", 0.96),
+            cue(3, 440, 480, "I|", 0.35),
+            cue(4, 1000, 2000, "Second line", 0.93),
+        ];
+        let out = stabilize_cues(cues, "balanced");
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0].start_ms, 0);
+        assert_eq!(out[0].end_ms, 400);
+        assert_eq!(out[0].text, "Hello world.");
+        assert_eq!(out[1].text, "Second line");
+        assert_eq!(out[0].id, 1);
+        assert_eq!(out[1].id, 2);
+    }
+
+    #[test]
+    fn accurate_mode_preserves_raw_observations() {
+        let cues = vec![cue(1, 0, 100, "A", 0.9), cue(2, 100, 200, "A", 0.9)];
+        assert_eq!(stabilize_cues(cues, "accurate").len(), 2);
+    }
+}

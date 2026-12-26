@@ -200,7 +200,7 @@ pub fn verify(cli: &Path, runtimes: &Path, output: &Path) -> Result<()> {
             .as_array()
             .ok_or("CLI language catalog is not an array")?;
         let codes: HashSet<_> = rows.iter().filter_map(|r| r["code"].as_str()).collect();
-        if rows.len() != 123 || codes.len() != 123 || codes.contains("osd") || codes.contains("equ")
+        if rows.len() != 160 || codes.len() != 160 || codes.contains("osd") || codes.contains("equ")
         {
             return Err(
                 "CLI official language catalog count, uniqueness or helper exclusion failed".into(),
@@ -249,7 +249,7 @@ pub fn verify(cli: &Path, runtimes: &Path, output: &Path) -> Result<()> {
     }
     let record = json!({"schema":1,"source_sha":source,"target":target,"passed":true,
         "tests":observed.len(),"failed":0,"skipped":0,"observations":observed,
-        "proof":["actual relocated CLI doctor reachable without native media","explicit repair consent refusal","invalid language refusal before proxy-observable HTTP","123 official catalog rows and primary identity","en alias canonical missing-pack diagnosis"],
+        "proof":["actual relocated CLI doctor reachable without native media","explicit repair consent refusal","invalid language refusal before proxy-observable HTTP","160 official catalog rows and primary identity","en alias canonical missing-pack diagnosis"],
         "not_proved":["OS-enforced network isolation","signed successful repair/restart","native updater installation","nonpriority language recognition or subtitle quality"]});
     if Instant::now() >= deadline {
         return Err("Maintenance witness exceeded overall55s budget".into());

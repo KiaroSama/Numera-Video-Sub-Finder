@@ -639,11 +639,17 @@ impl Ui {
     }
     #[cfg(target_arch = "wasm32")]
     pub fn set_surface(self, surface: &str) {
-        let value = match surface {
-            "black" | "dark" | "medium-gray" | "light" => surface,
+        let value = match nvsf_core::maintenance::normalize_surface(surface) {
+            "obsidian" | "midnight" | "dark" | "slate" | "silver" | "light" => {
+                nvsf_core::maintenance::normalize_surface(surface)
+            }
             _ => "dark",
         };
-        let target_theme = if value == "light" { "light" } else { "dark" };
+        let target_theme = if matches!(value, "light" | "silver") {
+            "light"
+        } else {
+            "dark"
+        };
         self.studio.surface.set(value.to_string());
         if let Some(root) = web_sys::window()
             .and_then(|w| w.document())
@@ -661,7 +667,8 @@ impl Ui {
     #[cfg(target_arch = "wasm32")]
     pub fn set_palette(self, palette: &str) {
         let value = match palette {
-            "graphite" | "nord" | "tokyo-night" | "warm" | "high-contrast" => palette,
+            "graphite" | "nord" | "tokyo-night" | "catppuccin" | "dracula" | "rose-pine"
+            | "warm" | "high-contrast" | "custom" => palette,
             _ => "graphite",
         };
         self.studio.palette.set(value.to_string());
@@ -671,14 +678,19 @@ impl Ui {
         {
             let _ = root.set_attribute("data-palette", value);
         }
+        if value != "custom" {
+            self.clear_custom_palette_vars();
+        }
         if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
             let _ = storage.set_item("nvsf-palette", value);
         }
     }
     #[cfg(target_arch = "wasm32")]
     pub fn set_accent(self, accent: &str) {
-        let value = match accent {
-            "crimson" | "blue" | "emerald" | "amber" | "violet" => accent,
+        let normalized = nvsf_core::maintenance::normalize_accent(accent);
+        let value = match normalized {
+            "crimson" | "cobalt" | "emerald" | "amber" | "violet" | "cyan" | "coral" | "gold"
+            | "custom" => normalized,
             _ => "crimson",
         };
         self.studio.accent.set(value.to_string());
@@ -690,6 +702,55 @@ impl Ui {
         }
         if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
             let _ = storage.set_item("nvsf-accent", value);
+        }
+    }
+    #[cfg(target_arch = "wasm32")]
+    pub fn apply_custom_palette(self, palette: &nvsf_core::maintenance::CustomPalette) {
+        use wasm_bindgen::JsCast;
+        if palette.validate().is_err() {
+            return;
+        }
+        if let Some(style) = web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.document_element())
+            .and_then(|el| el.dyn_into::<web_sys::HtmlElement>().ok())
+            .map(|el| el.style())
+        {
+            let _ = style.set_property("--bg", &palette.bg);
+            let _ = style.set_property("--chrome", &palette.bg);
+            let _ = style.set_property("--surface", &palette.surface);
+            let _ = style.set_property("--surface-2", &palette.surface);
+            let _ = style.set_property("--text", &palette.text);
+            let _ = style.set_property("--text-bright", &palette.text);
+            let _ = style.set_property("--studio", &palette.accent);
+            let _ = style.set_property("--accent", &palette.accent);
+            let _ = style.set_property("--focus", &palette.accent);
+            let _ = style.set_property("--roi", &palette.accent);
+        }
+    }
+    #[cfg(target_arch = "wasm32")]
+    pub fn clear_custom_palette_vars(self) {
+        use wasm_bindgen::JsCast;
+        if let Some(style) = web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.document_element())
+            .and_then(|el| el.dyn_into::<web_sys::HtmlElement>().ok())
+            .map(|el| el.style())
+        {
+            for prop in [
+                "--bg",
+                "--chrome",
+                "--surface",
+                "--surface-2",
+                "--text",
+                "--text-bright",
+                "--studio",
+                "--accent",
+                "--focus",
+                "--roi",
+            ] {
+                let _ = style.remove_property(prop);
+            }
         }
     }
     #[cfg(target_arch = "wasm32")]

@@ -55,8 +55,8 @@ fn every_track_collision_preserves_the_checkpoint_and_entire_export_set() {
         let output = directory.path().join("subtitles.srt");
         let project = project(&source, &output, &[0, 1]);
         let tracks = [
-            directory.path().join("subtitles.track-0.srt"),
-            directory.path().join("subtitles.track-1.srt"),
+            directory.path().join("subtitles_R1_full.srt"),
+            directory.path().join("subtitles_R2_full.srt"),
         ];
         std::fs::write(&output, b"previous primary export").unwrap();
         for track in &tracks {
@@ -89,7 +89,7 @@ fn an_unused_track_filename_remains_a_valid_single_track_checkpoint() {
     let directory = tempfile::tempdir().unwrap();
     let source = directory.path().join("source.mp4");
     let output = directory.path().join("subtitles.srt");
-    let selected = directory.path().join("subtitles.track-0.srt");
+    let selected = directory.path().join("subtitles_R1_full.srt");
     let project = project(&source, &output, &[0]);
     crate::storage::save_project(&project, &selected).unwrap();
     let before = std::fs::read(&selected).unwrap();
@@ -103,7 +103,7 @@ fn an_unused_track_filename_remains_a_valid_single_track_checkpoint() {
             .unwrap()
             .contains("Subtitle for track 0")
     );
-    assert!(!directory.path().join("subtitles.track-1.srt").exists());
+    assert!(!directory.path().join("subtitles_R2_full.srt").exists());
 }
 
 #[test]
@@ -120,10 +120,15 @@ fn a_separate_checkpoint_exports_every_track_with_the_requested_srt_encoding() {
         .export(&project, &output, false, true, true)
         .unwrap();
     assert_eq!(std::fs::read(selected).unwrap(), before);
+    let combined = std::fs::read_to_string(&output).unwrap();
+    assert!(combined.starts_with('\u{feff}'));
+    assert!(combined.contains("\r\n"));
+    assert!(!combined.replace("\r\n", "").contains('\n'));
+    assert!(combined.contains("Subtitle for track 0"));
+    assert!(combined.contains("Subtitle for track 1"));
     for (path, track) in [
-        (output, 0),
-        (directory.path().join("subtitles.track-0.srt"), 0),
-        (directory.path().join("subtitles.track-1.srt"), 1),
+        (directory.path().join("subtitles_R1_full.srt"), 0),
+        (directory.path().join("subtitles_R2_full.srt"), 1),
     ] {
         let text = std::fs::read_to_string(path).unwrap();
         assert!(text.starts_with('\u{feff}'));
@@ -142,8 +147,8 @@ fn a_generated_track_cannot_replace_either_checkpoint_lock_alias() {
         let source = directory.path().join("source.mp4");
         let output = directory.path().join("subtitles.srt");
         let selected = directory.path().join("review.json");
-        let track = directory.path().join("subtitles.track-1.srt");
-        let first = directory.path().join("subtitles.track-0.srt");
+        let track = directory.path().join("subtitles_R2_full.srt");
+        let first = directory.path().join("subtitles_R1_full.srt");
         let project = project(&source, &output, &[0, 1]);
         crate::storage::save_project(&project, &selected).unwrap();
         let before = std::fs::read(&selected).unwrap();

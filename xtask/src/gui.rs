@@ -347,9 +347,15 @@ pub fn smoke(gui: &Path, fixtures: &Path, data: &Path, output: &Path) -> Result<
         crate::gui_studio::verify_language_packs(&driver, output)?;
         driver.click("[data-testid=models-verify]")?;
         driver.wait("return document.querySelector('[data-testid=models-verify]')?.disabled===false && ['det','fa','en-ja','ja-specialist'].every(id=>{const row=document.querySelector(`[data-model-id='${id}']`);return row?.querySelector('h3')?.textContent===id && row.querySelector('[data-testid=model-install]') && row.querySelector('[data-testid=model-import]') && row.querySelector('[data-testid=model-export]');});", 30)?;
-        driver.select("#language-pack", "rus")?;
+        driver.click("#language-pack-trigger")?;
+        driver.wait("return document.querySelectorAll('#language-pack-results [role=option]').length===160;", 5)?;
+        driver.click("#language-pack-option-rus")?;
+        driver.wait(
+            "return document.querySelector('#language-pack')?.dataset.value==='rus';",
+            5,
+        )?;
         driver.click("[data-testid=languages-verify]")?;
-        driver.wait("return document.querySelector('[data-testid=languages-verify]')?.disabled===false && document.querySelector('#language-pack')?.options.length===123 && document.querySelector('[data-testid=language-pack-status]')?.textContent.includes('Tesseract CPU');", 10)?;
+        driver.wait("return document.querySelector('[data-testid=languages-verify]')?.disabled===false && document.querySelector('[data-testid=language-pack-status]')?.textContent.includes('Tesseract CPU');", 10)?;
         driver.click("nav[aria-label='Workspace navigation'] .nav-item:nth-of-type(6)")?;
         driver.wait("return document.querySelector('h1')?.textContent==='Settings' && document.querySelector('[data-testid=automatic-update-checks]')?.checked===true && document.querySelector('[data-testid=native-diagnostics]')?.disabled===false;", 5)?;
         driver.click("[data-testid=automatic-update-checks]")?;

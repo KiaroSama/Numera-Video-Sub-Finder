@@ -156,11 +156,29 @@ mod browser {
             }
         }
 
+        #[cfg(test)]
         pub fn persist(self, format: Option<String>, bom: bool, crlf: bool) {
-            self.persist_project(format.map(|format| (format, bom, crlf)), false);
+            self.persist_with_mode(format, bom, crlf, None);
         }
 
-        fn persist_project(self, export: Option<(String, bool, bool)>, as_new: bool) {
+        pub fn persist_with_mode(
+            self,
+            format: Option<String>,
+            bom: bool,
+            crlf: bool,
+            region_export: Option<String>,
+        ) {
+            self.persist_project(
+                format.map(|format| (format, bom, crlf, region_export)),
+                false,
+            );
+        }
+
+        fn persist_project(
+            self,
+            export: Option<(String, bool, bool, Option<String>)>,
+            as_new: bool,
+        ) {
             let save = export.is_none();
             let Some((project, source_token)) = (if save {
                 self.workspace_project()
@@ -184,11 +202,11 @@ mod browser {
             self.error.set(None);
             spawn_local(async move {
                 let result = async {
-                    if let Some((format, bom, crlf)) = export {
+                    if let Some((format, bom, crlf, region_export)) = export {
                         ipc::call::<()>("replace_project", json!({"project": project})).await?;
                         ipc::call::<Option<String>>(
                             "export_project",
-                            json!({"format": format, "bom": bom, "crlf": crlf}),
+                            json!({"format": format, "bom": bom, "crlf": crlf, "regionExport": region_export}),
                         )
                         .await
                     } else {

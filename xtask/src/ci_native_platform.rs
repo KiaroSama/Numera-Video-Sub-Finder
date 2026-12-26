@@ -29,6 +29,7 @@ const LIBRARIES: &[&str] = &[
     "swscale",
     "tesseract",
     "onnxruntime",
+    "directml",
 ];
 
 pub(super) fn shared_library(name: &str) -> bool {
@@ -439,6 +440,7 @@ pub(super) fn prepare_runtime(native: &mut Native) -> Result<()> {
             "swscale-10.dll",
             "tesseract55.dll",
             "onnxruntime.dll",
+            "DirectML.dll",
         ]
         .into_iter()
         .map(str::to_owned)

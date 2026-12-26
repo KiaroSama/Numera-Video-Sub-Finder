@@ -417,14 +417,28 @@ pub(crate) fn TimelineEditor(ui: Ui) -> impl IntoView {
                             on:mousedown=move |event| { hover.leave(); gestures.begin_mouse_playhead(event); }
                             on:pointerdown=move |event| { hover.leave(); gestures.begin_pointer_playhead(event); }
                             on:pointermove=move_hover on:pointerleave=move |_| hover.leave() on:keydown=ruler_keyboard>
-                            <For each=move || viewport.get().visible_ticks(fps()) key=|at| *at children=move |at| {
-                                let step = viewport.get().tick_step_ms(fps());
+                            <For each=move || {
+                                let w = bounds.get().map_or(1200.0, |el| (el.client_width() as f64).max(320.0));
+                                viewport.get().visible_ticks_for_width(fps(), w)
+                            } key=|at| *at children=move |at| {
+                                let w = bounds.get().map_or(1200.0, |el| (el.client_width() as f64).max(320.0));
+                                let step = viewport.get().tick_step_ms_for_width(fps(), w);
                                 let pct = move || viewport.get().time_to_pct(at);
                                 view! {
                                     <span class="ocr-ruler-tick" class:tick-start=move || pct() < 1.0
                                         style:left=move || format!("{:.3}%", pct())>
                                         {TimelineViewport::format_tick(at, step, fps())}
                                     </span>
+                                }
+                            }/>
+                            <For each=move || {
+                                let w = bounds.get().map_or(1200.0, |el| (el.client_width() as f64).max(320.0));
+                                viewport.get().minor_ticks_for_width(fps(), w)
+                            } key=|at| *at children=move |at| {
+                                let pct = move || viewport.get().time_to_pct(at);
+                                view! {
+                                    <span class="timeline-tick-minor" aria-hidden="true"
+                                        style:left=move || format!("{:.3}%", pct())></span>
                                 }
                             }/>
                         </div>

@@ -6,8 +6,23 @@ use crate::{
 use serde_json::{Map, Value, json};
 use std::{fs, process::Command};
 
+#[cfg(not(windows))]
 const ORT_URL: &str = "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.31.0/microsoft.ml.onnxruntime.1.31.0.nupkg";
+#[cfg(not(windows))]
 const ORT_ARCHIVE: &str = "microsoft.ml.onnxruntime.1.31.0.nupkg";
+
+#[cfg(windows)]
+const ORT_URL: &str = "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.directml/1.24.4/microsoft.ml.onnxruntime.directml.1.24.4.nupkg";
+#[cfg(windows)]
+const ORT_ARCHIVE: &str = "microsoft.ml.onnxruntime.directml.1.24.4.nupkg";
+#[cfg(windows)]
+const DML_URL: &str = "https://api.nuget.org/v3-flatcontainer/microsoft.ai.directml/1.15.4/microsoft.ai.directml.1.15.4.nupkg";
+#[cfg(windows)]
+const DML_ARCHIVE: &str = "microsoft.ai.directml.1.15.4.nupkg";
+#[cfg(windows)]
+const DML_BYTES: u64 = 202_292_617;
+#[cfg(windows)]
+const DML_SHA256: &str = "4e7cb7ddce8cf837a7a75dc029209b520ca0101470fcdf275c1f49736a3615b9";
 
 fn ort_member(path: &str, prefix: &str) -> Option<bool> {
     if matches!(path, "LICENSE" | "ThirdPartyNotices.txt") {
@@ -132,6 +147,73 @@ pub(super) fn onnx(native: &mut Native) -> Result<()> {
         let soname = native.runtimes.join("libonnxruntime.so.1");
         if !soname.exists() {
             fs::copy(native.runtimes.join(main), soname)?;
+        }
+    }
+    #[cfg(windows)]
+    stage_directml_dll(native)?;
+    Ok(())
+}
+
+#[cfg(windows)]
+fn stage_directml_dll(native: &mut Native) -> Result<()> {
+    let dml_archive = native.work.join(DML_ARCHIVE);
+    let dml_text = path_text(&dml_archive)?;
+    native.run.run(
+        "directml-download",
+        "curl",
+        [
+            "--fail",
+            "--location",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+            "--connect-timeout",
+            "30",
+            "--max-time",
+            "300",
+            "--output",
+            dml_text,
+            DML_URL,
+        ],
+        (330, 90),
+    )?;
+    Member {
+        file: DML_ARCHIVE.to_owned(),
+        bytes: DML_BYTES,
+        sha256: DML_SHA256.to_owned(),
+    }
+    .verify(&dml_archive)?;
+    let dml_dir = tempfile::Builder::new()
+        .prefix("dml-unpack-")
+        .tempdir_in(&native.work)?;
+    let unpack = path_text(dml_dir.path())?;
+    let bin_arch = match native.target.arch.as_str() {
+        "x64" => "x64-win",
+        "arm64" => "arm64-win",
+        other => return Err(format!("Unsupported DirectML arch: {other}").into()),
+    };
+    let member_path = format!("bin/{bin_arch}/DirectML.dll");
+    let mut extract = Command::new("7z.exe");
+    extract
+        .args(["x", "-y", "-mmt2", "-sccUTF-8", "-spd"])
+        .arg(format!("-o{unpack}"))
+        .arg(dml_text)
+        .args([member_path.as_str(), "LICENSE.txt", "ThirdPartyNotices.txt"]);
+    native
+        .run
+        .command("directml-unpack", extract, (300, 120), false, None)?;
+    let dll = dml_dir.path().join(&member_path);
+    if !unlinked(&dll)?.is_file() {
+        return Err("DirectML package omitted DirectML.dll".into());
+    }
+    native.copy_runtime(&dll)?;
+    let dml_notices = native.notices.join("directml");
+    fs::create_dir_all(&dml_notices)?;
+    for notice in ["LICENSE.txt", "ThirdPartyNotices.txt"] {
+        let src = dml_dir.path().join(notice);
+        if src.is_file() {
+            fs::copy(&src, dml_notices.join(notice))?;
         }
     }
     Ok(())

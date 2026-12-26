@@ -1,4 +1,4 @@
-use crate::state::{Host, Job, JobStatus, Result, blocking, lock, path_text};
+use crate::state::{Host, Job, JobStatus, Result, blocking, lock};
 use nvsf_core::ExtractConfig;
 use serde::Serialize;
 use std::sync::{Arc, Mutex, atomic::Ordering, mpsc};
@@ -234,7 +234,8 @@ pub async fn doctor(host: tauri::State<'_, Host>) -> Result<Doctor> {
         let _operation = lock(&host.0.operation)?;
         host.ensure_idle()?;
         Ok(Doctor {
-        data_root: path_text(&host.0.paths.root)?, models_root: path_text(&host.0.paths.models)?,
+        data_root: nvsf_app::paths::display_path(&host.0.paths.root),
+        models_root: nvsf_app::paths::display_path(&host.0.paths.models),
         runtimes_present: host.0.paths.runtimes.is_dir(),
         dependencies: nvsf_app::runtimes::diagnose(&host.0.paths),
         log_available: host.0.log.path.is_some(),

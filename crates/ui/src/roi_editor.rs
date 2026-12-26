@@ -577,32 +577,42 @@ mod dom {
                             Err(error)=>ui.error.set(Some(error.to_string())),
                         }}/>
                     <div class="region-timing">
-                        <input type="text" placeholder="00:00:00.000" aria-label=format!("{kind} {number} start time")
-                            title="Start time (HH:MM:SS.mmm, MM:SS, 12.5s, or ms)"
-                            prop:value=rect.start_ms.map(helpers::time_label).unwrap_or_default()
-                            on:change=move |e| {
+                        <input type="text" inputmode="numeric" class="mono" placeholder="00:00:00.000" aria-label=format!("{kind} {number} start time")
+                            title="Start time (HH:MM:SS.mmm, type digits from milliseconds upward)"
+                            prop:value=rect.start_ms.map(|ms| nvsf_core::time_mask::TimeMask::from_ms(ms).formatted()).unwrap_or_default()
+                            on:input=move |e| {
                                 let v = event_target_value(&e);
-                                let parsed = if v.trim().is_empty() { Ok(None) } else { nvsf_core::time::parse_flexible_timecode(&v).map(Some).map_err(|err| err.to_string()) };
-                                match parsed {
-                                    Ok(s) => match rect.with_window(s, rect.end_ms) {
-                                        Ok(next) => ui.update_region(id, next),
-                                        Err(err) => ui.error.set(Some(err.to_string())),
-                                    },
-                                    Err(msg) => ui.error.set(Some(msg)),
+                                if v.trim().is_empty() {
+                                    if let Ok(next) = rect.with_window(None, rect.end_ms) {
+                                        ui.update_region(id, next);
+                                    }
+                                } else {
+                                    let mut mask = nvsf_core::time_mask::TimeMask::from_ms(rect.start_ms.unwrap_or(0));
+                                    mask.apply_edit(&v);
+                                    let max_ms = ui.source.with_untracked(|s| s.as_ref().and_then(|s| s.media.duration_ms));
+                                    let clamped = mask.commit_clamped(max_ms);
+                                    if let Ok(next) = rect.with_window(Some(clamped), rect.end_ms) {
+                                        ui.update_region(id, next);
+                                    }
                                 }
                             }/>
-                        <input type="text" placeholder="End of video" aria-label=format!("{kind} {number} end time")
-                            title="End time (HH:MM:SS.mmm, MM:SS, 12.5s, or ms)"
-                            prop:value=rect.end_ms.map(helpers::time_label).unwrap_or_default()
-                            on:change=move |e| {
+                        <input type="text" inputmode="numeric" class="mono" placeholder="00:00:00.000" aria-label=format!("{kind} {number} end time")
+                            title="End time (HH:MM:SS.mmm, type digits from milliseconds upward)"
+                            prop:value=rect.end_ms.map(|ms| nvsf_core::time_mask::TimeMask::from_ms(ms).formatted()).unwrap_or_default()
+                            on:input=move |e| {
                                 let v = event_target_value(&e);
-                                let parsed = if v.trim().is_empty() { Ok(None) } else { nvsf_core::time::parse_flexible_timecode(&v).map(Some).map_err(|err| err.to_string()) };
-                                match parsed {
-                                    Ok(end) => match rect.with_window(rect.start_ms, end) {
-                                        Ok(next) => ui.update_region(id, next),
-                                        Err(err) => ui.error.set(Some(err.to_string())),
-                                    },
-                                    Err(msg) => ui.error.set(Some(msg)),
+                                if v.trim().is_empty() {
+                                    if let Ok(next) = rect.with_window(rect.start_ms, None) {
+                                        ui.update_region(id, next);
+                                    }
+                                } else {
+                                    let mut mask = nvsf_core::time_mask::TimeMask::from_ms(rect.end_ms.unwrap_or(0));
+                                    mask.apply_edit(&v);
+                                    let max_ms = ui.source.with_untracked(|s| s.as_ref().and_then(|s| s.media.duration_ms));
+                                    let clamped = mask.commit_clamped(max_ms);
+                                    if let Ok(next) = rect.with_window(rect.start_ms, Some(clamped)) {
+                                        ui.update_region(id, next);
+                                    }
                                 }
                             }/>
                     </div>

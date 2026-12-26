@@ -55,6 +55,10 @@ fn preferences_round_trip_and_updates_config_share_store() {
                 cache_dir: None,
                 exports_dir: None,
                 gpu_decode: None,
+                custom_bg: None,
+                custom_surface: None,
+                custom_text: None,
+                custom_accent: None,
             },
         )
         .is_err()
@@ -78,6 +82,10 @@ fn preferences_round_trip_and_updates_config_share_store() {
             cache_dir: None,
             exports_dir: None,
             gpu_decode: None,
+            custom_bg: None,
+            custom_surface: None,
+            custom_text: None,
+            custom_accent: None,
         },
     )
     .expect("disable via preferences");
@@ -295,6 +303,10 @@ fn preferences_set_reset_and_validation_cover_v092_fields() {
             cache_dir: Some(cache_dir.to_string_lossy().into_owned()),
             exports_dir: Some(exports_dir.to_string_lossy().into_owned()),
             gpu_decode: Some(false),
+            custom_bg: None,
+            custom_surface: None,
+            custom_text: None,
+            custom_accent: None,
         },
     )
     .expect("set v0.9.2 prefs");
@@ -339,6 +351,10 @@ fn preferences_set_reset_and_validation_cover_v092_fields() {
             cache_dir: Some("   ".into()),
             exports_dir: Some("   ".into()),
             gpu_decode: None,
+            custom_bg: None,
+            custom_surface: None,
+            custom_text: None,
+            custom_accent: None,
         },
     )
     .expect("clear overrides");
@@ -367,6 +383,10 @@ fn preferences_set_reset_and_validation_cover_v092_fields() {
             cache_dir: None,
             exports_dir: None,
             gpu_decode: None,
+            custom_bg: None,
+            custom_surface: None,
+            custom_text: None,
+            custom_accent: None,
         },
     )
     .expect_err("invalid accent must fail");
@@ -391,6 +411,10 @@ fn preferences_set_reset_and_validation_cover_v092_fields() {
             cache_dir: None,
             exports_dir: None,
             gpu_decode: Some(false),
+            custom_bg: None,
+            custom_surface: None,
+            custom_text: None,
+            custom_accent: None,
         },
     )
     .expect("re-apply custom");
@@ -429,6 +453,10 @@ fn preferences_set_reset_and_validation_cover_v092_fields() {
             cache_dir: None,
             exports_dir: None,
             gpu_decode: None,
+            custom_bg: None,
+            custom_surface: None,
+            custom_text: None,
+            custom_accent: None,
         },
     );
     assert!(matches!(bad_surface, Err(AppError::InvalidConfig(_))));
@@ -450,12 +478,16 @@ fn preferences_set_reset_and_validation_cover_v092_fields() {
             cache_dir: None,
             exports_dir: None,
             gpu_decode: None,
+            custom_bg: None,
+            custom_surface: None,
+            custom_text: None,
+            custom_accent: None,
         },
     );
     assert!(matches!(bad_font, Err(AppError::InvalidConfig(_))));
 
     let catalog = nvsf_app::languages::catalog(&paths);
-    assert_eq!(catalog.len(), 123);
+    assert_eq!(catalog.len(), 160);
     assert!(catalog.windows(2).all(|w| {
         (w[0].name.to_ascii_lowercase(), &w[0].code) <= (w[1].name.to_ascii_lowercase(), &w[1].code)
     }));

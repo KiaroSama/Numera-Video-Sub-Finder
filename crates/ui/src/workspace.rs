@@ -83,7 +83,7 @@ pub fn Settings(ui: Ui) -> impl IntoView {
         <div class="button-row">
             <button id="theme" type="button" class="theme-toggle" aria-label=move ||if ui.theme.get()=="dark"{"Switch to light theme"}else{"Switch to dark theme"} aria-pressed=move ||if ui.theme.get()=="light"{"true"}else{"false"} on:click=move |_|ui.toggle_theme()><svg viewBox="0 0 24 24" aria-hidden="true"><path d=move ||if ui.theme.get()=="dark"{"M12 3v2 M12 19v2 M4.93 4.93l1.41 1.41 M17.66 17.66l1.41 1.41 M3 12h2 M19 12h2 M4.93 19.07l1.41-1.41 M17.66 6.34l1.41-1.41 M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0z"}else{"M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"}/></svg><span>{move ||if ui.theme.get()=="dark"{"Switch to Light"}else{"Switch to Dark"}}</span></button>
             <button type="button" id="settings-accent-crimson" aria-pressed=move || (ui.studio.accent.get() == "crimson").to_string() on:click=move |_| ui.set_accent("crimson")>"Numera Crimson"</button>
-            <button type="button" id="settings-accent-blue" aria-pressed=move || (ui.studio.accent.get() == "blue").to_string() on:click=move |_| ui.set_accent("blue")>"ArtCraft Blue"</button>
+            <button type="button" id="settings-accent-cobalt" aria-pressed=move || matches!(ui.studio.accent.get().as_str(), "cobalt" | "blue").to_string() on:click=move |_| ui.set_accent("cobalt")>"Cobalt Blue"</button>
             <button type="button" id="settings-open-prefs" on:click=move |_| ui.studio.preferences_open.set(true)>"Open full Preferences…"</button>
         </div>
         <p class="hint">"Dark is the default. Your theme choice is saved. Reduced motion skips the sweep."</p>

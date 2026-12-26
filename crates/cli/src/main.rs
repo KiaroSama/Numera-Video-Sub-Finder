@@ -154,7 +154,17 @@ fn run(cli: Cli) -> Result<i32> {
         }
         Commands::Doctor { format: _ } => println!(
             "{}",
-            serde_json::json!({"version":env!("CARGO_PKG_VERSION"),"source_sha":nvsf_core::BUILD_SOURCE_SHA,"os":std::env::consts::OS,"architecture":std::env::consts::ARCH,"data_root":paths.root,"runtimes":paths.runtimes,"dependencies":nvsf_app::runtimes::diagnose(&paths),"models":models::catalog(&paths)?,"acceleration_qualification":"not established by enumeration"})
+            serde_json::json!({
+                "version": env!("CARGO_PKG_VERSION"),
+                "source_sha": nvsf_core::BUILD_SOURCE_SHA,
+                "os": std::env::consts::OS,
+                "architecture": std::env::consts::ARCH,
+                "data_root": nvsf_app::paths::display_path(&paths.root),
+                "runtimes": nvsf_app::paths::display_path(&paths.runtimes),
+                "dependencies": nvsf_app::runtimes::diagnose(&paths),
+                "models": models::catalog(&paths)?,
+                "acceleration_qualification": "DirectML/CUDA opt-in; runtime verified separately"
+            })
         ),
         Commands::Dependencies { repair, consent } => {
             let diagnostics = nvsf_app::runtimes::diagnose(&paths);
@@ -250,17 +260,22 @@ fn run(cli: Cli) -> Result<i32> {
             project,
             output,
             format,
+            region_export,
             overwrite,
             bom,
             crlf,
-        } => nvsf_app::export_project(
-            &storage::load_project(&project)?,
-            &output,
-            &format,
-            overwrite,
-            bom,
-            crlf,
-        )?,
+        } => {
+            let mode = nvsf_core::ExportMode::parse(&region_export)?;
+            nvsf_app::export::export_project_with_mode(
+                &storage::load_project(&project)?,
+                &output,
+                &format,
+                overwrite,
+                bom,
+                crlf,
+                mode,
+            )?
+        }
         Commands::Batch {
             inputs,
             output_dir,

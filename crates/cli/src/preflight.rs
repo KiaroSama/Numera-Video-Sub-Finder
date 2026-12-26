@@ -288,6 +288,10 @@ pub fn validate(cli: &Cli) -> Result<()> {
                 cache_dir,
                 exports_dir,
                 gpu_decode,
+                custom_bg,
+                custom_surface,
+                custom_text,
+                custom_accent,
             } => {
                 if update_checks.is_none()
                     && !reset_last_attempt
@@ -304,6 +308,10 @@ pub fn validate(cli: &Cli) -> Result<()> {
                     && cache_dir.is_none()
                     && exports_dir.is_none()
                     && gpu_decode.is_none()
+                    && custom_bg.is_none()
+                    && custom_surface.is_none()
+                    && custom_text.is_none()
+                    && custom_accent.is_none()
                 {
                     return Err(invalid("preferences set requires at least one flag"));
                 }
@@ -313,31 +321,62 @@ pub fn validate(cli: &Cli) -> Result<()> {
                     return Err(invalid("Theme must be 'dark' or 'light'"));
                 }
                 if let Some(s) = surface
-                    && !matches!(s.as_str(), "black" | "dark" | "medium-gray" | "light")
+                    && !matches!(
+                        nvsf_core::maintenance::normalize_surface(s),
+                        "obsidian" | "midnight" | "dark" | "slate" | "silver" | "light"
+                    )
                 {
                     return Err(invalid(
-                        "Surface must be 'black', 'dark', 'medium-gray', or 'light'",
+                        "Surface must be 'obsidian', 'midnight', 'dark', 'slate', 'silver', or 'light'",
                     ));
                 }
                 if let Some(p) = palette
                     && !matches!(
                         p.as_str(),
-                        "graphite" | "nord" | "tokyo-night" | "warm" | "high-contrast"
+                        "graphite"
+                            | "nord"
+                            | "tokyo-night"
+                            | "catppuccin"
+                            | "dracula"
+                            | "rose-pine"
+                            | "warm"
+                            | "high-contrast"
+                            | "custom"
                     )
                 {
                     return Err(invalid(
-                        "Palette must be 'graphite', 'nord', 'tokyo-night', 'warm', or 'high-contrast'",
+                        "Palette must be one of 'graphite', 'nord', 'tokyo-night', 'catppuccin', 'dracula', 'rose-pine', 'warm', 'high-contrast', or 'custom'",
                     ));
                 }
                 if let Some(a) = accent
                     && !matches!(
-                        a.as_str(),
-                        "crimson" | "blue" | "emerald" | "amber" | "violet"
+                        nvsf_core::maintenance::normalize_accent(a),
+                        "crimson"
+                            | "cobalt"
+                            | "emerald"
+                            | "amber"
+                            | "violet"
+                            | "cyan"
+                            | "coral"
+                            | "gold"
+                            | "custom"
                     )
                 {
                     return Err(invalid(
-                        "Accent must be 'crimson', 'blue', 'emerald', 'amber', or 'violet'",
+                        "Accent must be one of 'crimson', 'cobalt', 'emerald', 'amber', 'violet', 'cyan', 'coral', 'gold', or 'custom'",
                     ));
+                }
+                for (name, opt) in [
+                    ("--custom-bg", custom_bg),
+                    ("--custom-surface", custom_surface),
+                    ("--custom-text", custom_text),
+                    ("--custom-accent", custom_accent),
+                ] {
+                    if let Some(hex) = opt
+                        && !nvsf_core::maintenance::is_valid_hex_color(hex)
+                    {
+                        return Err(invalid(format!("{name} must be a #RRGGBB hex color")));
+                    }
                 }
                 if let Some(sz) = font_size
                     && !(12..=18).contains(sz)

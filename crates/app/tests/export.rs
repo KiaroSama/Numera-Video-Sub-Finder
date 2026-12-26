@@ -90,16 +90,26 @@ fn simultaneous_tracks_export_separately_in_every_subtitle_format() {
     ]);
     for format in ["srt", "vtt", "ass"] {
         let target = directory.path().join(format!("dual.{format}"));
-        export_project(&project, &target, format, false, false, false).unwrap();
+        nvsf_app::export::export_project_with_mode(
+            &project,
+            &target,
+            format,
+            false,
+            false,
+            false,
+            nvsf_core::ExportMode::Both,
+        )
+        .unwrap();
         let first =
-            std::fs::read_to_string(directory.path().join(format!("dual.track-0.{format}")))
+            std::fs::read_to_string(directory.path().join(format!("dual_R1_full.{format}")))
                 .unwrap();
         let second =
-            std::fs::read_to_string(directory.path().join(format!("dual.track-1.{format}")))
+            std::fs::read_to_string(directory.path().join(format!("dual_R2_full.{format}")))
                 .unwrap();
         assert!(first.contains("English") && !first.contains("日本語"));
         assert!(second.contains("日本語") && !second.contains("English"));
-        assert_eq!(std::fs::read_to_string(&target).unwrap(), first);
+        let combined = std::fs::read_to_string(&target).unwrap();
+        assert!(combined.contains("English") && combined.contains("日本語"));
     }
 }
 
@@ -111,12 +121,23 @@ fn a_conflicting_track_preserves_the_entire_existing_export_set() {
         cue(2, 1, 0, 1_000, "日本語"),
     ]);
     let combined = directory.path().join("dual.srt");
-    let first = directory.path().join("dual.track-0.srt");
-    let conflict = directory.path().join("dual.track-1.srt");
+    let first = directory.path().join("dual_R1_full.srt");
+    let conflict = directory.path().join("dual_R2_full.srt");
     std::fs::write(&combined, b"previous combined").unwrap();
     std::fs::write(&first, b"previous track").unwrap();
     std::fs::create_dir(&conflict).unwrap();
-    assert!(export_project(&project, &combined, "srt", true, false, false).is_err());
+    assert!(
+        nvsf_app::export::export_project_with_mode(
+            &project,
+            &combined,
+            "srt",
+            true,
+            false,
+            false,
+            nvsf_core::ExportMode::Both,
+        )
+        .is_err()
+    );
     assert_eq!(std::fs::read(&combined).unwrap(), b"previous combined");
     assert_eq!(std::fs::read(&first).unwrap(), b"previous track");
     assert!(conflict.is_dir());
@@ -165,8 +186,8 @@ fn export_cannot_replace_source_media_even_when_overwrite_is_enabled() {
 fn track_output_source_collision_is_rejected_before_any_export_changes() {
     let directory = tempfile::tempdir().unwrap();
     let selected = directory.path().join("dual.srt");
-    let source = directory.path().join("dual.track-1.srt");
-    let first = directory.path().join("dual.track-0.srt");
+    let source = directory.path().join("dual_R2_full.srt");
+    let first = directory.path().join("dual_R1_full.srt");
     std::fs::write(&selected, b"previous subtitle").unwrap();
     std::fs::write(&first, b"previous first track").unwrap();
     std::fs::write(&source, b"original media with an arbitrary extension").unwrap();
@@ -175,9 +196,17 @@ fn track_output_source_collision_is_rejected_before_any_export_changes() {
         cue(2, 1, 0, 1_000, "日本語"),
     ]);
     project.config.input = source.to_string_lossy().into_owned();
-    let error = export_project(&project, &selected, "srt", true, false, false)
-        .unwrap_err()
-        .to_string();
+    let error = nvsf_app::export::export_project_with_mode(
+        &project,
+        &selected,
+        "srt",
+        true,
+        false,
+        false,
+        nvsf_core::ExportMode::Both,
+    )
+    .unwrap_err()
+    .to_string();
     assert!(error.contains("source media"), "{error}");
     assert_eq!(std::fs::read(&selected).unwrap(), b"previous subtitle");
     assert_eq!(std::fs::read(&first).unwrap(), b"previous first track");
@@ -317,20 +346,26 @@ fn a_source_path_replaced_by_a_directory_allows_offline_review_but_protects_move
 fn an_absent_primary_keeps_explicit_overwrite_permission_for_existing_tracks() {
     let directory = tempfile::tempdir().unwrap();
     let primary = directory.path().join("subtitles.srt");
-    let first = directory.path().join("subtitles.track-0.srt");
-    let second = directory.path().join("subtitles.track-1.srt");
+    let first = directory.path().join("subtitles_R1_full.srt");
+    let second = directory.path().join("subtitles_R2_full.srt");
     std::fs::write(&first, b"previous first track").unwrap();
     std::fs::write(&second, b"previous second track").unwrap();
     let project = project(vec![
         cue(1, 0, 0, 1_000, "English"),
         cue(2, 1, 0, 1_000, "日本語"),
     ]);
-    export_project(&project, &primary, "srt", true, false, false).unwrap();
-    assert!(
-        std::fs::read_to_string(primary)
-            .unwrap()
-            .contains("English")
-    );
+    nvsf_app::export::export_project_with_mode(
+        &project,
+        &primary,
+        "srt",
+        true,
+        false,
+        false,
+        nvsf_core::ExportMode::Both,
+    )
+    .unwrap();
+    let combined = std::fs::read_to_string(primary).unwrap();
+    assert!(combined.contains("English") && combined.contains("日本語"));
     assert!(std::fs::read_to_string(first).unwrap().contains("English"));
     assert!(std::fs::read_to_string(second).unwrap().contains("日本語"));
 }

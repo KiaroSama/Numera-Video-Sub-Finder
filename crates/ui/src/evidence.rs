@@ -19,11 +19,41 @@ pub fn Evidence(ui: Ui) -> impl IntoView {
         loading.set(false);
     };
     Effect::new(move |_| {
-        let _ = ui.selected.get();
+        let selected_id = ui.selected.get();
         let _ = ui
             .project
             .with(|p| p.as_ref().map(|p| p.source_hash.clone()));
         clear();
+        let has_crop = ui.selected_cue().is_some_and(|c| c.crop.is_some());
+        if let Some(id) = selected_id
+            && has_crop
+            && !ui.busy.get_untracked()
+            && !ui.closing.get_untracked()
+            && !ui.active()
+        {
+            loading.set(true);
+            let request = generation.get_untracked();
+            spawn_local(async move {
+                let result = ipc::cue_evidence(id).await;
+                if original.is_disposed()
+                    || generation.get_untracked() != request
+                    || ui.selected.get_untracked() != Some(id)
+                {
+                    if let Ok(url) = result {
+                        let _ = web_sys::Url::revoke_object_url(&url);
+                    }
+                    return;
+                }
+                if let Ok(url) = result {
+                    let old = original.get_untracked();
+                    original.set(url);
+                    if !old.is_empty() {
+                        let _ = web_sys::Url::revoke_object_url(&old);
+                    }
+                }
+                loading.set(false);
+            });
+        }
     });
     on_cleanup(move || {
         let old = original.get_untracked();
@@ -38,7 +68,7 @@ pub fn Evidence(ui: Ui) -> impl IntoView {
         })
     };
     view! {
-        <details class="crop-evidence">
+        <details class="crop-evidence" open>
             <summary>"Compare original and selected-frame crops"</summary>
             <p class="hint">"The original is the retained extraction crop. The candidate is an unmasked region of the currently selected source frame; changing time never rewrites evidence or cue text."</p>
             <button data-testid="load-cue-evidence" disabled=move ||loading.get()||ui.busy.get()||ui.closing.get()||ui.active()||ui.preview_busy.get() on:click=move |_|{

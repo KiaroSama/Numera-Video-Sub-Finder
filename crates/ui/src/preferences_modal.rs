@@ -36,13 +36,15 @@ mod dom {
         Updates,
     }
 
-    const SURFACES: [(&str, &str, &str); 4] = [
-        ("black", "Black", "#070708"),
+    const SURFACES: [(&str, &str, &str); 6] = [
+        ("obsidian", "Obsidian", "#070708"),
+        ("midnight", "Midnight", "#0e1116"),
         ("dark", "Dark", "#1f1f22"),
-        ("medium-gray", "Medium Gray", "#454548"),
+        ("slate", "Slate Gray", "#454548"),
+        ("silver", "Silver", "#d4d7dc"),
         ("light", "Light", "#ececec"),
     ];
-    const PALETTES: [(&str, &str, &str); 5] = [
+    const PALETTES: [(&str, &str, &str); 9] = [
         (
             "graphite",
             "Graphite",
@@ -59,6 +61,21 @@ mod dom {
             "linear-gradient(135deg,#1a1b26 50%,#7aa2f7 50%)",
         ),
         (
+            "catppuccin",
+            "Catppuccin",
+            "linear-gradient(135deg,#1e1e2e 50%,#cba6f7 50%)",
+        ),
+        (
+            "dracula",
+            "Dracula",
+            "linear-gradient(135deg,#282a36 50%,#bd93f9 50%)",
+        ),
+        (
+            "rose-pine",
+            "Rosé Pine",
+            "linear-gradient(135deg,#191724 50%,#ebbcba 50%)",
+        ),
+        (
             "warm",
             "Warm Studio",
             "linear-gradient(135deg,#292522 50%,#a89f94 50%)",
@@ -68,13 +85,21 @@ mod dom {
             "High Contrast",
             "linear-gradient(135deg,#000000 50%,#ffffff 50%)",
         ),
+        (
+            "custom",
+            "Custom Hex",
+            "conic-gradient(#c63d3d, #2d7ff9, #047857, #f59e0b, #c63d3d)",
+        ),
     ];
-    const ACCENTS: [(&str, &str, &str); 5] = [
+    const ACCENTS: [(&str, &str, &str); 8] = [
         ("crimson", "Numera Crimson", "#C63D3D"),
-        ("blue", "ArtCraft Blue", "#1D6EC2"),
+        ("cobalt", "Cobalt Blue", "#1D6EC2"),
         ("emerald", "Emerald", "#047857"),
         ("amber", "Amber", "#B45309"),
         ("violet", "Violet", "#6D28D9"),
+        ("cyan", "Cyan", "#0E7490"),
+        ("coral", "Coral", "#C2410C"),
+        ("gold", "Gold", "#A16207"),
     ];
     const FONT_PRESETS: [u16; 5] = [12, 13, 14, 16, 18];
 
@@ -318,8 +343,68 @@ mod dom {
                                     }).collect_view()}
                                 </div>
 
+                                <h3>"Custom hex palette"</h3>
+                                <p class="hint">"Set exact #RRGGBB colors to build your own studio theme. Changes preview live."</p>
+                                {
+                                    let apply_hex = move |field: &'static str, raw: String| {
+                                        let mut cp = prefs.with_untracked(|p| p.custom_palette.clone().unwrap_or_default());
+                                        let normalized = if raw.starts_with('#') { raw } else { format!("#{raw}") };
+                                        match field {
+                                            "bg" => cp.bg = normalized,
+                                            "surface" => cp.surface = normalized,
+                                            "text" => cp.text = normalized,
+                                            "accent" => cp.accent = normalized,
+                                            _ => {}
+                                        }
+                                        prefs.update(|p| {
+                                            p.palette = "custom".into();
+                                            p.custom_palette = Some(cp.clone());
+                                        });
+                                        if cp.validate().is_ok() {
+                                            ui.set_palette("custom");
+                                            ui.apply_custom_palette(&cp);
+                                        }
+                                    };
+                                    view! {
+                                        <div class="custom-palette-grid">
+                                            {[("bg", "Background"), ("surface", "Surface"), ("text", "Text"), ("accent", "Accent")].into_iter().map(|(field, label)| {
+                                                let current = move || {
+                                                    let cp = prefs.with(|p| p.custom_palette.clone().unwrap_or_default());
+                                                    match field { "bg" => cp.bg, "surface" => cp.surface, "text" => cp.text, _ => cp.accent }
+                                                };
+                                                view! {
+                                                    <label class="custom-color-field">
+                                                        <span>{label}</span>
+                                                        <div class="custom-color-row">
+                                                            <input type="color" prop:value=current on:input=move |e| apply_hex(field, event_target_value(&e)) />
+                                                            <input type="text" maxlength="7" placeholder="#RRGGBB" prop:value=current on:input=move |e| apply_hex(field, event_target_value(&e)) />
+                                                        </div>
+                                                    </label>
+                                                }
+                                            }).collect_view()}
+                                        </div>
+                                        {move || {
+                                            let cp = prefs.with(|p| p.custom_palette.clone().unwrap_or_default());
+                                            let ratio = nvsf_core::maintenance::contrast_ratio(&cp.bg, &cp.text).unwrap_or(0.0);
+                                            let pass = ratio >= 4.5;
+                                            view! {
+                                                <div class="button-row">
+                                                    <span class=if pass { "contrast-pill pass" } else { "contrast-pill fail" }>
+                                                        {format!("Contrast {ratio:.2}:1 · {}", if pass { "AA Pass" } else { "Low" })}
+                                                    </span>
+                                                    <button type="button" on:click=move |_| {
+                                                        let def = nvsf_core::maintenance::CustomPalette::default();
+                                                        prefs.update(|p| { p.palette = "graphite".into(); p.custom_palette = Some(def.clone()); });
+                                                        ui.set_palette("graphite");
+                                                    }>"Reset custom colors"</button>
+                                                </div>
+                                            }
+                                        }}
+                                    }
+                                }
+
                                 <h3>"Interface font size"</h3>
-                                <p class="hint">"ArtCraft Inter, Archivo, and Geist Mono scale proportionally across every panel."</p>
+                                <p class="hint">"Inter, Archivo, Geist Mono, and Vazirmatn scale proportionally across every panel."</p>
                                 <div class="font-size-row">
                                     <input id="prefs-font-size" type="range" min="12" max="18" step="1"
                                         aria-label="Interface font size in pixels"

@@ -1,4 +1,4 @@
-/* ArtCraft variable typography (storytold/artcraft SIL OFL-1.1) with Vazirmatn fallback,
+/* Studio variable typography (SIL OFL-1.1) with Vazirmatn fallback,
    scalable base size (--ui-font-size, default 14px), and high-contrast Blue CTI tokens. */
 @font-face {
   font-family: 'Inter';
@@ -131,7 +131,7 @@
   --shadow-lg: 0 14px 36px #0004;
 }
 
-/* Base reset & ArtCraft typography scale */
+/* Base reset & Studio typography scale */
 *, *::before, *::after { box-sizing: border-box; }
 html, body, .shell { height: 100%; margin: 0; overflow: hidden; }
 body { font-size: 1rem; line-height: 1.42; background: var(--bg); color: var(--text); }

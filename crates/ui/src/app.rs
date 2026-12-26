@@ -85,13 +85,34 @@ pub fn mount() {
     let read = |k: &str| storage.as_ref().and_then(|s| s.get_item(k).ok().flatten());
     let theme = helpers::resolve_theme(read("nvsf-theme").as_deref(), true).to_string();
     let surface = read("nvsf-surface")
-        .filter(|v| matches!(v.as_str(), "black" | "dark" | "medium-gray" | "light"))
+        .filter(|v| {
+            matches!(
+                v.as_str(),
+                "obsidian"
+                    | "midnight"
+                    | "black"
+                    | "dark"
+                    | "slate"
+                    | "medium-gray"
+                    | "silver"
+                    | "light"
+            )
+        })
+        .map(|v| nvsf_core::maintenance::normalize_surface(&v).to_owned())
         .unwrap_or_else(|| if theme == "light" { "light" } else { "dark" }.into());
     let palette = read("nvsf-palette")
         .filter(|v| {
             matches!(
                 v.as_str(),
-                "graphite" | "nord" | "tokyo-night" | "warm" | "high-contrast"
+                "graphite"
+                    | "nord"
+                    | "tokyo-night"
+                    | "catppuccin"
+                    | "dracula"
+                    | "rose-pine"
+                    | "warm"
+                    | "high-contrast"
+                    | "custom"
             )
         })
         .unwrap_or_else(|| "graphite".into());
@@ -99,9 +120,19 @@ pub fn mount() {
         .filter(|v| {
             matches!(
                 v.as_str(),
-                "crimson" | "blue" | "emerald" | "amber" | "violet"
+                "crimson"
+                    | "cobalt"
+                    | "blue"
+                    | "emerald"
+                    | "amber"
+                    | "violet"
+                    | "cyan"
+                    | "coral"
+                    | "gold"
+                    | "custom"
             )
         })
+        .map(|v| nvsf_core::maintenance::normalize_accent(&v).to_owned())
         .unwrap_or_else(|| "crimson".into());
     let font_size: u16 = read("nvsf-font-size")
         .and_then(|v| v.parse::<u16>().ok())
@@ -349,9 +380,13 @@ fn App(initial_theme: String) -> impl IntoView {
         "M3 12a9 9 0 1 0 3-7 M3 3v5h5 M12 7v5l3 2",
         "M4 7h16 M4 17h16 M8 4v6 M16 14v6",
     ];
-    Effect::new(move |_| {
+    Effect::new(move |prev: Option<(bool, bool)>| {
         let review_dirty = ui.dirty.get() || ui.draft_dirty.get();
         let dirty = ui.has_unsaved_close_state();
+        let next = (dirty, review_dirty);
+        if prev == Some(next) {
+            return next;
+        }
         wasm_bindgen_futures::spawn_local(async move {
             if let Err(e) = ipc::call::<()>(
                 "set_unsaved",
@@ -362,6 +397,7 @@ fn App(initial_theme: String) -> impl IntoView {
                 ui.error.set(Some(e));
             }
         });
+        next
     });
     Effect::new(move |_| {
         let route = ui.route.get();

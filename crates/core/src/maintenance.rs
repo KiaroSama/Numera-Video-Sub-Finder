@@ -1,6 +1,91 @@
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
 
+/// Optional user-defined `#RRGGBB` palette overrides.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CustomPalette {
+    pub bg: String,
+    pub surface: String,
+    pub text: String,
+    pub accent: String,
+}
+
+impl Default for CustomPalette {
+    fn default() -> Self {
+        Self {
+            bg: "#101216".into(),
+            surface: "#181c23".into(),
+            text: "#eef1f6".into(),
+            accent: "#2d7ff9".into(),
+        }
+    }
+}
+
+pub fn is_valid_hex_color(value: &str) -> bool {
+    value.len() == 7
+        && value.starts_with('#')
+        && value.bytes().skip(1).all(|b| b.is_ascii_hexdigit())
+}
+
+fn hex_luminance(value: &str) -> Option<f64> {
+    if !is_valid_hex_color(value) {
+        return None;
+    }
+    let r = u8::from_str_radix(&value[1..3], 16).ok()? as f64 / 255.0;
+    let g = u8::from_str_radix(&value[3..5], 16).ok()? as f64 / 255.0;
+    let b = u8::from_str_radix(&value[5..7], 16).ok()? as f64 / 255.0;
+    let linear = |c: f64| {
+        if c <= 0.03928 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    Some(0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b))
+}
+
+/// WCAG 2.2 contrast ratio between two `#RRGGBB` colors.
+pub fn contrast_ratio(a: &str, b: &str) -> Option<f64> {
+    let la = hex_luminance(a)?;
+    let lb = hex_luminance(b)?;
+    let (hi, lo) = if la >= lb { (la, lb) } else { (lb, la) };
+    Some((hi + 0.05) / (lo + 0.05))
+}
+
+impl CustomPalette {
+    pub fn validate(&self) -> Result<()> {
+        for (name, hex) in [
+            ("bg", &self.bg),
+            ("surface", &self.surface),
+            ("text", &self.text),
+            ("accent", &self.accent),
+        ] {
+            if !is_valid_hex_color(hex) {
+                return Err(Error::Invalid(format!(
+                    "custom_palette.{name} must be a #RRGGBB hex color"
+                )));
+            }
+        }
+        Ok(())
+    }
+}
+
+pub fn normalize_surface(surface: &str) -> &str {
+    match surface {
+        "black" => "obsidian",
+        "medium-gray" => "slate",
+        other => other,
+    }
+}
+
+pub fn normalize_accent(accent: &str) -> &str {
+    match accent {
+        "blue" => "cobalt",
+        other => other,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Preferences {
@@ -33,6 +118,8 @@ pub struct Preferences {
     pub exports_dir: Option<String>,
     #[serde(default = "default_true")]
     pub gpu_decode: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_palette: Option<CustomPalette>,
 }
 
 fn default_theme() -> String {
@@ -78,6 +165,7 @@ impl Default for Preferences {
             cache_dir: None,
             exports_dir: None,
             gpu_decode: true,
+            custom_palette: None,
         }
     }
 }
@@ -93,27 +181,50 @@ impl Preferences {
             ));
         }
         if !matches!(
-            self.surface.as_str(),
-            "black" | "dark" | "medium-gray" | "light"
+            normalize_surface(&self.surface),
+            "obsidian" | "midnight" | "dark" | "slate" | "silver" | "light"
         ) {
             return Err(Error::Invalid(
-                "surface must be one of 'black', 'dark', 'medium-gray', or 'light'".into(),
+                "surface must be one of 'obsidian', 'midnight', 'dark', 'slate', 'silver', or 'light'".into(),
             ));
         }
         if !matches!(
             self.palette.as_str(),
-            "graphite" | "nord" | "tokyo-night" | "warm" | "high-contrast"
+            "graphite"
+                | "nord"
+                | "tokyo-night"
+                | "catppuccin"
+                | "dracula"
+                | "rose-pine"
+                | "warm"
+                | "high-contrast"
+                | "custom"
         ) {
             return Err(Error::Invalid(
-                "palette must be one of 'graphite', 'nord', 'tokyo-night', 'warm', or 'high-contrast'".into(),
+                "palette must be one of 'graphite', 'nord', 'tokyo-night', 'catppuccin', 'dracula', 'rose-pine', 'warm', 'high-contrast', or 'custom'".into(),
             ));
         }
         if !matches!(
-            self.accent.as_str(),
-            "crimson" | "blue" | "emerald" | "amber" | "violet"
+            normalize_accent(&self.accent),
+            "crimson"
+                | "cobalt"
+                | "emerald"
+                | "amber"
+                | "violet"
+                | "cyan"
+                | "coral"
+                | "gold"
+                | "custom"
         ) {
             return Err(Error::Invalid(
-                "accent must be one of 'crimson', 'blue', 'emerald', 'amber', or 'violet'".into(),
+                "accent must be one of 'crimson', 'cobalt', 'emerald', 'amber', 'violet', 'cyan', 'coral', 'gold', or 'custom'".into(),
+            ));
+        }
+        if let Some(custom) = &self.custom_palette {
+            custom.validate()?;
+        } else if self.palette == "custom" || self.accent == "custom" {
+            return Err(Error::Invalid(
+                "custom_palette hex values are required when palette or accent is 'custom'".into(),
             ));
         }
         if !(12..=18).contains(&self.font_size) {
@@ -210,7 +321,7 @@ mod tests {
             let mut bad = prefs.clone();
             match field {
                 "theme" => bad.theme = "sepia".into(),
-                "surface" => bad.surface = "midnight".into(),
+                "surface" => bad.surface = "glass".into(),
                 "palette" => bad.palette = "neon".into(),
                 _ => bad.accent = "pink".into(),
             }

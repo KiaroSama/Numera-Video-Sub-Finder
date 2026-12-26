@@ -4,19 +4,29 @@ use std::collections::HashSet;
 #[test]
 fn official_catalog_is_complete_unique_and_pinned() {
     let catalog = languages::catalog();
-    assert_eq!(catalog.len(), 123);
+    assert_eq!(catalog.len(), 160);
     let mut codes = HashSet::new();
     for language in catalog {
         assert!(codes.insert(&language.code));
         assert!(!language.name.trim().is_empty());
-        assert!(language.bytes > 0 && language.bytes < 32 * 1024 * 1024);
+        assert!(language.bytes > 0 && language.bytes < 128 * 1024 * 1024);
         assert_eq!(language.sha256.len(), 64);
         assert!(language.sha256.bytes().all(|c| c.is_ascii_hexdigit()));
         assert!(language.url.starts_with("https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/e12c65a915945e4c28e237a9b52bc4a8f39a0cec/"));
-        assert!(
+        let valid_url = if let Some(stem) = language.code.strip_prefix("script_") {
+            language
+                .url
+                .to_ascii_lowercase()
+                .ends_with(&format!("/script/{stem}.traineddata"))
+        } else {
             language
                 .url
                 .ends_with(&format!("/{}.traineddata", language.code))
+        };
+        assert!(
+            valid_url,
+            "unexpected URL for {}: {}",
+            language.code, language.url
         );
         assert!(languages::find(&language.code).is_some());
     }

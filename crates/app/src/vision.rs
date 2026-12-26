@@ -103,6 +103,12 @@ pub fn db_regions(
     Ok(boxes)
 }
 
+/// Computes a compact luminance + edge-gradient + high-contrast text-mask signature.
+///
+/// Raw RGB averages change whenever moving video backgrounds shift behind static
+/// subtitles, triggering redundant OCR on almost every frame. Weighting horizontal
+/// and vertical edge energy plus bright/high-contrast pixels stabilizes static text
+/// while still reacting quickly when subtitle glyphs appear, disappear, or change.
 pub fn signature(image: &RgbImage) -> Vec<u8> {
     const DST_W: usize = 64;
     const DST_H: usize = 16;
@@ -114,28 +120,53 @@ pub fn signature(image: &RgbImage) -> Vec<u8> {
     }
     let raw = image.as_raw();
     let stride = src_w * 3;
+    let mut luma = [0u8; DST_W * DST_H];
+    let mut bright = [0u8; DST_W * DST_H];
     for dy in 0..DST_H {
         let y0 = dy * src_h / DST_H;
         let y1 = ((dy + 1) * src_h / DST_H).max(y0 + 1).min(src_h);
         for dx in 0..DST_W {
             let x0 = dx * src_w / DST_W;
             let x1 = ((dx + 1) * src_w / DST_W).max(x0 + 1).min(src_w);
-            let mut sum = [0u64; 3];
+            let mut sum_luma = 0u64;
+            let mut sum_edge = 0u64;
+            let mut bright_count = 0u64;
             let mut count = 0u64;
+            let mut prev_luma = 0u8;
             for sy in y0..y1 {
                 let row = sy * stride;
+                let mut first = true;
                 for sx in x0..x1 {
                     let i = row + sx * 3;
-                    sum[0] += u64::from(raw[i]);
-                    sum[1] += u64::from(raw[i + 1]);
-                    sum[2] += u64::from(raw[i + 2]);
+                    // Fast integer BT.601 luma approximation.
+                    let l = ((u32::from(raw[i]) * 77
+                        + u32::from(raw[i + 1]) * 150
+                        + u32::from(raw[i + 2]) * 29)
+                        >> 8) as u8;
+                    sum_luma += u64::from(l);
+                    if !first {
+                        let diff = l.abs_diff(prev_luma);
+                        if diff >= 32 {
+                            sum_edge += u64::from(diff);
+                        }
+                    }
+                    prev_luma = l;
+                    first = false;
+                    if l >= 195 {
+                        bright_count += 1;
+                    }
                     count += 1;
                 }
             }
-            let dst = (dy * DST_W + dx) * 3;
-            out[dst] = (sum[0] / count) as u8;
-            out[dst + 1] = (sum[1] / count) as u8;
-            out[dst + 2] = (sum[2] / count) as u8;
+            let idx = dy * DST_W + dx;
+            luma[idx] = (sum_luma / count) as u8;
+            let edge = (sum_edge / count).min(255) as u8;
+            bright[idx] = ((bright_count * 255) / count).min(255) as u8;
+            let dst = idx * 3;
+            out[dst] = edge;
+            out[dst + 1] = bright[idx];
+            // Quantize cell luma coarsely so subtle lighting drift stays silent.
+            out[dst + 2] = luma[idx] & 0xF0;
         }
     }
     out
@@ -145,10 +176,28 @@ pub fn changed(a: &[u8], b: &[u8], threshold: f32) -> bool {
     if a.len() != b.len() || a.is_empty() {
         return true;
     }
-    let total: u64 = a
-        .iter()
-        .zip(b)
-        .map(|(&lhs, &rhs)| u64::from(lhs.abs_diff(rhs)))
-        .sum();
-    (total as f32 / a.len() as f32) > threshold
+    let cells = a.len() / 3;
+    if cells == 0 {
+        return true;
+    }
+    let mut edge_diff = 0u64;
+    let mut bright_diff = 0u64;
+    let mut luma_diff = 0u64;
+    let mut strong_cells = 0usize;
+    for i in 0..cells {
+        let base = i * 3;
+        let de = u64::from(a[base].abs_diff(b[base]));
+        let db = u64::from(a[base + 1].abs_diff(b[base + 1]));
+        let dl = u64::from(a[base + 2].abs_diff(b[base + 2]));
+        edge_diff += de;
+        bright_diff += db;
+        luma_diff += dl;
+        if de >= 18 || db >= 40 {
+            strong_cells += 1;
+        }
+    }
+    // Weight text-edge and high-contrast mask changes heavily over background luma.
+    let score = (edge_diff as f32 * 0.50 + bright_diff as f32 * 0.40 + luma_diff as f32 * 0.10)
+        / (cells as f32);
+    score > threshold || (strong_cells >= 4 && threshold >= 1.5)
 }

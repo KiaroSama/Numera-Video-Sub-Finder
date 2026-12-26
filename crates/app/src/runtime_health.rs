@@ -38,13 +38,20 @@ pub(crate) fn onnx(paths: &Paths) -> Result<String> {
         let base = get()
             .as_ref()
             .ok_or_else(|| fail("ONNX Runtime API base is null"))?;
-        if (base.get_api)(31).is_null() {
-            return Err(fail("ONNX Runtime does not provide required API31"));
+        if (base.get_api)(24).is_null() {
+            return Err(fail("ONNX Runtime does not provide required API24"));
         }
         version_text((base.get_version)())?
     };
-    if version != "1.31.0" {
-        return Err(fail("ONNX Runtime must match packaged version 1.31.0"));
+    let allowed = if cfg!(windows) {
+        matches!(version.as_str(), "1.24.4" | "1.31.0" | "1.31.1")
+    } else {
+        matches!(version.as_str(), "1.31.0" | "1.31.1")
+    };
+    if !allowed {
+        return Err(fail(format!(
+            "ONNX Runtime {version} does not match a packaged release version"
+        )));
     }
     Ok(version)
 }

@@ -123,18 +123,41 @@ pub fn LanguagePacks(ui: Ui) -> impl IntoView {
             }}
         </section>
         <div class="language-pack-picker">
-            <label for="language-pack">"Language pack"</label>
-            <select id="language-pack" prop:value=move ||selected.get() on:change=move |event|selected.set(event_target_value(&event))>
-                {{
+            <label for="language-pack-trigger">"Language pack"</label>
+            <crate::searchable_select::SearchableSelect
+                id="language-pack"
+                aria_label="Language pack"
+                placeholder="Search 160 language & script packs…"
+                items=Signal::derive(move || {
+                    let installed_codes: std::collections::HashSet<String> = status.with(|rows| {
+                        rows.iter()
+                            .flatten()
+                            .filter(|r| r.installed)
+                            .map(|r| r.code.clone())
+                            .collect()
+                    });
                     let mut sorted: Vec<_> = catalog.iter().collect();
                     sorted.sort_by_key(|lang| nvsf_core::languages::display_name(&lang.code).to_lowercase());
-                    sorted.into_iter().map(|language| {
-                        let iso = nvsf_core::languages::iso_code(&language.code);
-                        let clean = nvsf_core::languages::display_name(&language.code);
-                        view!{<option value=language.code.clone()>{format!("{clean} ({iso} · {})", language.code)}</option>}
-                    }).collect_view()
-                }}
-            </select>
+                    sorted
+                        .into_iter()
+                        .map(|language| {
+                            let iso = nvsf_core::languages::iso_code(&language.code);
+                            let clean = nvsf_core::languages::display_name(&language.code);
+                            let native = nvsf_core::languages::native_name(&language.code);
+                            let is_installed = installed_codes.contains(&language.code);
+                            crate::searchable_select::SelectItem {
+                                value: language.code.clone(),
+                                label: clean.to_string(),
+                                meta: format!("{iso} · {}", language.code),
+                                search_blob: format!("{native} {} {}", language.name, language.code),
+                                badge: is_installed.then(|| "Installed".into()),
+                            }
+                        })
+                        .collect()
+                })
+                selected=Signal::derive(move || selected.get())
+                on_select=Callback::new(move |code| selected.set(code))
+            />
         </div>
         <div class="button-row"><button data-testid="languages-verify" disabled=move ||ui.busy.get()||refreshing.get() on:click=move |_|refresh()>"Verify language packs"</button>
             <button class="primary" disabled=move ||ui.busy.get()||ui.active()||refreshing.get() on:click=install>"Download selected language pack"</button>

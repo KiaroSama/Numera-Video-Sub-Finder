@@ -1,5 +1,6 @@
 use crate::helpers::{LanguageOption, language_options};
 
+#[cfg(test)]
 const MAX_MATCHES: usize = 150;
 
 pub(crate) fn current_language_option(code: &str) -> Option<LanguageOption> {
@@ -18,6 +19,7 @@ pub(crate) fn current_language_option(code: &str) -> Option<LanguageOption> {
     })
 }
 
+#[cfg(test)]
 #[derive(Clone, Debug, Default)]
 pub(crate) struct LanguageSearch {
     query: String,
@@ -25,6 +27,7 @@ pub(crate) struct LanguageSearch {
     active: Option<usize>,
 }
 
+#[cfg(test)]
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum KeyAction {
     Ignored,
@@ -32,6 +35,7 @@ pub(crate) enum KeyAction {
     Selected(String),
 }
 
+#[cfg(test)]
 impl LanguageSearch {
     pub(crate) fn query(&self) -> &str {
         &self.query
