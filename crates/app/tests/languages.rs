@@ -17,7 +17,7 @@ fn missing_and_unadmitted_languages_cannot_mutate_resources_or_change_unrelated_
     assert!(!paths.models.join("tessdata/fra.traineddata").exists());
     assert_eq!(languages::fingerprint(&paths, "en").unwrap(), before);
     let catalog = languages::catalog(&paths);
-    assert_eq!(catalog.len(), 123);
+    assert_eq!(catalog.len(), 160);
     assert!(
         catalog
             .iter()

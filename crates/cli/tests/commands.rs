@@ -219,7 +219,7 @@ fn listings_come_from_the_committed_manifests() {
     let output = nvsf(&root, &["languages", "list"]);
     assert!(output.status.success(), "{}", stderr(&output));
     let languages: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(languages.as_array().unwrap().len(), 123);
+    assert_eq!(languages.as_array().unwrap().len(), 160);
     assert!(
         languages
             .as_array()

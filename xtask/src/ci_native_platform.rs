@@ -29,6 +29,7 @@ const LIBRARIES: &[&str] = &[
     "swscale",
     "tesseract",
     "onnxruntime",
+    #[cfg(windows)]
     "directml",
 ];
 

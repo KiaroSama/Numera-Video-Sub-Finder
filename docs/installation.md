@@ -8,8 +8,8 @@ Use only the project's [official Releases](https://github.com/KiaroSama/Numera-V
 
 | Computer | Architecture | Intended downloads | Current prerequisite/baseline |
 |---|---|---|---|
-| Windows | x64 | per-machine MSI installer or portable ZIP | Windows 10 1809+ declared; system WebView2 |
-| Windows | ARM64 | ARM64 per-machine MSI installer or portable ZIP | native ARM64 Windows; system WebView2 |
+| Windows | x64 | per-machine MSI installer (custom install folder via `WixUI_InstallDir`), portable ZIP (DirectML built in), or opt-in CUDA 13 CLI ZIP | Windows 10 1809+ declared; system WebView2 |
+| Windows | ARM64 | ARM64 per-machine MSI installer (custom install folder via `WixUI_InstallDir`) or portable ZIP (DirectML built in) | native ARM64 Windows; system WebView2 |
 | Linux | x64 | AppImage, deb, rpm or portable tar.gz | Ubuntu 24.04/glibc 2.39 build baseline; WebKitGTK 4.1/system graphics libraries |
 | Linux | ARM64 | ARM64 AppImage, deb, rpm or portable tar.gz | same declared Linux baseline on ARM64 |
 
@@ -19,7 +19,7 @@ Check your operating system's About/System information screen before downloading
 
 1. Download only your target's asset, accompanying checksum/provenance/signature information and required notices. Compare the exact file size and SHA-256 with the published inventory. A checksum detects byte changes; authenticity also requires the approved signature/trust path.
 2. Windows development executables/installers require the exact pinned self-signed Authenticode identity described below; this does not make the publisher publicly trusted. Linux packages remain unsigned at the native package level; check their published inventory and any separately supplied updater/detached authentication according to its documented purpose. The existing updater key/signatures are unchanged and are not Authenticode or native deb/rpm signatures. Do not install when required signatures are absent, unexpected, expired or invalid.
-3. MSI: run the verified per-machine `.msi` installer (users upgrading from `0.4.0` or earlier NSIS installs should uninstall the old NSIS package once first). It may fetch Microsoft's WebView2 bootstrapper if WebView2 is missing. Portable ZIP: extract the complete directory into a writable location; do not run directly inside the ZIP or separate the GUI, `nvsf.exe`, `runtimes`, data and notices.
+3. MSI: run the verified per-machine `.msi` installer and pick a custom installation folder if desired (`WixUI_InstallDir`; users upgrading from `0.4.0` or earlier NSIS installs should uninstall the old NSIS package once first). It may fetch Microsoft's WebView2 bootstrapper if WebView2 is missing. Portable ZIP: extract the complete directory into a writable location; do not run directly inside the ZIP or separate the GUI, `nvsf.exe`, `DirectML.dll`, `runtimes`, data and notices. Windows builds bundle DirectML (`1.24.4`) by default; an opt-in Windows x64 CUDA 13 CLI variant (`1.31.1`) is available as a separate release archive.
 4. Linux: use your distribution's normal package installer for deb/rpm, or mark the verified AppImage executable and run it. Extract portable tar.gz completely before launching. System-library compatibility must match the build baseline.
 5. Keep OS security enabled. Do not disable SmartScreen or signature checks to make an unverified package run.
 
@@ -139,7 +139,7 @@ Use **Save** or **Save As** after loading a video to store its setup as a `.nvsf
 
 ## Agent plugins
 
-Install `nvsf` v0.9.3 first and make it available on the agent host's `PATH`. These plugins share the same CLI skill; none needs an MCP server. Use a published tag or a checked-out source tree that contains the manifests.
+Install `nvsf` v0.9.4 first and make it available on the agent host's `PATH`. These plugins share the same CLI skill; none needs an MCP server. Use a published tag or a checked-out source tree that contains the manifests.
 
 | Host | Installation |
 | --- | --- |

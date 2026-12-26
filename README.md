@@ -35,7 +35,7 @@ Extract burned-in subtitles from video locally, inspect each subtitle against it
 - **GPU & faster OCR:** Edge-gradient + high-contrast text-mask frame gating, smart frame stride, flicker/near-duplicate stabilization, DirectML built into Windows releases (`Microsoft.ML.OnnxRuntime.DirectML 1.24.4`), and an opt-in Windows x64 CUDA 13 CLI variant (`1.31.1`).
 - **160 verified language & script packs:** Unified searchable dropdowns for both subtitle language and model packs across 123 languages plus 37 official `tessdata_best/script/` packs.
 - **Multi-region export & Review QC:** Export as a combined file, one file per region (`<name>_R1_00-02-00_00-02-10.ext` or `_R1_full.ext`), or both; inspect CPS/overlap/duplicate/duration warnings, run one-click **Fix overlaps & merge duplicates**, batch **Find & Replace**, **Shift timings (`±ms`)**, and auto-loaded crop evidence.
-- **Offline OCR:** PaddleOCR v5 via ONNX Runtime plus Tesseract packs across 123 searchable, alphabetically sorted ISO-coded languages, with CPU, `auto`, CUDA, and DirectML device modes.
+- **Offline OCR:** PaddleOCR v5 via ONNX Runtime plus Tesseract packs with alphabetical, ISO-coded search, CPU, `auto`, CUDA, and DirectML device modes.
 - **OCR timeline:** Premiere-style clips and timed region/exclusion layers with a high-contrast Blue CTI (axis-locked horizontal scrub vs. vertical zoom), **Follow CTI** auto-scroll, center-on-zoom, `HH:MM:SS.mmm` timecodes, **Select Tool (`V`)**, **Razor Tool (`C`)**, **Snap**, gaps, and per-clip **Invert colors** without modifying the source video.
 - **Frame-level review:** Edit cue text and timestamps, split or merge cues, undo/redo, inspect source crops, save `.nvsf` projects, and export SRT, WebVTT, ASS, or JSON.
 - **Scriptable CLI & Windows uninstaller:** `nvsf` shares the same native engine for extraction, probing, batch queues, preferences, language listing, and project edits across 14 agent plugin harnesses. Windows installs include `uninstall.exe` inside the install folder with Control Panel registration and the embedded app logo.
@@ -62,6 +62,7 @@ Windows builds use the owner's self-signed Authenticode certificate, so SmartScr
 nvsf models install
 nvsf extract --input "video.mp4" --output "subtitles.srt" --language fa --quality accurate --device cpu
 nvsf extract --input "video.mp4" --output "subtitles.srt" --language en --segment "1000:5000:ocr" --segment "8000:12000:invert" --segment "15000:17000:skip"
+nvsf export "subtitles.nvsf.json" "subtitles.srt" --format srt --region-export per-region --overwrite
 nvsf probe "video.mp4"
 nvsf bulk --input-dir "./videos" --output-dir "./subtitles" --language en --concurrency 2
 nvsf preferences get

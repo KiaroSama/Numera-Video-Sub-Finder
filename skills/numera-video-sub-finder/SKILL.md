@@ -1,12 +1,12 @@
 ---
 name: numera-video-sub-finder
 description: Use when extracting burned-in subtitles with the nvsf CLI, previewing subtitle regions, running or resuming a queue, reviewing .nvsf projects, exporting subtitles, or checking local OCR resources.
-compatibility: Requires nvsf CLI v0.9.3 on 64-bit Windows or Linux. Extraction and review run locally. Provisioning and update commands can use the network.
+compatibility: Requires nvsf CLI v0.9.4 on 64-bit Windows or Linux. Extraction and review run locally. Provisioning and update commands can use the network.
 ---
 
 # Numera Video Sub Finder CLI
 
-Use `nvsf` v0.9.3 for local, non-interactive video subtitle extraction, cue review, and batch or bulk processing. Every subcommand writes structured JSON to stdout (or plain confirmation text for legacy maintenance commands) and sends progress lines to stderr.
+Use `nvsf` v0.9.4 for local, non-interactive video subtitle extraction, cue review, and batch or bulk processing. Every subcommand writes structured JSON to stdout (or plain confirmation text for legacy maintenance commands) and sends progress lines to stderr.
 
 Install the plugin in Claude Code, Codex, Cursor, Antigravity or an Agent Plugins 1.0 host using the [installation guide](../../docs/installation.md#agent-plugins). The host runs the local CLI; no MCP server is required.
 
@@ -132,9 +132,9 @@ Every `project` mutation validates cues against `nvsf-core` invariants and write
    nvsf project split-cue out.nvsf.json --id 12 --at-ms 6200
    nvsf project merge-cues out.nvsf.json --first 12 --second 13
    ```
-7. Export reviewed subtitles (`srt`, `vtt`, `ass`, `json`):
+7. Export reviewed subtitles (`srt`, `vtt`, `ass`, `json`), optionally choosing multi-region export mode (`combined`, `per-region`, or `both`):
    ```sh
-   nvsf export out.nvsf.json out.vtt --format vtt --overwrite
+   nvsf export out.nvsf.json out.vtt --format vtt --region-export combined --overwrite
    ```
 
 ### 5. Persistent queue, updates, and preferences
@@ -153,14 +153,15 @@ Every `project` mutation validates cues against `nvsf-core` invariants and write
   nvsf updates download --token <token> --consent --output update.zip --overwrite
   nvsf updates verify --token <token>
   ```
-- `preferences` reads and writes `<data-root>/updates.json` (accent theme, Premiere-style folder overrides, GPU decoding, and update checks):
+- `preferences` reads and writes `<data-root>/updates.json` (6-surface × 8-palette × 8-accent themes, custom `#RRGGBB` palette colors, font size, guide snapping, timeline follow-CTI, start-maximized, folder overrides, GPU decoding, and update checks):
   ```sh
   nvsf preferences get
-  nvsf preferences set --update-checks false --accent crimson --gpu-decode true
+  nvsf preferences set --update-checks false --surface medium-gray --palette custom --accent custom --custom-bg "#1e1f24" --custom-surface "#282a31" --custom-text "#f3f4f6" --custom-accent "#3b82f6" --gpu-decode true
   nvsf preferences reset
   nvsf cache status
   nvsf cache clear
   ```
+- Language and script catalog includes 160 verified official packs (123 languages plus 37 `tessdata_best/script/` packs). Windows builds include DirectML (`1.24.4`) by default; an opt-in Windows x64 CUDA 13 CLI variant (`1.31.1`) is published separately.
 - Inspect timed regions and exclusions stored in a saved project:
   ```sh
   nvsf project regions out.nvsf.json

@@ -1,8 +1,8 @@
 # Testing and evidence
 
-## Studio workspace acceptance (v0.9.3)
+## Studio workspace acceptance (v0.9.4)
 
-`studio-controls.json` records the resizable left rail, Region-only drawing, slider and speed presets, no-jump Scrubby Zoom, the 1% and 10000% limits and Fit reset. It also records Shift and Alt resize geometry, all seven ruler units, horizontal and vertical guides and their removal, and the eight README donation addresses and the Escape exit. The OCR timeline check records Premiere-style segment edits, inverted preview and saved state.
+`studio-controls.json` records the resizable left rail, Region-only drawing, slider and speed presets, no-jump Scrubby Zoom, the 1% and 10000% limits and Fit reset. It also records Shift and Alt resize geometry, all seven ruler units, horizontal and vertical guides and their removal, searchable language and script packs (160 packs), 6×8×8 themes with custom `#RRGGBB` palette entries, multi-region export modes (`combined`, `per-region`, `both`), Review QC actions, and the eight README donation addresses and the Escape exit. The OCR timeline check records Premiere-style segment edits, inverted preview and saved state.
 
 Run native GUI and FFmpeg checks in hosted CI. An automatic CPU fallback result does not prove hardware decoding works on a physical adapter. For adapter checks, compare the same source with `NVSF_DISABLE_HWDECODE=1` and inspect the selected backend, decoded frames and timestamps. Keep OCR execution-provider results separate from decode results.
 
