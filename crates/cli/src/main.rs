@@ -163,7 +163,7 @@ fn run(cli: Cli) -> Result<i32> {
                 "runtimes": nvsf_app::paths::display_path(&paths.runtimes),
                 "dependencies": nvsf_app::runtimes::diagnose(&paths),
                 "models": models::catalog(&paths)?,
-                "acceleration_qualification": "DirectML/CUDA opt-in; runtime verified separately"
+                "acceleration_qualification": "not established by enumeration; DirectML/CUDA runtime verified separately"
             })
         ),
         Commands::Dependencies { repair, consent } => {
