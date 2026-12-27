@@ -176,6 +176,15 @@ diff --git a/src/arch/intsimdmatrixneon.cpp b/src/arch/intsimdmatrixneon.cpp
  
  // The dot product instruction SDOT is an optional feature of ARMv8.2.
  // A function with a target attribute can use it even if the rest of the code
+@@ -40,7 +44,7 @@
+ #      define TARGET_DOTPROD __attribute__((target("+dotprod")))
+ #    endif
+ #  elif defined(__aarch64__) && defined(__GNUC__)
+-#    if __GNUC__ >= 10
++#    if __GNUC__ >= 13
+ #      define HAVE_NEON_DOTPROD
+ #      define TARGET_DOTPROD __attribute__((target("+dotprod")))
+ #    endif
 @@ -83,7 +87,7 @@
  static inline void WriteResults(int32x4_t result0123, int32x4_t result4567,
                                  const int8_t *wi, const TFloat *scales,

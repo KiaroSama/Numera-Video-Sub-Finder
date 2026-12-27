@@ -61,6 +61,10 @@ impl Cue {
     }
 }
 
+fn is_zero_rotation(value: &f64) -> bool {
+    value.abs() <= f64::EPSILON
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ExtractConfig {
     pub input: String,
@@ -75,7 +79,7 @@ pub struct ExtractConfig {
     pub end_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub timeline: Vec<crate::TimelineSegment>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_zero_rotation")]
     pub rotation_deg: f64,
     pub threads: usize,
     pub overwrite: bool,

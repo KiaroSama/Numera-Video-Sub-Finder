@@ -77,8 +77,13 @@ fn alternate_formats_keep_expected_headers_and_unknown_formats_fail() {
     let restored: Project = serde_json::from_slice(&std::fs::read(&json).unwrap()).unwrap();
     assert_eq!(restored.cues, project.cues);
 
-    let unsupported = directory.path().join("out.txt");
-    assert!(export_project(&project, &unsupported, "txt", false, false, false).is_err());
+    let txt = directory.path().join("out.txt");
+    export_project(&project, &txt, "txt", false, false, false).unwrap();
+    let txt_body = std::fs::read_to_string(&txt).unwrap();
+    assert!(txt_body.contains("Hello"));
+
+    let unsupported = directory.path().join("out.docx");
+    assert!(export_project(&project, &unsupported, "docx", false, false, false).is_err());
     assert!(!unsupported.exists());
 }
 

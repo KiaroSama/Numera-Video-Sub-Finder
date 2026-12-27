@@ -36,6 +36,7 @@ pub(crate) fn PlayerTransport(
                     <input id={editor.then_some("preview-timeline")}
                         aria-label="Preview position"
                         type="range" min="0" step="1"
+                        style=move || timeline_style.get()
                         max=move || ui.duration().unwrap_or(60_000).saturating_sub(1).to_string()
                         node_ref=timeline
                         aria-valuetext=move || helpers::time_label(ui.time.get())
