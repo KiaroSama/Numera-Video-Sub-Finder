@@ -660,8 +660,15 @@ fn run_inner(
         return Err(error);
     }
     let profiles = profiles.transpose()?;
-    project.cues =
-        crate::stabilize::stabilize_cues(std::mem::take(&mut project.cues), &config.quality);
+    let has_timed_regions = config
+        .regions
+        .iter()
+        .chain(&config.exclusions)
+        .any(|r| r.is_timed());
+    if config.timeline.is_empty() && !has_timed_regions {
+        project.cues =
+            crate::stabilize::stabilize_cues(std::mem::take(&mut project.cues), &config.quality);
+    }
     project.cues.sort_by_key(|c| (c.start_ms, c.track));
     project.active_appearances.clear();
     checkpoint_owner.export(
