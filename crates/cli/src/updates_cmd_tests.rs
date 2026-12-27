@@ -499,3 +499,70 @@ fn preferences_set_reset_and_validation_cover_v092_fields() {
 
     let _ = std::fs::remove_dir_all(&paths.root);
 }
+
+#[test]
+fn preferences_set_custom_palette_round_trips() {
+    let paths = temp_paths();
+    run_preferences(
+        &paths,
+        PreferencesCommand::Set {
+            update_checks: None,
+            reset_last_attempt: false,
+            theme: None,
+            surface: None,
+            palette: Some("custom".into()),
+            accent: Some("custom".into()),
+            font_size: None,
+            snap_to_guides: None,
+            timeline_follow_cti: None,
+            start_maximized: None,
+            projects_dir: None,
+            temp_dir: None,
+            cache_dir: None,
+            exports_dir: None,
+            gpu_decode: None,
+            custom_bg: Some("#111216".into()),
+            custom_surface: Some("#1b1d24".into()),
+            custom_text: Some("#f0f2f5".into()),
+            custom_accent: Some("#3b82f6".into()),
+        },
+    )
+    .expect("set custom palette");
+
+    let saved = updates::preferences(&paths).expect("reload custom prefs");
+    assert_eq!(saved.palette, "custom");
+    assert_eq!(saved.accent, "custom");
+    let custom = saved.custom_palette.expect("custom palette saved");
+    assert_eq!(custom.bg, "#111216");
+    assert_eq!(custom.surface, "#1b1d24");
+    assert_eq!(custom.text, "#f0f2f5");
+    assert_eq!(custom.accent, "#3b82f6");
+
+    let invalid = run_preferences(
+        &paths,
+        PreferencesCommand::Set {
+            update_checks: None,
+            reset_last_attempt: false,
+            theme: None,
+            surface: None,
+            palette: None,
+            accent: None,
+            font_size: None,
+            snap_to_guides: None,
+            timeline_follow_cti: None,
+            start_maximized: None,
+            projects_dir: None,
+            temp_dir: None,
+            cache_dir: None,
+            exports_dir: None,
+            gpu_decode: None,
+            custom_bg: Some("not-hex".into()),
+            custom_surface: None,
+            custom_text: None,
+            custom_accent: None,
+        },
+    );
+    assert!(matches!(invalid, Err(AppError::InvalidConfig(_))));
+
+    let _ = std::fs::remove_dir_all(&paths.root);
+}
