@@ -147,6 +147,7 @@ mod dom {
                     ui.set_font_size(snap.preferences.font_size);
                     ui.set_snap_to_guides(snap.preferences.snap_to_guides);
                     ui.set_timeline_follow_cti(snap.preferences.timeline_follow_cti);
+                    ui.set_guide_color(&snap.preferences.guide_color);
                     prefs.set(snap.preferences.clone());
                     cache.set(snap.cache.clone());
                     effective.set(snap);
@@ -163,6 +164,7 @@ mod dom {
             current.font_size = ui.studio.font_size.get_untracked();
             current.snap_to_guides = ui.studio.snap_to_guides.get_untracked();
             current.timeline_follow_cti = ui.studio.timeline_follow_cti.get_untracked();
+            current.guide_color = ui.studio.guide_color.get_untracked();
             busy.set(true);
             spawn_local(async move {
                 match ipc::call::<PreferencesSnapshot>(
@@ -459,6 +461,47 @@ mod dom {
                                         }/>
                                     <span>"Scroll timeline automatically to follow CTI during playback"</span>
                                 </label>
+                                <label for="prefs-guide-color-hex">"Guide color"</label>
+                                <div class="guide-color-row" role="group" aria-label="Guide line color presets">
+                                    {[
+                                        ("#38bdf8", "Cyan"),
+                                        ("#f43f5e", "Rose"),
+                                        ("#22c55e", "Green"),
+                                        ("#f59e0b", "Amber"),
+                                        ("#a855f7", "Violet"),
+                                        ("#ffffff", "White"),
+                                    ].into_iter().map(|(hex, label)| view! {
+                                        <button type="button" class="guide-swatch"
+                                            style:background-color=hex
+                                            title=format!("{label} ({hex})")
+                                            aria-label=format!("Set guide color to {label}")
+                                            aria-pressed=move || ui.studio.guide_color.get().eq_ignore_ascii_case(hex).to_string()
+                                            on:click=move |_| {
+                                                ui.set_guide_color(hex);
+                                                prefs.update(|p| p.guide_color = hex.to_string());
+                                            }></button>
+                                    }).collect_view()}
+                                    <input id="prefs-guide-color-picker" type="color"
+                                        aria-label="Custom guide color"
+                                        prop:value=move || ui.studio.guide_color.get()
+                                        on:input=move |e| {
+                                            let v = event_target_value(&e);
+                                            ui.set_guide_color(&v);
+                                            prefs.update(|p| p.guide_color = v);
+                                        }/>
+                                    <input id="prefs-guide-color-hex" type="text" maxlength="7"
+                                        placeholder="#38bdf8"
+                                        aria-label="Guide color hex code"
+                                        prop:value=move || ui.studio.guide_color.get()
+                                        on:change=move |e| {
+                                            let v = event_target_value(&e);
+                                            if nvsf_core::maintenance::is_valid_hex_color(&v) {
+                                                let hex = v.to_ascii_lowercase();
+                                                ui.set_guide_color(&hex);
+                                                prefs.update(|p| p.guide_color = hex);
+                                            }
+                                        }/>
+                                </div>
                                 <label for="prefs-ruler-unit">"Default ruler unit"</label>
                                 <select id="prefs-ruler-unit"
                                     prop:value=move || ui.studio.ruler_unit.get().code()

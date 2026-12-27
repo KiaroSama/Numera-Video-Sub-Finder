@@ -109,6 +109,7 @@ pub(crate) fn start(ui: Ui) -> bool {
         return false;
     };
     video.set_muted(!ui.studio.audio_enabled.get_untracked());
+    video.set_volume(ui.studio.volume.get_untracked().clamp(0.0, 1.0));
     if !playback_rate(ui, &video) {
         fallback(ui);
         return false;
@@ -168,8 +169,52 @@ pub(crate) fn tick(ui: Ui, end: u64) -> bool {
     true
 }
 
+pub(crate) fn sync_volume(ui: Ui) {
+    let muted = !ui.studio.audio_enabled.get_untracked();
+    let vol = ui.studio.volume.get_untracked().clamp(0.0, 1.0);
+    for reference in [ui.studio.extract_video, ui.studio.review_video] {
+        if let Some(video) = reference.get_untracked() {
+            video.set_muted(muted);
+            video.set_volume(vol);
+        }
+    }
+}
+
 impl Ui {
     pub(crate) fn seek(self, time: u64) {
+        self.seek_preserving(time, false);
+    }
+
+    pub(crate) fn resume_playback(self) {
+        let Some(now) = web_sys::window()
+            .and_then(|window| window.performance())
+            .map(|clock| clock.now())
+            .filter(|now| now.is_finite() && *now >= 0.0)
+            .map(|now| now as u64)
+        else {
+            return;
+        };
+        if !self.preview_controls_available() || !self.duration().is_some_and(|end| end > 1) {
+            return;
+        }
+        let end = self.duration().unwrap_or(0).saturating_sub(1);
+        let position = self.time.get_untracked().min(end);
+        self.studio.transport.update(|transport| {
+            transport.play(
+                now,
+                position,
+                self.config.with_untracked(|c| c.start_ms),
+                end,
+            );
+        });
+        self.studio.scrubbing.set(false);
+        self.studio.playing.set(true);
+        if !start(self) {
+            self.pump_preview();
+        }
+    }
+
+    pub(crate) fn seek_preserving(self, time: u64, resume: bool) {
         if self.closing.get_untracked()
             || (self.route.get_untracked() == "Review" && !self.review_source_linked())
         {
@@ -184,15 +229,23 @@ impl Ui {
             .map_or(time, |duration| time.min(duration.saturating_sub(1)));
         pause(self);
         self.time.set(time);
-        self.studio.playing.set(false);
         self.studio.scrubbing.set(false);
         self.studio
             .transport
             .update(|transport| transport.seek(time));
-        self.pump_preview();
+        if resume {
+            self.resume_playback();
+        } else {
+            self.studio.playing.set(false);
+            self.pump_preview();
+        }
     }
 
     pub(crate) fn scrub(self, time: u64) {
+        self.scrub_preserving(time);
+    }
+
+    pub(crate) fn scrub_preserving(self, time: u64) {
         if !self.preview_controls_available() {
             return;
         }

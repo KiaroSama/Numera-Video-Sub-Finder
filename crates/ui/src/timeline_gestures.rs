@@ -50,6 +50,7 @@ struct PlayheadDrag {
     start_span: u64,
     anchor_ms: u64,
     mode: PlayheadDragMode,
+    was_playing: bool,
 }
 
 #[derive(Clone)]
@@ -233,7 +234,7 @@ impl Gestures {
 
     pub(crate) fn cancel(self) {
         let scrubbing = self.drag.with_untracked(|drag| match drag {
-            Some(Drag::Playhead(p)) => Some(p.generation),
+            Some(Drag::Playhead(p)) => Some((p.generation, p.was_playing)),
             _ => None,
         });
         self.drag.set(None);
@@ -241,19 +242,20 @@ impl Gestures {
         self.mouse_active.set(false);
         self.draft.set(None);
         self.region_draft.set(None);
-        if let Some(generation) = scrubbing {
-            self.finish_scrub(generation);
+        if let Some((generation, was_playing)) = scrubbing {
+            self.finish_scrub(generation, was_playing);
         }
     }
 
-    fn finish_scrub(self, generation: u64) {
+    fn finish_scrub(self, generation: u64, was_playing: bool) {
         if self.ui.studio.source_generation.get_untracked() != generation
             || self.ui.route.get_untracked() != "Extract"
         {
             return;
         }
         if seekable(self.ui) {
-            self.ui.seek(self.ui.time.get_untracked());
+            self.ui
+                .seek_preserving(self.ui.time.get_untracked(), was_playing);
         } else {
             self.ui.studio.scrubbing.set(false);
         }
@@ -283,6 +285,7 @@ impl Gestures {
         let at_ms = self
             .pointer_time(client_x)
             .unwrap_or_else(|| self.ui.time.get_untracked());
+        let was_playing = self.ui.studio.playing.get_untracked();
         let vp = self.viewport.get_untracked();
         self.drag.set(Some(Drag::Playhead(PlayheadDrag {
             generation: self.ui.studio.source_generation.get_untracked(),
@@ -291,8 +294,9 @@ impl Gestures {
             start_span: vp.span_ms,
             anchor_ms: at_ms,
             mode: PlayheadDragMode::Undecided,
+            was_playing,
         })));
-        self.ui.scrub(at_ms);
+        self.ui.scrub_preserving(at_ms);
         true
     }
 
@@ -583,7 +587,7 @@ impl Gestures {
         self.draft.set(None);
         self.region_draft.set(None);
         match drag {
-            Some(Drag::Playhead(p)) => self.finish_scrub(p.generation),
+            Some(Drag::Playhead(p)) => self.finish_scrub(p.generation, p.was_playing),
             Some(Drag::Clip(drag)) if self.current(&drag) => {
                 if let Some((timeline, index)) = draft {
                     self.ui

@@ -78,6 +78,20 @@ pub fn export_ass(cues: &[Cue]) -> Result<String> {
     Ok(out)
 }
 
+pub fn export_txt(cues: &[Cue], bom: bool, crlf: bool) -> Result<String> {
+    let mut out = if bom {
+        "\u{feff}".into()
+    } else {
+        String::new()
+    };
+    for c in cues {
+        c.validate()?;
+        writeln!(out, "{}", c.text.replace('\r', ""))
+            .map_err(|_| Error::Invalid("subtitle formatting failed".into()))?;
+    }
+    Ok(if crlf { out.replace('\n', "\r\n") } else { out })
+}
+
 pub fn parse_srt(text: &str) -> Result<Vec<Cue>> {
     if text.len() > 64 * 1024 * 1024 {
         return Err(Error::Invalid("subtitle input exceeds limit".into()));

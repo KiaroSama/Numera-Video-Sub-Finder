@@ -451,6 +451,7 @@ fn runtime_repair_visual_retry_recognition_and_host_guards_fail_closed() {
             host.clone(),
             token.clone(),
             "no-such-lang".into(),
+            None,
         ))
         .is_err()
     );
@@ -459,6 +460,7 @@ fn runtime_repair_visual_retry_recognition_and_host_guards_fail_closed() {
             host.clone(),
             "missing".into(),
             "en".into(),
+            None,
         ))
         .is_err()
     );
@@ -468,6 +470,7 @@ fn runtime_repair_visual_retry_recognition_and_host_guards_fail_closed() {
             host.clone(),
             token.clone(),
             "en".into(),
+            None,
         ))
         .is_err()
     );
@@ -481,6 +484,7 @@ fn runtime_repair_visual_retry_recognition_and_host_guards_fail_closed() {
             host.clone(),
             token,
             "en".into(),
+            None,
         ))
         .is_err()
     );

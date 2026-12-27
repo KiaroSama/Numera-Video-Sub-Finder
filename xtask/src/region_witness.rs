@@ -54,6 +54,7 @@ pub fn verify(paths: &Paths, fixture_root: &Path) -> Result<()> {
         &input,
         native_request::Operation::Suggest {
             language: "en".into(),
+            rotation_deg: 0.0,
         },
         &AtomicBool::new(false),
     )?;

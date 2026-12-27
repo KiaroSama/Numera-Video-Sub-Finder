@@ -248,17 +248,31 @@ unsafe extern "C" {
 
 pub(crate) fn executable() -> Result<std::path::PathBuf> {
     let current = std::env::current_exe()?;
-    let worker = if current.file_stem().is_some_and(|s| s == "nvsf") {
+    let preferred_name = if cfg!(windows) {
+        "Numera-Video-Sub-Finder-cli.exe"
+    } else {
+        "Numera-Video-Sub-Finder-cli"
+    };
+    let legacy_name = if cfg!(windows) { "nvsf.exe" } else { "nvsf" };
+    let stem_matches = current
+        .file_stem()
+        .is_some_and(|s| s == "Numera-Video-Sub-Finder-cli" || s == "nvsf");
+    let worker = if stem_matches {
         current
     } else {
-        current
+        let dir = current
             .parent()
-            .ok_or_else(|| fail("Missing executable root"))?
-            .join(if cfg!(windows) { "nvsf.exe" } else { "nvsf" })
+            .ok_or_else(|| fail("Missing executable root"))?;
+        let primary = dir.join(preferred_name);
+        if primary.is_file() {
+            primary
+        } else {
+            dir.join(legacy_name)
+        }
     };
     if !worker.is_file() {
         return Err(fail(
-            "Packaged nvsf worker missing; reinstall matching package",
+            "Packaged Numera-Video-Sub-Finder-cli worker missing; reinstall matching package",
         ));
     }
     Ok(worker)

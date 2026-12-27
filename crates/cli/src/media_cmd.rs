@@ -15,12 +15,17 @@ use std::{path::Path, sync::atomic::Ordering};
 
 pub(crate) fn run_regions(paths: &Paths, command: RegionsCommand, control: &Control) -> Result<()> {
     match command {
-        RegionsCommand::Suggest { input, language } => {
+        RegionsCommand::Suggest {
+            input,
+            language,
+            rotation_deg,
+        } => {
             let (response, _) = native_request::supervise(
                 paths,
                 &input,
                 Operation::Suggest {
                     language: language.clone(),
+                    rotation_deg,
                 },
                 &control.cancel,
             )?;
@@ -31,8 +36,9 @@ pub(crate) fn run_regions(paths: &Paths, command: RegionsCommand, control: &Cont
             println!(
                 "{}",
                 serde_json::to_string_pretty(&serde_json::json!({
-                    "input": input,
+                    "input": nvsf_app::paths::display_path(&input),
                     "language": language,
+                    "rotation_deg": rotation_deg,
                     "regions": regions,
                 }))?
             );

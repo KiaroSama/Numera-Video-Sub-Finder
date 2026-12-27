@@ -375,7 +375,47 @@ mod dom {
             reset_alt.remove();
         });
         let moved = RwSignal::new(false);
+        let rotate_drag = RwSignal::new(None::<(f64, f64, f64, f64, f64)>);
+        let rotate_hud = RwSignal::new(None::<f64>);
         if editor {
+            let rot_move = window_event_listener(ev::mousemove, move |e| {
+                if e.buttons() & 1 == 0 {
+                    if rotate_drag.get_untracked().is_some() {
+                        rotate_drag.set(None);
+                        rotate_hud.set(None);
+                    }
+                    return;
+                }
+                if let Some((cx, cy, start_a, start_deg, _)) = rotate_drag.get_untracked() {
+                    let cur_a = (f64::from(e.client_y()) - cy).atan2(f64::from(e.client_x()) - cx);
+                    let delta_deg = (cur_a - start_a).to_degrees();
+                    let next = crate::rotate_tool::snap_angle(start_deg + delta_deg, e.shift_key());
+                    rotate_hud.set(Some(next));
+                    ui.config.update(|c| c.rotation_deg = next);
+                }
+            });
+            let rot_up = window_event_listener(ev::mouseup, move |e| {
+                if e.button() == 0
+                    && let Some((_, _, _, start_deg, _)) = rotate_drag.get_untracked()
+                {
+                    rotate_drag.set(None);
+                    let final_deg = rotate_hud.get_untracked().unwrap_or(start_deg);
+                    rotate_hud.set(None);
+                    if (final_deg - start_deg).abs() > 0.01 {
+                        moved.set(true);
+                        ui.edit_extract(|c| c.rotation_deg = final_deg);
+                    }
+                }
+            });
+            let rot_blur = window_event_listener(ev::blur, move |_| {
+                rotate_drag.set(None);
+                rotate_hud.set(None);
+            });
+            on_cleanup(move || {
+                rot_move.remove();
+                rot_up.remove();
+                rot_blur.remove();
+            });
             let movement = window_event_listener(ev::mousemove, move |e| {
                 if e.buttons() & 1 == 0 {
                     if ui.studio.roi_drag.get_untracked().is_some() {
@@ -478,19 +518,44 @@ mod dom {
                 class:tool-region=move ||ui.studio.tool.get() == CanvasTool::Region
                 class:tool-exclude=move ||ui.studio.tool.get() == CanvasTool::Region && ui.studio.exclusion_mode.get()
                 class:hand-tool-active=move ||ui.studio.tool.get() == CanvasTool::Hand
+                class:rotate-tool-active=move ||ui.studio.tool.get() == CanvasTool::Rotate
                 class:zoom-tool-active=move ||ui.studio.tool.get() == CanvasTool::Zoom
                 class:panning=move ||panning.get()
                 class:zoom-out=move ||ui.studio.tool.get() == CanvasTool::Zoom && alt.get()
                 style=move ||ui.source.with(|s|s.as_ref().map(|s|{
                     let zoom = ui.studio.zoom.get();
-                    format!("--frame-ratio:{};--zoom-width:{zoom}%;--zoom-scale:{}",
-                        f64::from(s.media.width.max(1))/f64::from(s.media.height.max(1)), f64::from(zoom)/100.0)
+                    let w = f64::from(s.media.width.max(1));
+                    let h = f64::from(s.media.height.max(1));
+                    let deg = if editor { ui.config.with(|c| c.rotation_deg) } else { 0.0 };
+                    let rad = deg.to_radians();
+                    let (sin, cos) = (rad.sin().abs(), rad.cos().abs());
+                    let rw = (w * cos + h * sin).max(1.0);
+                    let rh = (w * sin + h * cos).max(1.0);
+                    let media_w = (w / rw) * 100.0;
+                    let media_h = (h / rh) * 100.0;
+                    format!(
+                        "--frame-ratio:{:.6};--zoom-width:{zoom}%;--zoom-scale:{};--media-w:{media_w:.4}%;--media-h:{media_h:.4}%;--media-rotate:{deg:.2}deg",
+                        rw / rh,
+                        f64::from(zoom) / 100.0
+                    )
                 }).unwrap_or_default())
                 on:mousedown=move |e| {
                     if e.button() != 0 || ui.closing.get_untracked() { return; }
                     if e.detail() < 2 { moved.set(false); }
                     match ui.studio.tool.get_untracked() {
                         CanvasTool::Zoom => zoom_start(e),
+                        CanvasTool::Rotate if editor && e.detail() < 2 => {
+                            if let Some(el) = bounds.get_untracked() {
+                                let r = el.get_bounding_client_rect();
+                                let cx = r.left() + r.width() * 0.5;
+                                let cy = r.top() + r.height() * 0.5;
+                                let start_a = (f64::from(e.client_y()) - cy).atan2(f64::from(e.client_x()) - cx);
+                                let start_deg = ui.config.with_untracked(|c| c.rotation_deg);
+                                rotate_drag.set(Some((cx, cy, start_a, start_deg, 0.0)));
+                                rotate_hud.set(Some(start_deg));
+                                e.prevent_default();
+                            }
+                        }
                         CanvasTool::Select if editor => ui.studio.roi.set(None),
                         CanvasTool::Region if editor && e.detail() < 2 => {
                             if let Some(point) = frame_point(bounds, &e) {
@@ -502,9 +567,18 @@ mod dom {
                     }
                 }
                 on:dblclick=move |_| {
-                    if ui.studio.tool.get_untracked() == CanvasTool::Select && !moved.get_untracked()
-                        && ui.studio.roi_drag.get_untracked().is_none() && !ui.closing.get_untracked() {
-                        ui.toggle_focus_mode();
+                    if ui.closing.get_untracked() { return; }
+                    match ui.studio.tool.get_untracked() {
+                        CanvasTool::Select if !moved.get_untracked() && ui.studio.roi_drag.get_untracked().is_none() => {
+                            ui.toggle_focus_mode();
+                        }
+                        CanvasTool::Hand => ui.studio.fit_view(),
+                        CanvasTool::Rotate if editor => {
+                            rotate_drag.set(None);
+                            rotate_hud.set(None);
+                            ui.edit_extract(|c| c.rotation_deg = 0.0);
+                        }
+                        _ => {}
                     }
                 }>
                 <img class="source-frame" src=move ||ui.preview_url.get() alt=move ||if inverted(){"Color-inverted preview for OCR; original video is unchanged"}else{"Original decoded source frame"} draggable="false"/>
@@ -522,6 +596,9 @@ mod dom {
                 {move ||regions(false)}{move ||regions(true)}
                 {editor.then(||view! {{move ||ui.studio.zoom_hud.get().map(|zoom|view! {
                     <span class="zoom-hud mono" aria-hidden="true">{format!("{zoom}%")}</span>
+                })}})}
+                {editor.then(||view! {{move ||rotate_hud.get().map(|deg|view! {
+                    <span class="rotate-hud mono" role="status" aria-live="polite">{crate::rotate_tool::format_angle(deg)}</span>
                 })}})}
                 {editor.then(||view! {
                     {move || {

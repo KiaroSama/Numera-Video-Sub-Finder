@@ -313,7 +313,10 @@ impl Ui {
             self.replace_source(None);
         }
         #[cfg(target_arch = "wasm32")]
-        self.studio.reset_extract();
+        {
+            self.studio.reset_extract();
+            self.studio.restore_canvas_guides(&project.guides);
+        }
         self.config.set(project.config.clone());
         self.selected.set(project.cues.first().map(|c| c.id));
         let route = if project.cues.is_empty() && !project.completed {

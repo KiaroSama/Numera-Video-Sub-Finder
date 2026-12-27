@@ -4,7 +4,7 @@
   "targets": [
     {
       "id": "linux-x64",
-      "runner": "ubuntu-24.04",
+      "runner": "ubuntu-22.04",
       "target": "x86_64-unknown-linux-gnu",
       "os": "linux",
       "arch": "x64",
@@ -15,7 +15,7 @@
         "rpm",
         "tar.gz"
       ],
-      "minimum_os": "Ubuntu24.04/glibc2.39",
+      "minimum_os": "Ubuntu22.04/glibc2.35",
       "features": [],
       "required": true,
       "release_status": "development-unqualified",
@@ -28,7 +28,7 @@
     },
     {
       "id": "linux-arm64",
-      "runner": "ubuntu-24.04-arm",
+      "runner": "ubuntu-22.04-arm",
       "target": "aarch64-unknown-linux-gnu",
       "os": "linux",
       "arch": "arm64",
@@ -39,7 +39,7 @@
         "rpm",
         "tar.gz"
       ],
-      "minimum_os": "Ubuntu24.04/glibc2.39",
+      "minimum_os": "Ubuntu22.04/glibc2.35",
       "features": [],
       "required": true,
       "release_status": "development-unqualified",

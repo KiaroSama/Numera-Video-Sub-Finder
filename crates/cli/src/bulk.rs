@@ -384,6 +384,7 @@ where
             start_ms: args.start_ms,
             end_ms: args.end_ms,
             timeline: args.segment.clone(),
+            rotation_deg: 0.0,
             threads,
             overwrite,
             normalize_persian: args.normalize_persian,

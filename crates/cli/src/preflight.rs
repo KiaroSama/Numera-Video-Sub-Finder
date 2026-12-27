@@ -281,6 +281,7 @@ pub fn validate(cli: &Cli) -> Result<()> {
                 accent,
                 font_size,
                 snap_to_guides,
+                guide_color,
                 timeline_follow_cti,
                 start_maximized,
                 projects_dir,
@@ -301,6 +302,7 @@ pub fn validate(cli: &Cli) -> Result<()> {
                     && accent.is_none()
                     && font_size.is_none()
                     && snap_to_guides.is_none()
+                    && guide_color.is_none()
                     && timeline_follow_cti.is_none()
                     && start_maximized.is_none()
                     && projects_dir.is_none()
@@ -367,6 +369,7 @@ pub fn validate(cli: &Cli) -> Result<()> {
                     ));
                 }
                 for (name, opt) in [
+                    ("--guide-color", guide_color),
                     ("--custom-bg", custom_bg),
                     ("--custom-surface", custom_surface),
                     ("--custom-text", custom_text),

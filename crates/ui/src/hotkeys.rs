@@ -19,6 +19,7 @@ enum Action {
     RegionTool,
     ToggleRulers,
     HandTool,
+    RotateTool,
     ZoomTool,
     ToggleAudio,
     Stop,
@@ -138,6 +139,7 @@ fn shortcut(
         ("`" | "Backquote", false, false) => Some(FocusMode),
         ("v" | "V", false, false) => Some(SelectTool),
         ("r" | "R", false, false) => Some(RegionTool),
+        ("r" | "R", false, true) => Some(RotateTool),
         ("h" | "H", false, false) => Some(HandTool),
         ("z" | "Z", false, false) => Some(ZoomTool),
         ("m" | "M", false, false) => Some(ToggleAudio),
@@ -296,6 +298,7 @@ mod browser {
                 Action::RegionTool if extract => ui.studio.toggle_region_tool(),
                 Action::ToggleRulers => ui.studio.toggle_rulers(),
                 Action::HandTool if preview => ui.studio.toggle_hand_tool(),
+                Action::RotateTool if preview => ui.studio.toggle_rotate_tool(),
                 Action::ZoomTool if preview => ui.studio.toggle_zoom_tool(),
                 Action::ToggleAudio if preview && ui.preview_controls_available() => {
                     ui.toggle_audio()
@@ -378,6 +381,7 @@ mod browser {
                     ("Select or move a region", "V"),
                     ("Draw a region", "R"),
                     ("Hand tool (pan)", "H"),
+                    ("Rotate view tool", "Shift+R"),
                     ("Zoom tool (1% to 10000%)", "Z"),
                     ("Zoom in / out / Fit", "Ctrl+= / Ctrl+- / Ctrl+0"),
                     ("Toggle rulers", "Ctrl+R"),

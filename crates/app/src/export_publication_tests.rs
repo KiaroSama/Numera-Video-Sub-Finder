@@ -39,6 +39,7 @@ fn all_track_publications_keep_the_primary_directory_after_an_admission_callback
         ],
         processed_ms: 1000,
         active_appearances: vec![],
+        guides: Vec::new(),
         completed: true,
         warnings: vec![],
     };
@@ -128,6 +129,7 @@ fn region_export_filename_uses_time_window_or_full() {
         cues: vec![],
         processed_ms: 0,
         active_appearances: vec![],
+        guides: Vec::new(),
         completed: true,
         warnings: vec![],
     };

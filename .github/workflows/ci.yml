@@ -215,7 +215,8 @@ jobs:
           $guardArgs = @('build','--locked','--release','-p','nvsf-cli','--features','cuda')
           & $env:CI_XTASK ci-guard --name cuda-cli-release --wall-seconds 1800 --idle-seconds 360 --executable cargo -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'CUDA CLI variant build failed' }
-          Copy-Item -LiteralPath (Join-Path $env:CARGO_TARGET_DIR 'release/nvsf.exe') -Destination (Join-Path $variant 'nvsf.exe')
+          Copy-Item -LiteralPath (Join-Path $env:CARGO_TARGET_DIR 'release/Numera-Video-Sub-Finder-cli.exe') -Destination (Join-Path $variant 'Numera-Video-Sub-Finder-cli.exe')
+          [IO.File]::WriteAllText((Join-Path $variant 'nvsf.cmd'), "@echo off`r`n`"%~dp0Numera-Video-Sub-Finder-cli.exe`" %*`r`n", [Text.ASCIIEncoding]::new())
           $files = @(Get-ChildItem -LiteralPath $variant -File -Recurse | ForEach-Object { [ordered]@{ file = [IO.Path]::GetRelativePath($variant, $_.FullName).Replace('\','/'); bytes = $_.Length; sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() } })
           $manifest = [ordered]@{ schema = 1; variant = 'windows-x64-cuda13'; source_sha = $env:GITHUB_SHA; status = 'development-unqualified-gpu'; onnxruntime = $lock.onnxruntime; ort_package_sha256 = $pin.sha256; host_requirements = 'NVIDIA driver with CUDA 13 runtime, cuBLAS and cuDNN 9 supplied by the host; not bundled'; files = $files }
           [IO.File]::WriteAllText((Join-Path $variant 'gpu-variant.json'), ($manifest | ConvertTo-Json -Depth 4), [Text.UTF8Encoding]::new($false))
@@ -244,7 +245,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Instrumented native GUI build failed' }
           New-Item -ItemType Directory -Force -Path .ci-work/e2e | Out-Null
           Copy-Item "target/release/numera-video-sub-finder$ext" '.ci-work/e2e/'
-          Copy-Item "target/release/nvsf$ext" '.ci-work/e2e/'
+          Copy-Item "target/release/Numera-Video-Sub-Finder-cli$ext" '.ci-work/e2e/'
           Copy-Item '.ci-work/runtimes' '.ci-work/e2e/runtimes' -Recurse
           Copy-Item '.ci-work/runtimes' 'target/release/runtimes' -Recurse
           if ($IsWindows) {
@@ -279,7 +280,7 @@ jobs:
         run: |
           $ext = if ($IsWindows) { '.exe' } else { '' }
           $xtask = Join-Path $env:GITHUB_WORKSPACE "target/release/xtask$ext"
-          $guardArgs = @('maintenance','--cli',"target/release/nvsf$ext",'--runtimes','.ci-work/runtimes','--output','.ci-work/maintenance')
+          $guardArgs = @('maintenance','--cli',"target/release/Numera-Video-Sub-Finder-cli$ext",'--runtimes','.ci-work/runtimes','--output','.ci-work/maintenance')
           & $env:CI_XTASK ci-guard --name maintenance-cli --wall-seconds 90 --idle-seconds 30 --executable $xtask -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'Actual bootstrap/maintenance CLI witness failed' }
           Copy-Item '.ci-work/maintenance/maintenance-report.json' ".ci-work/packages/reports/$env:MATRIX_ID-maintenance.json"
@@ -305,7 +306,7 @@ jobs:
           $guardArgs = @('ocr-evidence','--ffmpeg',"$env:GITHUB_WORKSPACE/$ffmpeg",'--fixture-dir','.ci-work/fixtures','--data-root','.ci-work/data','--output','.ci-work/ocr-evidence')
           & $env:CI_XTASK ci-guard --name ocr-stage-evidence --wall-seconds 120 --idle-seconds 60 --executable $xtask -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'Generated fixture OCR evidence capture failed' }
-          $guardArgs = @('smoke','--cli',"target/release/nvsf$ext",'--fixture-dir','.ci-work/fixtures','--data-root','.ci-work/data')
+          $guardArgs = @('smoke','--cli',"target/release/Numera-Video-Sub-Finder-cli$ext",'--fixture-dir','.ci-work/fixtures','--data-root','.ci-work/data')
           & $env:CI_XTASK ci-guard --name cli-smoke --wall-seconds 210 --idle-seconds 90 --executable $xtask -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'Actual native extraction smoke failed' }
           New-Item -ItemType Directory -Force -Path '.ci-work/packages/reports' | Out-Null
@@ -342,7 +343,7 @@ jobs:
           $ext = if ($IsWindows) { '.exe' } else { '' }
           $xtask = Join-Path $env:GITHUB_WORKSPACE "target/release/xtask$ext"
           $ffmpeg = "$env:GITHUB_WORKSPACE/.ci-work/native/installed/$env:MATRIX_TRIPLET/tools/ffmpeg/ffmpeg$ext"
-          $guardArgs = @('multilingual','--cli',"$env:GITHUB_WORKSPACE/target/release/nvsf$ext",'--ffmpeg',$ffmpeg,'--data-root','.ci-work/data','--output','.ci-work/multilingual')
+          $guardArgs = @('multilingual','--cli',"$env:GITHUB_WORKSPACE/target/release/Numera-Video-Sub-Finder-cli$ext",'--ffmpeg',$ffmpeg,'--data-root','.ci-work/data','--output','.ci-work/multilingual')
           & $env:CI_XTASK ci-guard --name multilingual --wall-seconds 510 --idle-seconds 90 --executable $xtask -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'Actual representative multilingual OCR witness failed' }
           Copy-Item '.ci-work/multilingual/multilingual-report.json' ".ci-work/packages/reports/$env:MATRIX_ID-multilingual.json"
@@ -364,7 +365,7 @@ jobs:
         run: |
           $ext = if ($IsWindows) { '.exe' } else { '' }
           $xtask = Join-Path $env:GITHUB_WORKSPACE "target/release/xtask$ext"
-          & $xtask package --target "$env:MATRIX_ID" --cli "target/release/nvsf$ext" --gui "target/release/numera-video-sub-finder$ext" --runtimes '.ci-work/runtimes' --output '.ci-work/packages'
+          & $xtask package --target "$env:MATRIX_ID" --cli "target/release/Numera-Video-Sub-Finder-cli$ext" --gui "target/release/numera-video-sub-finder$ext" --runtimes '.ci-work/runtimes' --output '.ci-work/packages'
           if ($LASTEXITCODE -ne 0) { throw 'Native artifact assembly failed' }
       - name: Authenticated candidate runtime assets and actual native health
         timeout-minutes: 4

@@ -1,5 +1,5 @@
 use crate::{Result, fail, storage::AtomicOutput};
-use nvsf_core::{ExportMode, Project, export_ass, export_srt, export_vtt};
+use nvsf_core::{ExportMode, Project, export_ass, export_srt, export_txt, export_vtt};
 use std::path::Path;
 
 /// Retains every validated output and its admission policy until publication.
@@ -41,7 +41,8 @@ fn render_cues(cues: &[nvsf_core::Cue], format: &str, bom: bool, crlf: bool) -> 
         "srt" => Ok(export_srt(cues, bom, crlf)?),
         "vtt" => Ok(export_vtt(cues)?),
         "ass" => Ok(export_ass(cues)?),
-        _ => Err(fail("Choose srt, vtt, ass or json")),
+        "txt" => Ok(export_txt(cues, bom, crlf)?),
+        _ => Err(fail("Choose srt, vtt, ass, txt or json")),
     }
 }
 

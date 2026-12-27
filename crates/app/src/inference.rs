@@ -69,6 +69,7 @@ impl Ocr {
                     .into(),
             ));
         }
+        crate::gpu_paths::init();
         let runtime = paths.runtime(crate::runtimes::ONNX_LIBRARY)?;
         let library = paths.library(crate::runtimes::ONNX_LIBRARY)?;
         static ENV: std::sync::OnceLock<Environment> = std::sync::OnceLock::new();

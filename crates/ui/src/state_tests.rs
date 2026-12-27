@@ -22,6 +22,7 @@ fn sample_project() -> Project {
         cues: vec![Cue::new(1, 0, 0, 1000, "Original".into()).expect("cue")],
         processed_ms: 5000,
         active_appearances: Vec::new(),
+        guides: Vec::new(),
         completed: true,
         warnings: Vec::new(),
     }

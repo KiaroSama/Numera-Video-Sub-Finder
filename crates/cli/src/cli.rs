@@ -187,6 +187,9 @@ pub(crate) struct ExtractArgs {
     /// Repeat in chronological order; gaps are skipped. Invert negates colors for OCR.
     #[arg(long, value_name = "START_MS:END_MS:ocr|invert|skip")]
     pub(crate) segment: Vec<TimelineSegment>,
+    /// Rotate decoded video frames before ROI crop & OCR (-180..=180 degrees).
+    #[arg(long, default_value_t = 0.0, allow_hyphen_values = true)]
+    pub(crate) rotation_deg: f64,
     #[arg(long, default_value_t = 2)]
     pub(crate) threads: usize,
     #[arg(long)]
@@ -386,6 +389,8 @@ pub(crate) enum RegionsCommand {
         input: PathBuf,
         #[arg(long, default_value = "en")]
         language: String,
+        #[arg(long, default_value_t = 0.0, allow_hyphen_values = true)]
+        rotation_deg: f64,
     },
 }
 
@@ -456,6 +461,9 @@ pub(crate) struct QueueAddArgs {
     /// Repeat in chronological order; gaps are skipped and invert negates OCR colors.
     #[arg(long, value_name = "START_MS:END_MS:ocr|invert|skip")]
     pub(crate) segment: Vec<TimelineSegment>,
+    /// Rotate decoded video frames before ROI crop & OCR (-180..=180 degrees).
+    #[arg(long, default_value_t = 0.0, allow_hyphen_values = true)]
+    pub(crate) rotation_deg: f64,
     #[arg(long, default_value_t = 2)]
     pub(crate) threads: usize,
     #[arg(long)]
@@ -555,6 +563,8 @@ pub(crate) enum PreferencesCommand {
         font_size: Option<u16>,
         #[arg(long)]
         snap_to_guides: Option<bool>,
+        #[arg(long)]
+        guide_color: Option<String>,
         #[arg(long)]
         timeline_follow_cti: Option<bool>,
         #[arg(long)]

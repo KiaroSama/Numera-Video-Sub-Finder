@@ -29,6 +29,8 @@ mod player;
 #[cfg(target_arch = "wasm32")]
 mod player_media;
 #[cfg(target_arch = "wasm32")]
+mod player_transport;
+#[cfg(target_arch = "wasm32")]
 mod preferences_modal;
 #[cfg(any(target_arch = "wasm32", test))]
 mod project_save;
@@ -38,6 +40,8 @@ mod review_qc;
 mod roi_editor;
 #[cfg(any(target_arch = "wasm32", test))]
 mod roi_geometry;
+#[cfg(any(target_arch = "wasm32", test))]
+mod rotate_tool;
 #[cfg(any(target_arch = "wasm32", test))]
 mod rulers;
 #[cfg(target_arch = "wasm32")]

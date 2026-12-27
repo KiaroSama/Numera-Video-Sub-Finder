@@ -24,6 +24,7 @@ pub(crate) enum CanvasTool {
     Select,
     Region,
     Hand,
+    Rotate,
     Zoom,
 }
 
@@ -120,8 +121,11 @@ pub(crate) struct Studio {
     pub(crate) accent: RwSignal<String>,
     pub(crate) font_size: RwSignal<u16>,
     pub(crate) snap_to_guides: RwSignal<bool>,
+    pub(crate) guide_color: RwSignal<String>,
     pub(crate) timeline_follow_cti: RwSignal<bool>,
     pub(crate) snapped_guide: RwSignal<Option<u64>>,
+    pub(crate) volume: RwSignal<f64>,
+    pub(crate) rotate_flyout: RwSignal<bool>,
     pub(crate) preferences_open: RwSignal<bool>,
     pub(crate) tools_guide_open: RwSignal<bool>,
     pub(crate) tool: RwSignal<CanvasTool>,
@@ -174,8 +178,11 @@ impl Studio {
             accent: RwSignal::new("crimson".into()),
             font_size: RwSignal::new(14),
             snap_to_guides: RwSignal::new(true),
+            guide_color: RwSignal::new("#38bdf8".into()),
             timeline_follow_cti: RwSignal::new(true),
             snapped_guide: RwSignal::new(None),
+            volume: RwSignal::new(1.0),
+            rotate_flyout: RwSignal::new(false),
             preferences_open: RwSignal::new(false),
             tools_guide_open: RwSignal::new(false),
             tool: RwSignal::new(CanvasTool::Select),
@@ -246,23 +253,19 @@ impl Studio {
     }
 
     pub(crate) fn toggle_region_tool(self) {
-        self.toggle_tool(CanvasTool::Region);
+        self.set_tool(CanvasTool::Region);
     }
 
     pub(crate) fn toggle_hand_tool(self) {
-        self.toggle_tool(CanvasTool::Hand);
+        self.set_tool(CanvasTool::Hand);
+    }
+
+    pub(crate) fn toggle_rotate_tool(self) {
+        self.set_tool(CanvasTool::Rotate);
     }
 
     pub(crate) fn toggle_zoom_tool(self) {
-        self.toggle_tool(CanvasTool::Zoom);
-    }
-
-    fn toggle_tool(self, tool: CanvasTool) {
-        self.set_tool(if self.tool.get_untracked() == tool {
-            CanvasTool::Select
-        } else {
-            tool
-        });
+        self.set_tool(CanvasTool::Zoom);
     }
 
     pub(crate) fn fit_view(self) {
@@ -343,6 +346,26 @@ impl Studio {
 
     pub(crate) fn clear_canvas_guides(self) {
         self.canvas_guides.update(Vec::clear);
+    }
+
+    pub(crate) fn restore_canvas_guides(self, saved: &[nvsf_core::SavedGuide]) {
+        let mut next_id = self.next_guide_id.get_untracked().max(1);
+        let restored: Vec<CanvasGuide> = saved
+            .iter()
+            .filter(|g| g.position.is_finite() && (0.0..=1.0).contains(&g.position))
+            .take(64)
+            .map(|g| {
+                let id = next_id;
+                next_id += 1;
+                CanvasGuide {
+                    id,
+                    horizontal: g.horizontal,
+                    position: g.position,
+                }
+            })
+            .collect();
+        self.next_guide_id.set(next_id);
+        self.canvas_guides.set(restored);
     }
 
     pub(crate) fn open_donate(self) {

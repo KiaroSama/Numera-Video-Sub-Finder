@@ -49,13 +49,34 @@ pub fn assemble(
         env!("CARGO_PKG_VERSION")
     ));
     std::fs::create_dir_all(&root)?;
-    let cli_name = if cfg!(windows) { "nvsf.exe" } else { "nvsf" };
+    let cli_name = if cfg!(windows) {
+        "Numera-Video-Sub-Finder-cli.exe"
+    } else {
+        "Numera-Video-Sub-Finder-cli"
+    };
     let gui_name = if cfg!(windows) {
         "Numera Video Sub Finder.exe"
     } else {
         "numera-video-sub-finder"
     };
     std::fs::copy(cli, root.join(cli_name))?;
+    #[cfg(windows)]
+    std::fs::write(
+        root.join("nvsf.cmd"),
+        b"@echo off\r\n\"%~dp0Numera-Video-Sub-Finder-cli.exe\" %*\r\n",
+    )?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let wrapper = root.join("nvsf");
+        std::fs::write(
+            &wrapper,
+            b"#!/bin/sh\nexec \"$(dirname \"$(readlink -f \"$0\")\")/Numera-Video-Sub-Finder-cli\" \"$@\"\n",
+        )?;
+        let mut perms = std::fs::metadata(&wrapper)?.permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&wrapper, perms)?;
+    }
     std::fs::copy(gui, root.join(gui_name))?;
     copy_tree(runtimes, &root.join("runtimes"))?;
     if cfg!(windows) {
@@ -107,7 +128,11 @@ pub fn standalone(target: &str, packages: &Path, fixtures: &Path) -> Result<()> 
     let root = owned.join(format!("Numera 日本 portable {target}"));
     copy_tree(&original, &root)?;
     let cli = root
-        .join(if cfg!(windows) { "nvsf.exe" } else { "nvsf" })
+        .join(if cfg!(windows) {
+            "Numera-Video-Sub-Finder-cli.exe"
+        } else {
+            "Numera-Video-Sub-Finder-cli"
+        })
         .canonicalize()?;
     let data = root.join("data").canonicalize()?;
     // Remove developer library overrides for the actual child without mutating this process.

@@ -141,6 +141,7 @@ pub fn verify(input: &Path, data: &Path, root: &Path) -> Result<()> {
         input,
         nvsf_app::native_request::Operation::Suggest {
             language: "en".into(),
+            rotation_deg: 0.0,
         },
         &std::sync::atomic::AtomicBool::new(false),
     )?;

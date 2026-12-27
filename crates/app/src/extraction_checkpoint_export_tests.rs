@@ -42,6 +42,7 @@ fn project(source: &Path, output: &Path, tracks: &[u32]) -> Project {
             .collect(),
         processed_ms: 5_000,
         active_appearances: vec![],
+        guides: Vec::new(),
         completed: true,
         warnings: vec![],
     }

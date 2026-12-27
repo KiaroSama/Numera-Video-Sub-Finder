@@ -84,7 +84,8 @@ fn request_policy_rejects_invalid_time_language_and_region() {
     );
     assert!(
         Operation::Suggest {
-            language: "../../eng".into()
+            language: "../../eng".into(),
+            rotation_deg: 0.0,
         }
         .validate()
         .is_err()

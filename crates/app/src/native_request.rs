@@ -26,6 +26,8 @@ pub enum Operation {
     },
     Suggest {
         language: String,
+        #[serde(default)]
+        rotation_deg: f64,
     },
     Visual {
         at_ms: u64,
@@ -88,7 +90,15 @@ impl Operation {
                 }
                 (Some(*at_ms), None)
             }
-            Self::Suggest { language } => (None, Some(language)),
+            Self::Suggest {
+                language,
+                rotation_deg,
+            } => {
+                if !rotation_deg.is_finite() || !(-180.0..=180.0).contains(rotation_deg) {
+                    return Err(fail("Rotation angle must be between -180 and 180 degrees"));
+                }
+                (None, Some(language))
+            }
             Self::Visual {
                 at_ms,
                 region,
@@ -429,9 +439,15 @@ fn execute(paths: &Paths, request: &Request, directory: &Path) -> Result<Respons
                 estimated_duration_ms: frame.estimated_duration_ms,
             }
         }
-        Operation::Suggest { language } => {
-            Response::Suggest(crate::regions::suggest(paths, &request.input, language)?)
-        }
+        Operation::Suggest {
+            language,
+            rotation_deg,
+        } => Response::Suggest(crate::regions::suggest_with_rotation(
+            paths,
+            &request.input,
+            language,
+            *rotation_deg,
+        )?),
         Operation::Visual {
             at_ms,
             region,

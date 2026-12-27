@@ -269,6 +269,7 @@ fn run_inner(
         cues: vec![],
         processed_ms: config.start_ms,
         active_appearances: vec![],
+        guides: Vec::new(),
         completed: false,
         warnings: vec![],
     };
@@ -380,6 +381,9 @@ fn run_inner(
             return Ok(());
         }
         last_observed_ms = Some(frame.time_ms);
+        let rotated_frame = (config.rotation_deg.abs() > 0.05)
+            .then(|| crate::preprocessing::rotate_image(&frame.image, config.rotation_deg));
+        let active_image = rotated_frame.as_ref().unwrap_or(&frame.image);
         let finished = timeline.observe_frame(config, frame.time_ms.max(start), end, |i, slice, cache| {
             if control.cancel.load(Ordering::Relaxed) {
                 return Err(AppError::Cancelled);
@@ -392,7 +396,7 @@ fn run_inner(
                 .filter(|ex| ex.active_at(slice.start_ms))
                 .collect();
             let crop = crate::preprocessing::region_crop(
-                &frame.image,
+                active_image,
                 region,
                 &active_exclusions,
                 slice.invert,
@@ -660,15 +664,26 @@ fn run_inner(
         return Err(error);
     }
     let profiles = profiles.transpose()?;
-    let has_timed_regions = config
-        .regions
-        .iter()
-        .chain(&config.exclusions)
-        .any(|r| r.is_timed());
-    if config.timeline.is_empty() && !has_timed_regions {
-        project.cues =
-            crate::stabilize::stabilize_cues(std::mem::take(&mut project.cues), &config.quality);
+    let mut boundaries = Vec::new();
+    for seg in &config.timeline {
+        boundaries.push(seg.start_ms);
+        boundaries.push(seg.end_ms);
     }
+    for rect in config.regions.iter().chain(&config.exclusions) {
+        if let Some(s) = rect.start_ms {
+            boundaries.push(s);
+        }
+        if let Some(e) = rect.end_ms {
+            boundaries.push(e);
+        }
+    }
+    boundaries.sort_unstable();
+    boundaries.dedup();
+    project.cues = crate::stabilize::stabilize_cues_with_boundaries(
+        std::mem::take(&mut project.cues),
+        &config.quality,
+        &boundaries,
+    );
     project.cues.sort_by_key(|c| (c.start_ms, c.track));
     project.active_appearances.clear();
     checkpoint_owner.export(

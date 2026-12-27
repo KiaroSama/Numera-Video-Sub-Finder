@@ -59,9 +59,14 @@ pub async fn suggest_regions(
     host: tauri::State<'_, Host>,
     token: String,
     language: String,
+    rotation_deg: Option<f64>,
 ) -> Result<Vec<Rect>> {
     if nvsf_core::languages::find(&language).is_none() {
         return Err("Choose a language from the official catalog".into());
+    }
+    let rotation_deg = rotation_deg.unwrap_or(0.0);
+    if !rotation_deg.is_finite() || !(-180.0..=180.0).contains(&rotation_deg) {
+        return Err("Rotation angle must be between -180 and 180 degrees".into());
     }
     let host = host.inner().clone();
     blocking(move || {
@@ -74,7 +79,10 @@ pub async fn suggest_regions(
         let (response, _) = native_request::supervise(
             &host.0.paths,
             &source,
-            Operation::Suggest { language },
+            Operation::Suggest {
+                language,
+                rotation_deg,
+            },
             &host.0.source_cancel,
         )
         .map_err(|e| e.to_string())?;

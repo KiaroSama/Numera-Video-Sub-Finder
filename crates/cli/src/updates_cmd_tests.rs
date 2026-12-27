@@ -1,13 +1,10 @@
 use super::*;
 use std::io::Cursor;
-use std::sync::atomic::AtomicU32;
 
-static SEQ: AtomicU32 = AtomicU32::new(0);
-
-fn temp_paths() -> Paths {
-    let id = SEQ.fetch_add(1, Ordering::Relaxed);
-    let root = std::env::temp_dir().join(format!("nvsf-upd-test-{}-{id}", std::process::id()));
-    Paths::new(Some(&root)).expect("paths")
+fn temp_paths() -> (tempfile::TempDir, Paths) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let paths = Paths::new(Some(dir.path())).expect("paths");
+    (dir, paths)
 }
 
 fn sample_offer(token: &str, downloaded: Option<PathBuf>) -> CachedOffer {
@@ -30,7 +27,7 @@ fn sample_offer(token: &str, downloaded: Option<PathBuf>) -> CachedOffer {
 
 #[test]
 fn preferences_round_trip_and_updates_config_share_store() {
-    let paths = temp_paths();
+    let (_dir, paths) = temp_paths();
     let initial = updates::preferences(&paths).expect("default prefs");
     assert!(initial.enabled);
     assert_eq!(initial.schema, 1);
@@ -48,6 +45,7 @@ fn preferences_round_trip_and_updates_config_share_store() {
                 accent: None,
                 font_size: None,
                 snap_to_guides: None,
+                guide_color: None,
                 timeline_follow_cti: None,
                 start_maximized: None,
                 projects_dir: None,
@@ -75,6 +73,7 @@ fn preferences_round_trip_and_updates_config_share_store() {
             accent: None,
             font_size: None,
             snap_to_guides: None,
+            guide_color: None,
             timeline_follow_cti: None,
             start_maximized: None,
             projects_dir: None,
@@ -99,12 +98,12 @@ fn preferences_round_trip_and_updates_config_share_store() {
     .expect("enable via updates config");
     assert!(updates::preferences(&paths).expect("reloaded 2").enabled);
 
-    let _ = std::fs::remove_dir_all(&paths.root);
+    drop(_dir);
 }
 
 #[test]
 fn updates_download_and_format_validation_fail_closed() {
-    let paths = temp_paths();
+    let (_dir, paths) = temp_paths();
     for valid in ["portable", "msi", "appimage", "deb", "rpm"] {
         validate_format(valid).expect("valid format");
     }
@@ -195,12 +194,12 @@ fn updates_download_and_format_validation_fail_closed() {
             .is_none()
     );
 
-    let _ = std::fs::remove_dir_all(&paths.root);
+    drop(_dir);
 }
 
 #[test]
 fn updates_verify_and_bounded_reader_enforce_integrity_and_limits() {
-    let paths = temp_paths();
+    let (_dir, paths) = temp_paths();
     let control = Control::default();
 
     let mut cur = Cursor::new(b"hello world".to_vec());
@@ -254,12 +253,12 @@ fn updates_verify_and_bounded_reader_enforce_integrity_and_limits() {
     assert!(verify_update(&paths, Some("other"), None, None, None, None, None).is_err());
     assert!(verify_update(&paths, Some("tok-v"), None, None, None, None, None).is_err());
 
-    let _ = std::fs::remove_dir_all(&paths.root);
+    drop(_dir);
 }
 
 #[test]
 fn check_updates_respects_cancel_and_download_refuses_existing_destination() {
-    let paths = temp_paths();
+    let (_dir, paths) = temp_paths();
     let cancelled = Control::default();
     cancelled.cancel.store(true, Ordering::Release);
     let err = check_updates(&paths, "portable", &cancelled).expect_err("must cancel");
@@ -274,12 +273,12 @@ fn check_updates_respects_cancel_and_download_refuses_existing_destination() {
         .expect_err("existing destination must fail without overwrite");
     assert!(err.to_string().contains("overwrite"));
 
-    let _ = std::fs::remove_dir_all(&paths.root);
+    drop(_dir);
 }
 
 #[test]
 fn preferences_set_reset_and_validation_cover_v092_fields() {
-    let paths = temp_paths();
+    let (_dir, paths) = temp_paths();
     let proj_dir = paths.root.join("p");
     let temp_dir = paths.root.join("t");
     let cache_dir = paths.root.join("c");
@@ -296,6 +295,7 @@ fn preferences_set_reset_and_validation_cover_v092_fields() {
             accent: Some("blue".into()),
             font_size: Some(15),
             snap_to_guides: Some(false),
+            guide_color: None,
             timeline_follow_cti: Some(false),
             start_maximized: Some(false),
             projects_dir: Some(proj_dir.to_string_lossy().into_owned()),
@@ -344,6 +344,7 @@ fn preferences_set_reset_and_validation_cover_v092_fields() {
             accent: None,
             font_size: None,
             snap_to_guides: None,
+            guide_color: None,
             timeline_follow_cti: None,
             start_maximized: None,
             projects_dir: Some("   ".into()),
@@ -376,6 +377,7 @@ fn preferences_set_reset_and_validation_cover_v092_fields() {
             accent: Some("neon".into()),
             font_size: None,
             snap_to_guides: None,
+            guide_color: None,
             timeline_follow_cti: None,
             start_maximized: None,
             projects_dir: None,
@@ -404,6 +406,7 @@ fn preferences_set_reset_and_validation_cover_v092_fields() {
             accent: Some("blue".into()),
             font_size: None,
             snap_to_guides: None,
+            guide_color: None,
             timeline_follow_cti: None,
             start_maximized: None,
             projects_dir: Some(proj_dir.to_string_lossy().into_owned()),
@@ -446,6 +449,7 @@ fn preferences_set_reset_and_validation_cover_v092_fields() {
             accent: None,
             font_size: None,
             snap_to_guides: None,
+            guide_color: None,
             timeline_follow_cti: None,
             start_maximized: None,
             projects_dir: None,
@@ -497,12 +501,12 @@ fn preferences_set_reset_and_validation_cover_v092_fields() {
             .all(|l| !l.iso_code.is_empty() && !l.name.is_empty())
     );
 
-    let _ = std::fs::remove_dir_all(&paths.root);
+    drop(_dir);
 }
 
 #[test]
 fn preferences_set_custom_palette_round_trips() {
-    let paths = temp_paths();
+    let (_dir, paths) = temp_paths();
     run_preferences(
         &paths,
         PreferencesCommand::Set {
@@ -514,6 +518,7 @@ fn preferences_set_custom_palette_round_trips() {
             accent: Some("custom".into()),
             font_size: None,
             snap_to_guides: None,
+            guide_color: None,
             timeline_follow_cti: None,
             start_maximized: None,
             projects_dir: None,
@@ -549,6 +554,7 @@ fn preferences_set_custom_palette_round_trips() {
             accent: None,
             font_size: None,
             snap_to_guides: None,
+            guide_color: None,
             timeline_follow_cti: None,
             start_maximized: None,
             projects_dir: None,
@@ -564,5 +570,5 @@ fn preferences_set_custom_palette_round_trips() {
     );
     assert!(matches!(invalid, Err(AppError::InvalidConfig(_))));
 
-    let _ = std::fs::remove_dir_all(&paths.root);
+    drop(_dir);
 }

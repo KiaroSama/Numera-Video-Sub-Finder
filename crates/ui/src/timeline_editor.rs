@@ -405,7 +405,37 @@ pub(crate) fn TimelineEditor(ui: Ui) -> impl IntoView {
                 </div>
                 <div class="ocr-timeline-scroll" id="timeline-scroll" node_ref=scroller tabindex="0"
                     aria-label="Virtualized timeline; drag CTI horizontally to scrub, vertically to zoom">
-                    <div class="ocr-timeline-canvas" node_ref=bounds style="width:100%">
+                    <div class="ocr-timeline-canvas" node_ref=bounds style="width:100%"
+                        on:mousedown=move |event| {
+                            let is_empty_surface = event
+                                .target()
+                                .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                                .is_none_or(|el| {
+                                    el.closest(".ocr-timeline-clip, .ocr-region-bar, .ocr-timeline-ruler, button, input, select, .tl-cti-cap")
+                                        .ok()
+                                        .flatten()
+                                        .is_none()
+                                });
+                            if is_empty_surface {
+                                hover.leave();
+                                gestures.begin_mouse_playhead(event);
+                            }
+                        }
+                        on:pointerdown=move |event| {
+                            let is_empty_surface = event
+                                .target()
+                                .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                                .is_none_or(|el| {
+                                    el.closest(".ocr-timeline-clip, .ocr-region-bar, .ocr-timeline-ruler, button, input, select, .tl-cti-cap")
+                                        .ok()
+                                        .flatten()
+                                        .is_none()
+                                });
+                            if is_empty_surface {
+                                hover.leave();
+                                gestures.begin_pointer_playhead(event);
+                            }
+                        }>
                         <div class="ocr-timeline-ruler" id="timeline-ruler" role="slider"
                             tabindex=move || if seekable(ui) { "0" } else { "-1" }
                             aria-label="Source playhead"

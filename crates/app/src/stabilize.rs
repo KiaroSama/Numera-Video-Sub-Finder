@@ -48,7 +48,18 @@ fn similarity(a: &str, b: &str) -> f32 {
 }
 
 /// Stabilize auto-extracted cues within each track while preserving edited/reviewed cues and their IDs.
+#[cfg(test)]
 pub fn stabilize_cues(cues: Vec<Cue>, quality: &str) -> Vec<Cue> {
+    stabilize_cues_with_boundaries(cues, quality, &[])
+}
+
+/// Stabilize auto-extracted cues per contiguous `(track, boundary_bucket)` so explicit
+/// `--segment` gaps or timed region windows are never merged across boundaries.
+pub fn stabilize_cues_with_boundaries(
+    cues: Vec<Cue>,
+    quality: &str,
+    boundaries_ms: &[u64],
+) -> Vec<Cue> {
     if cues.is_empty() || quality == "accurate" {
         return cues;
     }
@@ -63,7 +74,8 @@ pub fn stabilize_cues(cues: Vec<Cue>, quality: &str) -> Vec<Cue> {
             auto.push(cue);
         }
     }
-    auto.sort_by_key(|c| (c.track, c.start_ms, c.end_ms, c.id));
+    let bucket_of = |ms: u64| boundaries_ms.partition_point(|&b| b <= ms);
+    auto.sort_by_key(|c| (c.track, bucket_of(c.start_ms), c.start_ms, c.end_ms, c.id));
     let mut out: Vec<Cue> = Vec::with_capacity(auto.len() + protected.len());
     for cue in auto {
         let dur = cue.end_ms.saturating_sub(cue.start_ms);
@@ -71,7 +83,14 @@ pub fn stabilize_cues(cues: Vec<Cue>, quality: &str) -> Vec<Cue> {
         if norm_curr.is_empty() {
             continue;
         }
-        if let Some(prev) = out.last_mut().filter(|p| p.track == cue.track) {
+        let curr_bucket = bucket_of(cue.start_ms);
+        // Drop ultra-short single/noise transition blips (<= 80ms) before merging.
+        let alpha_count = cue.text.chars().filter(|c| c.is_alphanumeric()).count();
+        let tiny_noise = dur <= 80 && alpha_count <= 2;
+        if let Some(prev) = out
+            .last_mut()
+            .filter(|p| p.track == cue.track && bucket_of(p.start_ms) == curr_bucket)
+        {
             let gap = cue.start_ms.saturating_sub(prev.end_ms);
             let norm_prev = normalized(&prev.text);
             if gap <= MERGE_GAP_MS && similarity(&norm_prev, &norm_curr) >= SIMILARITY_THRESHOLD {
@@ -88,10 +107,12 @@ pub fn stabilize_cues(cues: Vec<Cue>, quality: &str) -> Vec<Cue> {
                 }
                 continue;
             }
+            if tiny_noise && gap <= 120 && prev.end_ms.saturating_sub(prev.start_ms) >= 300 {
+                continue;
+            }
         }
-        // Drop ultra-short low-confidence OCR flicker blips in fast/balanced modes.
         let low_conf = cue.confidence.is_some_and(|c| c < 0.65);
-        if dur <= MAX_BLIP_MS && low_conf {
+        if (dur <= MAX_BLIP_MS && low_conf) || tiny_noise {
             continue;
         }
         out.push(cue);

@@ -29,6 +29,21 @@ pub(crate) fn utf8_path(path: &Path) -> Result<String> {
     })
 }
 
+fn config_out_ext(output: &str) -> Option<&'static str> {
+    let ext = Path::new(output)
+        .extension()
+        .and_then(|s| s.to_str())?
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "srt" => Some("srt"),
+        "vtt" => Some("vtt"),
+        "ass" => Some("ass"),
+        "txt" => Some("txt"),
+        "json" => Some("json"),
+        _ => None,
+    }
+}
+
 pub(crate) fn config(args: ExtractArgs, root: Option<&Path>) -> Result<ExtractConfig> {
     let config = ExtractConfig {
         input: utf8_path(&args.input)?,
@@ -46,6 +61,7 @@ pub(crate) fn config(args: ExtractArgs, root: Option<&Path>) -> Result<ExtractCo
         start_ms: args.start_ms,
         end_ms: args.end_ms,
         timeline: args.segment,
+        rotation_deg: args.rotation_deg,
         threads: args.threads,
         overwrite: args.overwrite,
         normalize_persian: args.normalize_persian,
@@ -117,6 +133,7 @@ fn run(cli: Cli) -> Result<i32> {
         .map(|()| 0);
     }
     preflight::validate(&cli)?;
+    nvsf_app::gpu_paths::init();
     let paths = Paths::new(cli.data_root.as_deref())?;
     let log = Log::new(&paths, "nvsf");
     let mut exit_code = 0;
@@ -135,11 +152,19 @@ fn run(cli: Cli) -> Result<i32> {
                     p.stage, p.position_ms, p.cues, p.provider
                 );
             };
+            let output_ext = config_out_ext(&config.output);
             let project = if let Some(directory) = profile_directory.as_deref() {
                 worker::supervise_profiled(config, &control, progress, directory)?
             } else {
                 nvsf_app::extract(config, &control, progress)?
             };
+            if let Some(fmt) = output_ext
+                && fmt != "srt"
+                && project.completed
+            {
+                let out_path = std::path::PathBuf::from(&project.config.output);
+                nvsf_app::export::export_project(&project, &out_path, fmt, true, false, false)?;
+            }
             exit_code = status::project(&project);
             println!(
                 "{}",
@@ -152,20 +177,27 @@ fn run(cli: Cli) -> Result<i32> {
                 serde_json::to_string_pretty(&media::MediaRuntime::load(&paths)?.probe(&input)?)?
             )
         }
-        Commands::Doctor { format: _ } => println!(
-            "{}",
-            serde_json::json!({
-                "version": env!("CARGO_PKG_VERSION"),
-                "source_sha": nvsf_core::BUILD_SOURCE_SHA,
-                "os": std::env::consts::OS,
-                "architecture": std::env::consts::ARCH,
-                "data_root": nvsf_app::paths::display_path(&paths.root),
-                "runtimes": nvsf_app::paths::display_path(&paths.runtimes),
-                "dependencies": nvsf_app::runtimes::diagnose(&paths),
-                "models": models::catalog(&paths)?,
-                "acceleration_qualification": "not established by enumeration; DirectML/CUDA runtime verified separately"
-            })
-        ),
+        Commands::Doctor { format: _ } => {
+            let gpu_dirs: Vec<String> = nvsf_app::gpu_paths::discovered_gpu_dirs()
+                .iter()
+                .map(|p| nvsf_app::paths::display_path(p))
+                .collect();
+            println!(
+                "{}",
+                serde_json::json!({
+                    "version": env!("CARGO_PKG_VERSION"),
+                    "source_sha": nvsf_core::BUILD_SOURCE_SHA,
+                    "os": std::env::consts::OS,
+                    "architecture": std::env::consts::ARCH,
+                    "data_root": nvsf_app::paths::display_path(&paths.root),
+                    "runtimes": nvsf_app::paths::display_path(&paths.runtimes),
+                    "gpu_runtime_dirs": gpu_dirs,
+                    "dependencies": nvsf_app::runtimes::diagnose(&paths),
+                    "models": models::catalog(&paths)?,
+                    "acceleration_qualification": "not established by enumeration; DirectML/CUDA runtime verified separately"
+                })
+            );
+        }
         Commands::Dependencies { repair, consent } => {
             let diagnostics = nvsf_app::runtimes::diagnose(&paths);
             if !repair {

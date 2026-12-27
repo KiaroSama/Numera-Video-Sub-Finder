@@ -150,6 +150,13 @@ pub fn mount() {
             let _ = html
                 .style()
                 .set_property("--ui-font-size", &format!("{font_size}px"));
+            if let Some(color) = web_sys::window()
+                .and_then(|w| w.local_storage().ok().flatten())
+                .and_then(|s| s.get_item("nvsf-guide-color").ok().flatten())
+                .filter(|c| nvsf_core::maintenance::is_valid_hex_color(c))
+            {
+                let _ = html.style().set_property("--guide-color", &color);
+            }
         }
     }
     mount_trace("before-mount");
@@ -298,6 +305,9 @@ fn listen_native(ui: Ui, drop_ready: RwSignal<bool>, initial_theme: String) {
             if let Some(follow) = p["timeline_follow_cti"].as_bool() {
                 ui.set_timeline_follow_cti(follow);
             }
+            if let Some(color) = p["guide_color"].as_str() {
+                ui.set_guide_color(color);
+            }
         }
     });
     on_cleanup(move || {
@@ -336,6 +346,9 @@ fn App(initial_theme: String) -> impl IntoView {
         }
         if let Ok(Some(v)) = storage.get_item("nvsf-follow-cti") {
             ui.set_timeline_follow_cti(v != "false");
+        }
+        if let Ok(Some(v)) = storage.get_item("nvsf-guide-color") {
+            ui.set_guide_color(&v);
         }
     }
     let drop_ready = RwSignal::new(false);
@@ -641,5 +654,25 @@ fn Notices(ui: Ui, about: RwSignal<bool>) -> impl IntoView {
                 }>"Dismiss"</button>
             </div>
         </div>
+    }
+}
+
+impl Ui {
+    pub(crate) fn set_guide_color(self, color: &str) {
+        if !nvsf_core::maintenance::is_valid_hex_color(color) {
+            return;
+        }
+        let hex = color.to_ascii_lowercase();
+        self.studio.guide_color.set(hex.clone());
+        if let Some(html) = web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.document_element())
+            .and_then(|el| el.dyn_into::<web_sys::HtmlElement>().ok())
+        {
+            let _ = html.style().set_property("--guide-color", &hex);
+        }
+        if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+            let _ = storage.set_item("nvsf-guide-color", &hex);
+        }
     }
 }

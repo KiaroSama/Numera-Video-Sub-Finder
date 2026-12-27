@@ -30,6 +30,7 @@ fn setup() -> Project {
         cues: Vec::new(),
         processed_ms: 0,
         active_appearances: Vec::new(),
+        guides: Vec::new(),
         completed: false,
         warnings: Vec::new(),
     }

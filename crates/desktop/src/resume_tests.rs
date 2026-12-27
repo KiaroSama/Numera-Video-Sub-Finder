@@ -37,6 +37,7 @@ fn checkpoint_admission_preserves_exact_config_and_saved_corrections() {
         cues: vec![cue],
         processed_ms: 1500,
         active_appearances: vec![],
+        guides: Vec::new(),
         completed: false,
         warnings: vec![],
     };
@@ -120,6 +121,7 @@ fn checkpoint_open_preserves_corrections_and_requires_compatible_location_and_ro
         cues: vec![cue],
         processed_ms: 1500,
         active_appearances: vec![],
+        guides: Vec::new(),
         completed: false,
         warnings: vec![],
     };

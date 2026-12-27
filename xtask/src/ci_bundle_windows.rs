@@ -520,7 +520,7 @@ impl Bundle {
         restore_msi_files(&cabinet, &bin, rows.files)?;
         self.installed(&bin, &bin, "msi", payload)?;
         let gui = bin.join("numera-video-sub-finder.exe");
-        let cli = bin.join("nvsf.exe");
+        let cli = bin.join("Numera-Video-Sub-Finder-cli.exe");
         self.icon(&gui, "msi-gui")?;
         self.icon(&cli, "msi-cli")?;
         let uninstaller = bin.join("uninstall.exe");

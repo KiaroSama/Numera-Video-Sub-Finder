@@ -436,7 +436,11 @@ pub fn verify(output: &Path) -> Result<()> {
         .prefix("worker fault 日本 ")
         .tempdir_in(output)?;
     let root = scratch.path().canonicalize()?;
-    let exe = root.join(if cfg!(windows) { "nvsf.exe" } else { "nvsf" });
+    let exe = root.join(if cfg!(windows) {
+        "Numera-Video-Sub-Finder-cli.exe"
+    } else {
+        "Numera-Video-Sub-Finder-cli"
+    });
     std::fs::copy(std::env::current_exe()?, &exe)?;
     let mut evidence = Vec::new();
     for (name, action, expected) in [

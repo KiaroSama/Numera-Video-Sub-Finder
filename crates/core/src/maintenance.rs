@@ -104,6 +104,8 @@ pub struct Preferences {
     pub font_size: u16,
     #[serde(default = "default_true")]
     pub snap_to_guides: bool,
+    #[serde(default = "default_guide_color")]
+    pub guide_color: String,
     #[serde(default = "default_true")]
     pub timeline_follow_cti: bool,
     #[serde(default = "default_true")]
@@ -142,6 +144,10 @@ fn default_font_size() -> u16 {
     14
 }
 
+fn default_guide_color() -> String {
+    "#38bdf8".into()
+}
+
 fn default_true() -> bool {
     true
 }
@@ -158,6 +164,7 @@ impl Default for Preferences {
             accent: default_accent(),
             font_size: default_font_size(),
             snap_to_guides: true,
+            guide_color: default_guide_color(),
             timeline_follow_cti: true,
             start_maximized: true,
             projects_dir: None,
@@ -225,6 +232,11 @@ impl Preferences {
         } else if self.palette == "custom" || self.accent == "custom" {
             return Err(Error::Invalid(
                 "custom_palette hex values are required when palette or accent is 'custom'".into(),
+            ));
+        }
+        if !is_valid_hex_color(&self.guide_color) {
+            return Err(Error::Invalid(
+                "guide_color must be a #RRGGBB hex color".into(),
             ));
         }
         if !(12..=18).contains(&self.font_size) {

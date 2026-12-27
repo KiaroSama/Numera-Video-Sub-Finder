@@ -170,11 +170,14 @@ fn begin_request(app: &tauri::AppHandle, host: &Host, restart: bool) -> Result<(
                 "DESKTOP",
                 &format!("WebView close snapshot unavailable ({error}); using host state"),
             );
+            // WebView is unreachable; never try to eval unlock() on drop.
+            recovery.armed = false;
             let dirty = host.0.unsaved.load(Ordering::Acquire);
             if !dirty {
                 return finish(app, &mut recovery, restart);
             }
             if restart {
+                host.0.closing.store(false, Ordering::Release);
                 return Err("Save or discard the current corrections before restarting".into());
             }
             if !app
@@ -189,9 +192,14 @@ fn begin_request(app: &tauri::AppHandle, host: &Host, restart: bool) -> Result<(
                 ))
                 .blocking_show()
             {
+                host.0.closing.store(false, Ordering::Release);
                 return Ok(());
             }
-            return finish(app, &mut recovery, restart);
+            let result = finish(app, &mut recovery, restart);
+            if result.is_err() {
+                host.0.closing.store(false, Ordering::Release);
+            }
+            return result;
         }
     };
     if before.dirty || before.draft || host.0.unsaved.load(Ordering::Acquire) {

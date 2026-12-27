@@ -148,7 +148,22 @@ jobs:
             for f in .ci-work/qualification/packages/installers/${target}/*; do
               base=$(basename "$f")
               [ "$base" = "SHA256SUMS.txt" ] && continue
-              cp "$f" ".ci-work/upload/${target}-${base}"
+              if [[ "$base" == *.AppImage ]]; then
+                # AppImageHub linter flags filenames containing 'linux' or 'Linux'.
+                case "$base" in
+                  *x86_64*|*amd64*|*aarch64*|*arm64*) dest="$base" ;;
+                  *)
+                    if [ "$target" = "linux-x64" ]; then
+                      dest="${base%.AppImage}-x86_64.AppImage"
+                    else
+                      dest="${base%.AppImage}-aarch64.AppImage"
+                    fi
+                    ;;
+                esac
+                cp "$f" ".ci-work/upload/${dest}"
+              else
+                cp "$f" ".ci-work/upload/${target}-${base}"
+              fi
             done
           done
           (cd .ci-work/upload && sha256sum * > SHA256SUMS.txt)
@@ -176,6 +191,12 @@ jobs:
             EXTRA_ARGS+=(--latest=false)
             log WARNING 'Publishing explicitly requested development prerelease assets'
             NOTES="Development prerelease; full real-language, device, and installer qualification remains incomplete.
+
+          ${NOTES}"
+          else
+            EXTRA_ARGS+=(--latest)
+            log INFO 'Publishing verified four-target CI release as Latest'
+            NOTES="Verified four-target CI release. Note: real-world hardware GPU and full multi-language corpus qualification scope is documented in the project README and release verification reports.
 
           ${NOTES}"
           fi

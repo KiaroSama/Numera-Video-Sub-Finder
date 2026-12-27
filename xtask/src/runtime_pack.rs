@@ -524,7 +524,11 @@ pub fn generate(target: &str, runtimes: &Path, output: &Path) -> Result<()> {
     std::fs::rename(signature_path, stage.join("runtime-pack.sig"))?;
     // Signer secrets never reach a native resource or application subprocess.
     let cli = Path::new("target/release")
-        .join(if cfg!(windows) { "nvsf.exe" } else { "nvsf" })
+        .join(if cfg!(windows) {
+            "Numera-Video-Sub-Finder-cli.exe"
+        } else {
+            "Numera-Video-Sub-Finder-cli"
+        })
         .canonicalize()?;
     let mut doctor = Command::new(cli);
     crate::fixture::clean_runtime_environment(&mut doctor);

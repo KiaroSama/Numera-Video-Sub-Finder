@@ -57,6 +57,7 @@ fn completed_project(cfg: &ExtractConfig, reviewed: bool) -> Project {
         cues: vec![cue],
         processed_ms: 1000,
         active_appearances: vec![],
+        guides: Vec::new(),
         completed: true,
         warnings: vec![],
     }

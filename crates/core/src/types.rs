@@ -75,6 +75,8 @@ pub struct ExtractConfig {
     pub end_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub timeline: Vec<crate::TimelineSegment>,
+    #[serde(default)]
+    pub rotation_deg: f64,
     pub threads: usize,
     pub overwrite: bool,
     pub normalize_persian: bool,
@@ -97,6 +99,7 @@ impl Default for ExtractConfig {
             start_ms: 0,
             end_ms: None,
             timeline: Vec::new(),
+            rotation_deg: 0.0,
             threads: 2,
             overwrite: false,
             normalize_persian: false,
@@ -151,6 +154,11 @@ impl ExtractConfig {
             || !(0.0..=1.0).contains(&self.min_confidence)
         {
             return Err(Error::Invalid("invalid range/confidence".into()));
+        }
+        if !self.rotation_deg.is_finite() || !(-180.0..=180.0).contains(&self.rotation_deg) {
+            return Err(Error::Invalid(
+                "rotation_deg must be finite and between -180 and 180".into(),
+            ));
         }
         if self.device == "cpu" && (self.gpu_required || self.accelerator_required) {
             return Err(Error::Invalid(
@@ -208,6 +216,24 @@ impl ExportMode {
     }
 }
 
+/// A normalized ruler guide persisted inside a `.nvsf` project.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct SavedGuide {
+    pub horizontal: bool,
+    pub position: f64,
+}
+
+impl SavedGuide {
+    pub fn validate(self) -> Result<()> {
+        if !self.position.is_finite() || !(0.0..=1.0).contains(&self.position) {
+            return Err(Error::Invalid(
+                "guide position must be finite and between 0 and 1".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Project {
     pub schema: u32,
@@ -220,6 +246,8 @@ pub struct Project {
     pub processed_ms: u64,
     #[serde(default)]
     pub active_appearances: Vec<Cue>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub guides: Vec<SavedGuide>,
     pub completed: bool,
     pub warnings: Vec<String>,
 }
@@ -236,6 +264,12 @@ impl Project {
     pub fn validate(&self) -> Result<()> {
         if self.schema != 1 || self.cues.len() > 100_000 {
             return Err(Error::Invalid("unsupported/oversized project".into()));
+        }
+        if self.guides.len() > 64 {
+            return Err(Error::Invalid("at most 64 guides are allowed".into()));
+        }
+        for guide in &self.guides {
+            guide.validate()?;
         }
         self.config.validate_paths(!self.is_setup())?;
         let mut tracks = std::collections::HashSet::new();

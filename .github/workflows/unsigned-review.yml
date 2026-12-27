@@ -163,7 +163,7 @@ jobs:
           $ext = if ($IsWindows) { '.exe' } else { '' }
           New-Item -ItemType Directory -Force -Path .ci-work/e2e | Out-Null
           Copy-Item "target/release/numera-video-sub-finder$ext" '.ci-work/e2e/'
-          Copy-Item "target/release/nvsf$ext" '.ci-work/e2e/'
+          Copy-Item "target/release/Numera-Video-Sub-Finder-cli$ext" '.ci-work/e2e/'
           Copy-Item '.ci-work/runtimes' '.ci-work/e2e/runtimes' -Recurse
           Copy-Item '.ci-work/runtimes' 'target/release/runtimes' -Recurse
           if ($IsWindows) {
@@ -193,7 +193,7 @@ jobs:
           $guardArgs = @('fixtures','--ffmpeg',$ffmpeg,'--output','.ci-work/fixtures')
           & $env:CI_XTASK ci-guard --name pr-fixtures --wall-seconds 120 --idle-seconds 60 --executable $xtask -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'Native fixture generation failed' }
-          $guardArgs = @('smoke','--cli',"target/release/nvsf$ext",'--fixture-dir','.ci-work/fixtures','--data-root','.ci-work/data')
+          $guardArgs = @('smoke','--cli',"target/release/Numera-Video-Sub-Finder-cli$ext",'--fixture-dir','.ci-work/fixtures','--data-root','.ci-work/data')
           & $env:CI_XTASK ci-guard --name pr-cli-smoke --wall-seconds 210 --idle-seconds 90 --executable $xtask -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'Native OCR CLI smoke failed' }
       - name: Actual native Japanese specialist numeric admission
@@ -226,7 +226,7 @@ jobs:
           $ext = if ($IsWindows) { '.exe' } else { '' }
           $xtask = Join-Path $env:GITHUB_WORKSPACE "target/release/xtask$ext"
           $ffmpeg = "$env:GITHUB_WORKSPACE/.ci-work/native/installed/$env:MATRIX_TRIPLET/tools/ffmpeg/ffmpeg$ext"
-          $guardArgs = @('multilingual','--cli',"$env:GITHUB_WORKSPACE/target/release/nvsf$ext",'--ffmpeg',$ffmpeg,'--data-root','.ci-work/data','--output','.ci-work/multilingual')
+          $guardArgs = @('multilingual','--cli',"$env:GITHUB_WORKSPACE/target/release/Numera-Video-Sub-Finder-cli$ext",'--ffmpeg',$ffmpeg,'--data-root','.ci-work/data','--output','.ci-work/multilingual')
           & $env:CI_XTASK ci-guard --name pr-multilingual --wall-seconds 510 --idle-seconds 90 --executable $xtask -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'Actual representative multilingual OCR witness failed' }
       - name: Linux x64 coverage OCR-stage evidence
@@ -246,7 +246,7 @@ jobs:
           $guardArgs = @('worker-faults','--output','.ci-work/worker-faults')
           & $env:CI_XTASK ci-guard --name pr-worker-faults --wall-seconds 80 --idle-seconds 20 --executable $xtask -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'Owned worker fault or cleanup contract failed' }
-          $guardArgs = @('maintenance','--cli','target/release/nvsf','--runtimes','.ci-work/runtimes','--output','.ci-work/maintenance')
+          $guardArgs = @('maintenance','--cli','target/release/Numera-Video-Sub-Finder-cli','--runtimes','.ci-work/runtimes','--output','.ci-work/maintenance')
           & $env:CI_XTASK ci-guard --name pr-maintenance --wall-seconds 90 --idle-seconds 30 --executable $xtask -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'Bootstrap and maintenance coverage witness failed' }
       - name: Real instrumented desktop GUI acceptance
@@ -276,7 +276,7 @@ jobs:
         timeout-minutes: 8
         run: |
           $xtask = Join-Path $env:GITHUB_WORKSPACE 'target/release/xtask'
-          $guardArgs = @('package','--target',"$env:MATRIX_ID",'--cli','target/release/nvsf','--gui','target/release/numera-video-sub-finder','--runtimes','.ci-work/runtimes','--output','.ci-work/packages')
+          $guardArgs = @('package','--target',"$env:MATRIX_ID",'--cli','target/release/Numera-Video-Sub-Finder-cli','--gui','target/release/numera-video-sub-finder','--runtimes','.ci-work/runtimes','--output','.ci-work/packages')
           & $env:CI_XTASK ci-guard --name pr-package-local --wall-seconds 180 --idle-seconds 60 --executable $xtask -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'Local unsigned package staging failed' }
           $guardArgs = @('standalone','--target',"$env:MATRIX_ID",'--packages','.ci-work/packages','--fixture-dir','.ci-work/fixtures')

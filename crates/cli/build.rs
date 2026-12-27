@@ -13,9 +13,9 @@ fn main() {
             .set_icon_with_id(icon.to_str().expect("CLI icon path must be UTF-8"), "1")
             .set("ProductName", "Numera Video Sub Finder")
             .set("FileDescription", "Numera Video Sub Finder CLI")
-            .set("OriginalFilename", "nvsf.exe");
+            .set("OriginalFilename", "Numera-Video-Sub-Finder-cli.exe");
         resource
-            .compile_for(&["nvsf"])
+            .compile_for(&["Numera-Video-Sub-Finder-cli"])
             .expect("Windows CLI resources must compile successfully");
     }
 }

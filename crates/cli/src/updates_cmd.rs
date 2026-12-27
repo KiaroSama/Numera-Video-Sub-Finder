@@ -40,8 +40,10 @@ fn print_preferences_json(
             "surface": prefs.surface,
             "palette": prefs.palette,
             "accent": prefs.accent,
+            "custom_palette": prefs.custom_palette,
             "font_size": prefs.font_size,
             "snap_to_guides": prefs.snap_to_guides,
+            "guide_color": prefs.guide_color,
             "timeline_follow_cti": prefs.timeline_follow_cti,
             "start_maximized": prefs.start_maximized,
             "projects_dir": prefs.projects_dir,
@@ -73,6 +75,7 @@ pub(crate) fn run_preferences(paths: &Paths, command: PreferencesCommand) -> Res
             prefs.accent = "crimson".into();
             prefs.font_size = 14;
             prefs.snap_to_guides = true;
+            prefs.guide_color = "#38bdf8".into();
             prefs.timeline_follow_cti = true;
             prefs.start_maximized = true;
             prefs.gpu_decode = true;
@@ -88,6 +91,7 @@ pub(crate) fn run_preferences(paths: &Paths, command: PreferencesCommand) -> Res
             accent,
             font_size,
             snap_to_guides,
+            guide_color,
             timeline_follow_cti,
             start_maximized,
             projects_dir,
@@ -108,6 +112,7 @@ pub(crate) fn run_preferences(paths: &Paths, command: PreferencesCommand) -> Res
                 && accent.is_none()
                 && font_size.is_none()
                 && snap_to_guides.is_none()
+                && guide_color.is_none()
                 && timeline_follow_cti.is_none()
                 && start_maximized.is_none()
                 && projects_dir.is_none()
@@ -148,6 +153,9 @@ pub(crate) fn run_preferences(paths: &Paths, command: PreferencesCommand) -> Res
             }
             if let Some(value) = snap_to_guides {
                 prefs.snap_to_guides = value;
+            }
+            if let Some(value) = guide_color {
+                prefs.guide_color = value;
             }
             if let Some(value) = timeline_follow_cti {
                 prefs.timeline_follow_cti = value;

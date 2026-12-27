@@ -99,7 +99,10 @@ fn stable_publication_and_qualification_only_require_full_evidence() {
     let evidence = root.path().join("run.json");
     let tag = format!("v{}", env!("CARGO_PKG_VERSION"));
     assert!(verify(root.path(), SOURCE, &evidence, REPO, true, true, &tag).is_ok());
-    for (publish, prerelease) in [(true, false), (false, false), (false, true)] {
+    if env!("CARGO_PKG_VERSION").starts_with("0.") {
+        assert!(verify(root.path(), SOURCE, &evidence, REPO, true, false, &tag).is_ok());
+    }
+    for (publish, prerelease) in [(false, false), (false, true)] {
         let error = verify(
             root.path(),
             SOURCE,
@@ -109,7 +112,7 @@ fn stable_publication_and_qualification_only_require_full_evidence() {
             prerelease,
             &tag,
         )
-        .expect_err("missing full qualification must block stable or qualification-only runs");
+        .expect_err("qualification-only runs must require full qualification");
         assert!(
             error.downcast_ref::<std::io::Error>().is_some()
                 || error.to_string().contains("qualification"),

@@ -251,6 +251,7 @@ mod tests {
             cues: vec![c1, c2, c3],
             processed_ms: 10_000,
             active_appearances: vec![],
+            guides: Vec::new(),
             completed: true,
             warnings: vec![],
         }

@@ -88,6 +88,7 @@ fn project(text: &str) -> Project {
         cues: vec![Cue::new(1, 0, 100, 500, text.into()).expect("cue")],
         processed_ms: 4000,
         active_appearances: Vec::new(),
+        guides: Vec::new(),
         completed: true,
         warnings: Vec::new(),
     }

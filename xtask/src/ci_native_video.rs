@@ -179,7 +179,7 @@ pub(super) fn stage(native: &mut Native, lock: &Value) -> Result<Option<Value>> 
     let notices = native.notices.join("libdrm");
     fs::create_dir_all(&notices)?;
     fs::copy(&copyright, notices.join("copyright"))?;
-    let drm = json!({"source":"Ubuntu 24.04 libdrm2 system package",
+    let drm = json!({"source":"Ubuntu 22.04 libdrm2 system package",
         "upstream_version":version,"package_version":identity[1],"architecture":deb_arch,
         "runtime_file":"libdrm.so.2","bytes_before_relocation":bytes,
         "sha256_before_relocation":sha(&source)?,"copyright_sha256":sha(&copyright)?});

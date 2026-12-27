@@ -35,6 +35,7 @@ fn project(fingerprint: &str) -> Project {
         cues: Vec::new(),
         processed_ms: 4000,
         active_appearances: Vec::new(),
+        guides: Vec::new(),
         completed: true,
         warnings: Vec::new(),
     }

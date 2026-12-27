@@ -34,6 +34,45 @@ pub(crate) fn SearchableSelect(
     let search_id = format!("{id}-search");
     let trigger_id = format!("{id}-trigger");
 
+    let close_popup = move || {
+        open.set(false);
+        query.set(String::new());
+    };
+
+    // Close only on real outside pointerdown or focusin so dragging a native
+    // scrollbar thumb or clicking scrollbar arrows (where relatedTarget is null)
+    // never dismisses the popover or jumps the page.
+    let outside_pointer = window_event_listener(leptos::ev::pointerdown, move |e| {
+        if !open.get_untracked() {
+            return;
+        }
+        let stays_inside = e
+            .target()
+            .and_then(|t| t.dyn_into::<web_sys::Node>().ok())
+            .zip(root_ref.get_untracked())
+            .is_some_and(|(target, root)| root.contains(Some(&target)));
+        if !stays_inside {
+            close_popup();
+        }
+    });
+    let outside_focus = window_event_listener(leptos::ev::focusin, move |e| {
+        if !open.get_untracked() {
+            return;
+        }
+        let stays_inside = e
+            .target()
+            .and_then(|t| t.dyn_into::<web_sys::Node>().ok())
+            .zip(root_ref.get_untracked())
+            .is_some_and(|(target, root)| root.contains(Some(&target)));
+        if !stays_inside {
+            close_popup();
+        }
+    });
+    on_cleanup(move || {
+        outside_pointer.remove();
+        outside_focus.remove();
+    });
+
     let filtered = Memo::new(move |_| {
         let q = query.get().trim().to_lowercase();
         let all = items.get();
@@ -89,11 +128,6 @@ pub(crate) fn SearchableSelect(
                 let _ = input.focus();
             }
         });
-    };
-
-    let close_popup = move || {
-        open.set(false);
-        query.set(String::new());
     };
 
     let pick = move |value: String| {
@@ -157,16 +191,6 @@ pub(crate) fn SearchableSelect(
             id=id
             data-value=move || selected.get()
             node_ref=root_ref
-            on:focusout=move |e: web_sys::FocusEvent| {
-                let stays_inside = e
-                    .related_target()
-                    .and_then(|t| t.dyn_into::<web_sys::Node>().ok())
-                    .zip(root_ref.get_untracked())
-                    .is_some_and(|(next, root)| root.contains(Some(&next)));
-                if !stays_inside {
-                    close_popup();
-                }
-            }
         >
             <button
                 id=trigger_id
@@ -215,6 +239,14 @@ pub(crate) fn SearchableSelect(
                         class="ss-listbox"
                         role="listbox"
                         aria-label=aria_label
+                        on:mousedown=move |e| {
+                            // Keep search input focus while dragging native scrollbar/arrows.
+                            if let Some(target) = e.target().and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                                && target.closest("button.ss-option").ok().flatten().is_none()
+                            {
+                                e.stop_propagation();
+                            }
+                        }
                     >
                         {move || {
                             let rows = filtered.get();

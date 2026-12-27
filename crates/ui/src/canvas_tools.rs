@@ -3,36 +3,11 @@ use leptos::{ev, prelude::*};
 use wasm_bindgen::JsCast;
 use web_sys::{Element, KeyboardEvent, PointerEvent};
 
-const TOOLS: [(&str, &str, &str, CanvasTool, &str); 4] = [
-    (
-        "tool-select",
-        "Select",
-        "Select Tool (V)",
-        CanvasTool::Select,
-        "M4 3v15l4-4 4 7 3-2-4-7h6Z",
-    ),
-    (
-        "tool-region",
-        "Region",
-        "Region Tool (R)",
-        CanvasTool::Region,
-        "M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5M9 12h6m-3-3v6",
-    ),
-    (
-        "tool-hand",
-        "Hand",
-        "Hand Tool (H)",
-        CanvasTool::Hand,
-        "M8 13V6a1.5 1.5 0 0 1 3 0v6-8a1.5 1.5 0 0 1 3 0v8-6a1.5 1.5 0 0 1 3 0v6-3a1.5 1.5 0 0 1 3 0v6a6 6 0 0 1-6 6h-1a5 5 0 0 1-4-2l-5-5a1.5 1.5 0 0 1 2-2Z",
-    ),
-    (
-        "zoom-tool-toggle",
-        "Zoom",
-        "Zoom Tool (Z)",
-        CanvasTool::Zoom,
-        "M15.5 15.5 21 21M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0Z",
-    ),
-];
+const SELECT_ICON: &str = "M4 3v15l4-4 4 7 3-2-4-7h6Z";
+const REGION_ICON: &str = "M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5M9 12h6m-3-3v6";
+const HAND_ICON: &str = "M8 13V6a1.5 1.5 0 0 1 3 0v6-8a1.5 1.5 0 0 1 3 0v8-6a1.5 1.5 0 0 1 3 0v6-3a1.5 1.5 0 0 1 3 0v6a6 6 0 0 1-6 6h-1a5 5 0 0 1-4-2l-5-5a1.5 1.5 0 0 1 2-2Z";
+const ROTATE_ICON: &str = "M20 12a8 8 0 1 1-2.34-5.66L20 8.5M20 3.5v5h-5";
+const ZOOM_ICON: &str = "M15.5 15.5 21 21M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0Z";
 const FIT: &str = "tool-reset-view";
 
 #[component]
@@ -40,6 +15,15 @@ pub(crate) fn CanvasTools(ui: Ui) -> impl IntoView {
     let width = ui.studio.tools_width;
     let set_width = move |value: i32| width.set(value.clamp(48, 168));
     let active = RwSignal::new(0_usize);
+    let flyout = ui.studio.rotate_flyout;
+    let hand_group = NodeRef::<leptos::html::Div>::new();
+    let active_ids = [
+        "tool-select",
+        "tool-region",
+        "tool-hand",
+        "zoom-tool-toggle",
+        FIT,
+    ];
     let move_focus = move |e: KeyboardEvent| {
         if e.default_prevented() || e.ctrl_key() || e.meta_key() || e.alt_key() || e.shift_key() {
             return;
@@ -52,14 +36,19 @@ pub(crate) fn CanvasTools(ui: Ui) -> impl IntoView {
             return;
         }
         let index = match e.key().as_str() {
-            "ArrowUp" => (active.get_untracked() + TOOLS.len()) % (TOOLS.len() + 1),
-            "ArrowDown" => (active.get_untracked() + 1) % (TOOLS.len() + 1),
+            "ArrowUp" => (active.get_untracked() + active_ids.len() - 1) % active_ids.len(),
+            "ArrowDown" => (active.get_untracked() + 1) % active_ids.len(),
             "Home" => 0,
-            "End" => TOOLS.len(),
+            "End" => active_ids.len() - 1,
+            "Escape" if flyout.get_untracked() => {
+                flyout.set(false);
+                e.prevent_default();
+                return;
+            }
             _ => return,
         };
         e.prevent_default();
-        focus(&format!("#{}", TOOLS.get(index).map_or(FIT, |tool| tool.0)));
+        focus(&format!("#{}", active_ids[index]));
     };
     let drag = RwSignal::new(None::<(i32, i32, i32)>);
     let move_resize = move |e: PointerEvent| {
@@ -83,58 +72,164 @@ pub(crate) fn CanvasTools(ui: Ui) -> impl IntoView {
         end_resize(e);
     });
     let pointercancel = window_event_listener(ev::pointercancel, end_resize);
-    let blur = window_event_listener(ev::blur, move |_| drag.set(None));
+    let blur = window_event_listener(ev::blur, move |_| {
+        drag.set(None);
+        flyout.set(false);
+    });
+    let outside = window_event_listener(ev::pointerdown, move |e| {
+        if !flyout.get_untracked() {
+            return;
+        }
+        let inside = hand_group.get_untracked().is_some_and(|el| {
+            e.target()
+                .and_then(|t| t.dyn_into::<web_sys::Node>().ok())
+                .is_some_and(|node| el.contains(Some(&node)))
+        });
+        if !inside {
+            flyout.set(false);
+        }
+    });
     on_cleanup(move || {
         pointermove.remove();
         pointerup.remove();
         pointercancel.remove();
         blur.remove();
+        outside.remove();
     });
+
+    let hand_is_rotate = move || ui.studio.tool.get() == CanvasTool::Rotate;
 
     view! {
         <div id="canvas-tools" class="canvas-tools" class:expanded={move || width.get() >= 96}
             role="toolbar" aria-orientation="vertical" aria-label="Canvas tools"
-            style:width=move ||format!("{}px", width.get()) on:keydown=move_focus>
-            {TOOLS.into_iter().enumerate().map(|(index, (id, label, title, tool, icon))| view! {
-                <button type="button" id=id aria-label=title title=title data-tooltip=title
-                    aria-pressed=move ||(ui.studio.tool.get()==tool).to_string()
-                    tabindex=move ||if active.get()==index {"0"} else {"-1"}
-                    on:focus=move |_|active.set(index)
-                    on:click=move |_|match tool {
-                        CanvasTool::Select => ui.studio.set_tool(tool),
-                        CanvasTool::Region => ui.studio.toggle_region_tool(),
-                        CanvasTool::Hand => ui.studio.toggle_hand_tool(),
-                        CanvasTool::Zoom => ui.studio.toggle_zoom_tool(),
+            style:width=move || format!("{}px", width.get()) on:keydown=move_focus>
+            <button type="button" id="tool-select" aria-label="Select Tool (V)" title="Select Tool (V)" data-tooltip="Select Tool (V)"
+                aria-pressed=move || (ui.studio.tool.get() == CanvasTool::Select).to_string()
+                tabindex=move || if active.get() == 0 { "0" } else { "-1" }
+                on:focus=move |_| active.set(0)
+                on:click=move |_| { flyout.set(false); ui.studio.set_tool(CanvasTool::Select); }
+                on:dblclick=move |_| { flyout.set(false); ui.studio.set_tool(CanvasTool::Select); }>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=SELECT_ICON/></svg>
+                <span class="tool-label">"Select"</span>
+            </button>
+
+            <button type="button" id="tool-region" aria-label="Region Tool (R)" title="Region Tool (R)" data-tooltip="Region Tool (R)"
+                aria-pressed=move || (ui.studio.tool.get() == CanvasTool::Region).to_string()
+                tabindex=move || if active.get() == 1 { "0" } else { "-1" }
+                on:focus=move |_| active.set(1)
+                on:click=move |_| { flyout.set(false); ui.studio.set_tool(CanvasTool::Region); }
+                on:dblclick=move |_| { flyout.set(false); ui.studio.set_tool(CanvasTool::Region); }>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=REGION_ICON/></svg>
+                <span class="tool-label">"Region"</span>
+            </button>
+
+            <div class="tool-slot-nested" node_ref=hand_group
+                on:contextmenu=move |e| {
+                    e.prevent_default();
+                    flyout.update(|v| *v = !*v);
+                }>
+                <button type="button" id="tool-hand"
+                    aria-label=move || if hand_is_rotate() { "Rotate View Tool (Shift+R)" } else { "Hand Tool (H)" }
+                    title=move || if hand_is_rotate() { "Rotate View Tool (Shift+R) · Double-click to reset 0°" } else { "Hand Tool (H) · Double-click to Fit View" }
+                    data-tooltip=move || if hand_is_rotate() { "Rotate View Tool (Shift+R)" } else { "Hand Tool (H)" }
+                    aria-pressed=move || matches!(ui.studio.tool.get(), CanvasTool::Hand | CanvasTool::Rotate).to_string()
+                    tabindex=move || if active.get() == 2 { "0" } else { "-1" }
+                    on:focus=move |_| active.set(2)
+                    on:click=move |_| {
+                        if ui.studio.tool.get_untracked() != CanvasTool::Rotate {
+                            ui.studio.set_tool(CanvasTool::Hand);
+                        }
+                    }
+                    on:dblclick=move |_| {
+                        flyout.set(false);
+                        if ui.studio.tool.get_untracked() == CanvasTool::Rotate {
+                            ui.edit_extract(|c| c.rotation_deg = 0.0);
+                        } else {
+                            ui.studio.fit_view();
+                        }
                     }>
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=icon/></svg>
-                    <span class="tool-label">{label}</span>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d=move || if hand_is_rotate() { ROTATE_ICON } else { HAND_ICON }/>
+                    </svg>
+                    <span class="tool-label">{move || if hand_is_rotate() { "Rotate" } else { "Hand" }}</span>
                 </button>
-            }).collect_view()}
+                <button type="button" id="tool-hand-flyout-btn" class="tool-sub-disclosure"
+                    aria-label="More Hand and Rotate View tools"
+                    aria-haspopup="menu"
+                    aria-expanded=move || flyout.get().to_string()
+                    title="Switch between Hand Tool and Rotate View Tool"
+                    on:click=move |e| {
+                        e.stop_propagation();
+                        flyout.update(|v| *v = !*v);
+                    }>
+                    <svg viewBox="0 0 8 8" fill="currentColor" aria-hidden="true"><path d="M8 8H2L8 2Z"/></svg>
+                </button>
+                <Show when=move || flyout.get()>
+                    <div id="tool-hand-flyout" class="tool-flyout" role="menu" aria-label="Hand tool group">
+                        <button type="button" role="menuitemradio" id="tool-hand-item"
+                            aria-checked=move || (ui.studio.tool.get() == CanvasTool::Hand).to_string()
+                            on:click=move |_| {
+                                flyout.set(false);
+                                ui.studio.set_tool(CanvasTool::Hand);
+                            }>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=HAND_ICON/></svg>
+                            <span>"Hand Tool"</span>
+                            <kbd>"H"</kbd>
+                        </button>
+                        <button type="button" role="menuitemradio" id="tool-rotate"
+                            aria-checked=move || (ui.studio.tool.get() == CanvasTool::Rotate).to_string()
+                            on:click=move |_| {
+                                flyout.set(false);
+                                ui.studio.set_tool(CanvasTool::Rotate);
+                            }
+                            on:dblclick=move |_| {
+                                flyout.set(false);
+                                ui.edit_extract(|c| c.rotation_deg = 0.0);
+                            }>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=ROTATE_ICON/></svg>
+                            <span>"Rotate View Tool"</span>
+                            <kbd>"Shift+R"</kbd>
+                        </button>
+                    </div>
+                </Show>
+            </div>
+
+            <button type="button" id="zoom-tool-toggle" aria-label="Zoom Tool (Z)" title="Zoom Tool (Z)" data-tooltip="Zoom Tool (Z)"
+                aria-pressed=move || (ui.studio.tool.get() == CanvasTool::Zoom).to_string()
+                tabindex=move || if active.get() == 3 { "0" } else { "-1" }
+                on:focus=move |_| active.set(3)
+                on:click=move |_| { flyout.set(false); ui.studio.set_tool(CanvasTool::Zoom); }
+                on:dblclick=move |_| { flyout.set(false); ui.studio.set_tool(CanvasTool::Zoom); }>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=ZOOM_ICON/></svg>
+                <span class="tool-label">"Zoom"</span>
+            </button>
+
             <span class="tool-sep" role="separator" aria-hidden="true"></span>
             <button type="button" id=FIT aria-label="Fit View Tool (Ctrl+0)" title="Fit View Tool (Ctrl+0)" data-tooltip="Fit View Tool (Ctrl+0)"
-                tabindex=move ||if active.get()==TOOLS.len() {"0"} else {"-1"}
-                on:focus=move |_|active.set(TOOLS.len()) on:click=move |_|ui.studio.fit_view()>
+                tabindex=move || if active.get() == 4 { "0" } else { "-1" }
+                on:focus=move |_| active.set(4)
+                on:click=move |_| { flyout.set(false); ui.studio.fit_view(); }>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3H3v6m12-6h6v6m0 6v6h-6m-6 0H3v-6M7 8h10v8H7Z"/></svg>
                 <span class="tool-label">"Fit"</span>
             </button>
             <div id="canvas-tools-resize" class="canvas-tools-resize" role="separator" aria-orientation="vertical"
                 aria-label="Resize tools panel" aria-controls="canvas-tools" aria-valuemin="48" aria-valuemax="168"
-                aria-valuenow=move ||width.get().to_string() tabindex="0"
+                aria-valuenow=move || width.get().to_string() tabindex="0"
                 on:pointerdown=move |e: PointerEvent| {
                     if e.button() != 0 || !e.is_primary() { return; }
-                    drag.set(Some((e.pointer_id(),e.client_x(),width.get_untracked())));
-                    if let Some(el) = e.current_target().and_then(|t|t.dyn_into::<Element>().ok()) {
+                    drag.set(Some((e.pointer_id(), e.client_x(), width.get_untracked())));
+                    if let Some(el) = e.current_target().and_then(|t| t.dyn_into::<Element>().ok()) {
                         let _ = el.set_pointer_capture(e.pointer_id());
                     }
                 }
-                on:dblclick=move |_|set_width(if width.get_untracked() >= 96 {52} else {132})
+                on:dblclick=move |_| set_width(if width.get_untracked() >= 96 { 52 } else { 132 })
                 on:keydown=move |e: KeyboardEvent| {
                     let value = match e.key().as_str() {
                         "ArrowLeft" => width.get_untracked() - 4,
                         "ArrowRight" => width.get_untracked() + 4,
                         "Home" => 48,
                         "End" => 168,
-                        "Enter" => if width.get_untracked() >= 96 {52} else {132},
+                        "Enter" => if width.get_untracked() >= 96 { 52 } else { 132 },
                         _ => return,
                     };
                     e.prevent_default();

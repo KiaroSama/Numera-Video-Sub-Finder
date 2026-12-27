@@ -104,8 +104,19 @@ mod browser {
         }
 
         pub(crate) fn workspace_project(self) -> Option<(Project, Option<String>)> {
+            let guides: Vec<nvsf_core::SavedGuide> =
+                self.studio.canvas_guides.with_untracked(|gs| {
+                    gs.iter()
+                        .filter(|g| g.position.is_finite() && (0.0..=1.0).contains(&g.position))
+                        .take(64)
+                        .map(|g| nvsf_core::SavedGuide {
+                            horizontal: g.horizontal,
+                            position: g.position,
+                        })
+                        .collect()
+                });
             let source = self.source.get_untracked();
-            if let Some(project) = self.project.get_untracked()
+            if let Some(mut project) = self.project.get_untracked()
                 && (source.is_none()
                     || self.dirty.get_untracked()
                     || (!untrack(|| self.extract_dirty())
@@ -114,6 +125,7 @@ mod browser {
                             .is_some_and(|source| source.fingerprint == project.source_hash)
                         && (project.completed || !project.cues.is_empty())))
             {
+                project.guides = guides;
                 let token = source
                     .filter(|source| source.fingerprint == project.source_hash)
                     .map(|source| source.token);
@@ -137,6 +149,7 @@ mod browser {
                     active_appearances: Vec::new(),
                     completed: false,
                     warnings: Vec::new(),
+                    guides,
                 },
                 Some(source.token),
             ))

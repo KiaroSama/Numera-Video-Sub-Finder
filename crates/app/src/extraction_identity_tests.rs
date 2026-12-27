@@ -30,6 +30,7 @@ fn legacy(config: ExtractConfig) -> Project {
         cues: vec![],
         processed_ms: 0,
         active_appearances: vec![],
+        guides: Vec::new(),
         completed: false,
         warnings: vec![],
     }

@@ -6,12 +6,14 @@ use std::path::Path;
 #[path = "region_tests.rs"]
 mod tests;
 
+#[cfg(test)]
 struct Proposal {
     seed: Rect,
     bounds: Rect,
     moments: u8,
 }
 
+#[cfg(test)]
 fn spatial_order(a: &Rect, b: &Rect) -> std::cmp::Ordering {
     a.y.total_cmp(&b.y)
         .then(a.x.total_cmp(&b.x))
@@ -19,6 +21,7 @@ fn spatial_order(a: &Rect, b: &Rect) -> std::cmp::Ordering {
         .then(a.height.total_cmp(&b.height))
 }
 
+#[cfg(test)]
 fn overlap(a: Rect, b: Rect) -> f64 {
     let width = (a.x + a.width).min(b.x + b.width) - a.x.max(b.x);
     let height = (a.y + a.height).min(b.y + b.height) - a.y.max(b.y);
@@ -26,6 +29,7 @@ fn overlap(a: Rect, b: Rect) -> f64 {
 }
 
 /// Groups spatial proposals only; repetition is not evidence that text is dialogue.
+#[cfg(test)]
 fn proposals(moments: &[Vec<Rect>]) -> Result<Vec<Rect>> {
     if moments.is_empty() || moments.len() > 5 || moments.iter().any(|m| m.len() > 1000) {
         return Err(fail("Region proposal sample limit exceeded"));
@@ -89,38 +93,16 @@ fn proposals(moments: &[Vec<Rect>]) -> Result<Vec<Rect>> {
 }
 
 pub fn suggest(paths: &Paths, input: &Path, language: &str) -> Result<Vec<Rect>> {
-    let runtime = media::MediaRuntime::load(paths)?;
-    let info = runtime.probe(input)?;
-    let duration = info.duration_ms.unwrap_or(10_000);
-    let mut ocr = Ocr::new(paths, language, "auto", 2, false)?;
-    let mut moments = Vec::new();
-    let mut sampled = std::collections::BTreeSet::new();
-    for fraction in [1u64, 3, 5, 7, 9] {
-        let at = duration.saturating_mul(fraction) / 10;
-        if !sampled.insert(at) {
-            continue;
-        }
-        let frame = match runtime.preview(input, at) {
-            Ok(frame) => frame,
-            Err(_) => continue,
-        };
-        let mut boxes = Vec::new();
-        for (x, y, w, h) in ocr.detect(&frame)? {
-            boxes.push(Rect::new(
-                x as f64 / frame.width() as f64,
-                y as f64 / frame.height() as f64,
-                w as f64 / frame.width() as f64,
-                h as f64 / frame.height() as f64,
-            )?);
-        }
-        moments.push(boxes);
-    }
-    if moments.is_empty() {
-        return Err(fail(
-            "No source frames available for region suggestions; select regions manually",
-        ));
-    }
-    proposals(&moments)
+    crate::region_suggest::suggest_smart(paths, input, language, 0.0)
+}
+
+pub fn suggest_with_rotation(
+    paths: &Paths,
+    input: &Path,
+    language: &str,
+    rotation_deg: f64,
+) -> Result<Vec<Rect>> {
+    crate::region_suggest::suggest_smart(paths, input, language, rotation_deg)
 }
 
 pub fn recognize_cue(

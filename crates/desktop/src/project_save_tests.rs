@@ -54,6 +54,7 @@ impl Workspace {
             cues: vec![Cue::new(1, 0, 0, 1000, "Saved فارسی 日本".into()).unwrap()],
             processed_ms: 10_000,
             active_appearances: Vec::new(),
+            guides: Vec::new(),
             completed: true,
             warnings: vec!["retained extraction warning".into()],
         };

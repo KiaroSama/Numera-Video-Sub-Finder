@@ -37,6 +37,7 @@ fn project(root: &Path, text: &str) -> Project {
         cues: vec![Cue::new(1, 0, 0, 500, text.into()).unwrap()],
         processed_ms: 500,
         active_appearances: vec![],
+        guides: Vec::new(),
         completed: false,
         warnings: vec![],
     }

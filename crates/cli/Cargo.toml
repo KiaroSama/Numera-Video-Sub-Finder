@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "nvsf"
+name = "Numera-Video-Sub-Finder-cli"
 path = "src/main.rs"
 
 [features]
@@ -28,6 +28,9 @@ nvsf-app = { workspace = true, features = ["directml"] }
 
 [target.'cfg(windows)'.build-dependencies]
 tauri-winres = "=0.3.7"
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

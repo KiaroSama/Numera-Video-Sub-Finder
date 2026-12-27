@@ -96,7 +96,7 @@ pub(super) fn execute(id: &str, packages: &Path) -> Result<()> {
     })?;
     let main = release.join(format!("{GUI}{}", std::env::consts::EXE_SUFFIX));
     let cli = stage.path().join(format!(
-        "nvsf-{}{}",
+        "Numera-Video-Sub-Finder-cli-{}{}",
         target.triple,
         std::env::consts::EXE_SUFFIX
     ));
@@ -183,7 +183,7 @@ impl Bundle {
         )?;
         self.resource(&provenance, "bundle-provenance.json")?;
         let payload = helpers::inventory(&self.payload, &self.payload)?;
-        let sidecar = self.stage.path().join("nvsf");
+        let sidecar = self.stage.path().join("Numera-Video-Sub-Finder-cli");
         let tauri = json!({"bundle":{"resources":self.resources,"externalBin":[path_text(&sidecar)?.replace('\\', "/")]}});
         #[cfg(windows)]
         let tauri = {
@@ -326,7 +326,11 @@ impl Bundle {
     }
 
     fn cli_name(&self) -> &str {
-        if cfg!(windows) { "nvsf.exe" } else { "nvsf" }
+        if cfg!(windows) {
+            "Numera-Video-Sub-Finder-cli.exe"
+        } else {
+            "Numera-Video-Sub-Finder-cli"
+        }
     }
     fn gui_name(&self) -> &str {
         if cfg!(windows) {
@@ -358,7 +362,7 @@ impl Bundle {
             ]
             .iter()
             .any(|prefix| name.starts_with(prefix))
-                || matches!(name.as_str(), "LICENSE" | "README.md")
+                || matches!(name.as_str(), "LICENSE" | "README.md" | "nvsf.cmd" | "nvsf")
                 || (cfg!(windows)
                     && !name.contains('/')
                     && name.to_ascii_lowercase().ends_with(".dll"))

@@ -60,7 +60,11 @@ pub fn verify(cli: &Path, runtimes: &Path, output: &Path) -> Result<()> {
     if !original.is_file() {
         return Err("Maintenance witness requires the actual native CLI".into());
     }
-    let staged = bin.join(if cfg!(windows) { "nvsf.exe" } else { "nvsf" });
+    let staged = bin.join(if cfg!(windows) {
+        "Numera-Video-Sub-Finder-cli.exe"
+    } else {
+        "Numera-Video-Sub-Finder-cli"
+    });
     std::fs::copy(&original, &staged)?;
     #[cfg(windows)]
     copy_imported_crt(&original, runtimes, &bin)?;

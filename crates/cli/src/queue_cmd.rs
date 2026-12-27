@@ -140,13 +140,13 @@ impl QueueStore {
                     || matches!(r.state.as_str(), "interrupted" | "cancelled" | "failed");
                 json!({
                     "id": r.id,
-                    "source": r.source,
-                    "output": r.output,
+                    "source": nvsf_app::paths::display_path(&r.source),
+                    "output": nvsf_app::paths::display_path(&r.output),
                     "language": r.config.language,
                     "device": r.config.device,
                     "quality": r.config.quality,
                     "state": r.state,
-                    "checkpoint": r.checkpoint,
+                    "checkpoint": r.checkpoint.as_deref().map(nvsf_app::paths::display_path),
                     "resumable": resumable,
                     "error": r.error,
                 })
@@ -322,6 +322,7 @@ fn add_record(store: &mut QueueStore, data_root: &Path, args: QueueAddArgs) -> R
         start_ms: args.start_ms,
         end_ms: args.end_ms,
         timeline: args.segment,
+        rotation_deg: args.rotation_deg,
         threads: args.threads,
         overwrite: args.overwrite,
         normalize_persian: args.normalize_persian,
@@ -501,8 +502,8 @@ where
         }
         items.push(json!({
             "id": record.id,
-            "input": item.input,
-            "output": item.output,
+            "input": nvsf_app::paths::display_path(&item.input),
+            "output": nvsf_app::paths::display_path(&item.output),
             "status": item.status,
             "exit_code": item.exit_code,
             "cues": item.cues,

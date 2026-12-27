@@ -1,5 +1,4 @@
 use crate::{
-    helpers,
     player_media::{self, ScrubPreview},
     roi_editor::RoiCanvas,
     state::Ui,
@@ -110,6 +109,17 @@ impl Ui {
                 .transport
                 .with_untracked(|transport| transport.position());
             self.seek(position.saturating_add_signed(delta));
+        }
+    }
+
+    pub(crate) fn step_preserving(self, delta: i64) {
+        if self.preview_controls_available() {
+            let resume = self.studio.playing.get_untracked();
+            let position = self
+                .studio
+                .transport
+                .with_untracked(|transport| transport.position());
+            self.seek_preserving(position.saturating_add_signed(delta), resume);
         }
     }
 
@@ -383,6 +393,8 @@ pub(crate) fn Preview(ui: Ui, #[prop(optional)] editor: bool) -> impl IntoView {
         })
     };
     let disabled = move || !ui.preview_controls_available();
+    let timeline_style = Signal::derive(timeline_style);
+    let disabled = Signal::derive(disabled);
     let stage = view! {
         <div class="preview-shell" class:has-rulers=move ||editor&&ui.studio.show_rulers.get()
             dir="ltr" aria-busy=move ||if ui.preview_busy.get()||ui.studio.initial.get(){"true"}else{"false"}
@@ -427,47 +439,15 @@ pub(crate) fn Preview(ui: Ui, #[prop(optional)] editor: bool) -> impl IntoView {
                 </div>
             </Show>
         })}
-        {view! {
-        <div class="transport" role="group" aria-label="Playback">
-            <div class="transport-scrub">
-                <div class="transport-scrub-wrap">
-                    <input id={editor.then_some("preview-timeline")} aria-label="Preview position in milliseconds" type="range" min="0"
-                        max=move ||ui.duration().unwrap_or(60_000).saturating_sub(1).to_string() step="1"
-                        node_ref=timeline style=timeline_style prop:value=move ||ui.time.get().to_string() disabled=disabled
-                        aria-valuetext=move ||helpers::time_label(ui.time.get())
-                        on:pointermove=move |e|hover.move_to(ui,e,timeline) on:pointerleave=move |_|hover.leave()
-                        on:pointercancel=move |_| { if ui.studio.scrubbing.get_untracked() { ui.seek(ui.time.get_untracked()); } hover.leave(); }
-                        on:input=move |e|if let Ok(time)=event_target_value(&e).parse(){ui.scrub(time);}
-                        on:change=move |e|if let Ok(time)=event_target_value(&e).parse(){ui.seek(time);}/>
-                    {hover.view(editor)}
-                </div>
-                <output class="mono">{move ||format!("{} / {}",helpers::time_label(ui.time.get()),ui.duration().map(helpers::time_label).unwrap_or_else(||"--:--:--.---".into()))}</output>
-            </div>
-            <div class="button-row transport-keys">
-                <button id={editor.then_some("preview-play")} class="transport-play" title="Play or pause (Space)" aria-pressed=move ||ui.studio.playing.get().to_string() disabled=move ||disabled()||ui.duration().is_none_or(|duration|duration<2)
-                    on:click=move |_|ui.toggle_play()>{move ||if ui.studio.playing.get(){"Pause"}else{"Play"}}</button>
-                <button id={editor.then_some("preview-stop")} title="Stop playback (S)" disabled=disabled on:click=move |_|ui.stop_playback()>"Stop"</button>
-                <button title="Jump back 10 seconds (J)" disabled=disabled on:click=move |_|ui.step(-10000)>"−10s"</button>
-                <button title="Jump back one second (Shift+Left)" disabled=disabled on:click=move |_|ui.step(-1000)>"−1s"</button>
-                <button data-testid="previous-frame" title="Previous frame (Left)" disabled=disabled on:click=move |_|ui.step_frame(-1)>"Prev"</button>
-                <button data-testid="next-frame" title="Next frame (Right)" disabled=disabled on:click=move |_|ui.step_frame(1)>"Next"</button>
-                <button title="Jump forward one second (Shift+Right)" disabled=disabled on:click=move |_|ui.step(1000)>"+1s"</button>
-                <button title="Jump forward 10 seconds (L)" disabled=disabled on:click=move |_|ui.step(10000)>"+10s"</button>
-                {editor.then(||view! {
-                    <button id="set-start" title="Mark timeline In (I)" disabled=disabled on:click=move |_|ui.mark_range(false)>"Mark In"</button>
-                    <button id="set-end" title="Mark timeline Out (O)" disabled=disabled on:click=move |_|ui.mark_range(true)>"Mark Out"</button>
-                })}
-                <button id={editor.then_some("preview-audio")} type="button" class="preview-audio" title="Audio on/off (M)" aria-label="Preview audio"
-                    aria-pressed=move ||ui.studio.audio_enabled.get().to_string() disabled=disabled on:click=move |_|ui.toggle_audio()>
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
-                        <path d="M3 9v6h4l5 4V5L7 9Z"/>
-                        <path d=move || if ui.studio.audio_enabled.get() { "M15 9a4 4 0 0 1 0 6m2-9a8 8 0 0 1 0 12" } else { "m16 9 6 6m0-6-6 6" }/>
-                    </svg>
-                </button>
-                <PlaybackSpeed ui editor/>
-            </div>
-        </div>
-        }.into_any()}
+        <crate::player_transport::PlayerTransport
+            ui
+            editor
+            timeline
+            hover
+            timeline_style
+            disabled
+            speed=view! { <PlaybackSpeed ui editor/> }.into_any()
+        />
         {editor.then(||view! { <crate::timeline_editor::TimelineEditor ui/> }.into_any())}
         {view! {
         <div class="stage-options">

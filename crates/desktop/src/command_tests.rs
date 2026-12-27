@@ -47,6 +47,7 @@ pub(crate) fn project() -> Project {
         cues: vec![Cue::new(1, 0, 0, 1000, "Original".into()).unwrap()],
         processed_ms: 1500,
         active_appearances: vec![],
+        guides: Vec::new(),
         completed: false,
         warnings: vec![],
     }
@@ -743,9 +744,13 @@ fn denied_resource_commands_do_not_start_network_or_native_inference() {
         }
         let install = visual_retry::install_visual_retry(host.clone(), false).await;
         assert!(install.is_err());
-        let regions =
-            recognition::suggest_regions(host.clone(), "missing".into(), "invalid-language".into())
-                .await;
+        let regions = recognition::suggest_regions(
+            host.clone(),
+            "missing".into(),
+            "invalid-language".into(),
+            None,
+        )
+        .await;
         assert_eq!(
             regions.err().unwrap(),
             "Choose a language from the official catalog"
