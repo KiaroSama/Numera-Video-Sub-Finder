@@ -295,7 +295,7 @@ fn source_timing(driver: &Driver) -> Result<Value> {
             position_ms:Number(position.value),preview_inverted:document.querySelector('.frame.editable').getAttribute('data-ocr-inverted')==='true',
             save_label:document.querySelector('#header-save').getAttribute('aria-label'),
             undo_disabled:document.querySelector('#header-undo').disabled,redo_disabled:document.querySelector('#header-redo').disabled,
-            settings:{language:document.querySelector('#language').value,device:document.querySelector('#device').value,
+            settings:{language:document.querySelector('#language')?.dataset.value||'',device:document.querySelector('#device').value,
                 quality:document.querySelector('#quality').value,
                 regions:Array.from(document.querySelectorAll('.region-row input.region-coords')).map(input=>({label:input.getAttribute('aria-label'),value:input.value}))}
         };
@@ -325,7 +325,11 @@ pub fn verify_raw_source_reset(driver: &Driver, output: &Path) -> Result<Value> 
         ("#range-start", "2000"),
         ("#range-end", "5000"),
     ] {
-        driver.select(selector, value)?;
+        driver.script(&format!(
+            "const e=document.querySelector({});e.value={};e.dispatchEvent(new Event('input',{{bubbles:true}}));e.dispatchEvent(new Event('change',{{bubbles:true}}));return e.value;",
+            serde_json::to_string(selector)?,
+            serde_json::to_string(value)?,
+        ))?;
     }
     driver.click("#timeline-invert")?;
     seek(driver, 3000)?;

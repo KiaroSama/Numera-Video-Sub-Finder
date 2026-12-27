@@ -374,13 +374,22 @@ pub fn smoke(gui: &Path, fixtures: &Path, data: &Path, output: &Path) -> Result<
             "return document.querySelector('h1')?.textContent === 'Extract';",
             5,
         )?;
-        let languages = driver.script("return ['fr','ru','hi','ar','ko'].every(code=>Array.from(document.querySelector('#language')?.options||[]).some(option=>option.value===code));")?;
+        driver.click("#language-trigger")?;
+        driver.wait(
+            "return document.querySelectorAll('#language-results [role=option]').length >= 160;",
+            5,
+        )?;
+        let languages = driver.script("return ['fr','ru','hi','ar','ko'].every(code=>!!document.querySelector('#language-option-'+code));")?;
         if languages.as_bool() != Some(true) {
             return Err(
                 "Ordinary extraction selector omitted nonpriority language families".into(),
             );
         }
-        driver.select("#language", "en")?;
+        driver.click("#language-option-en")?;
+        driver.wait(
+            "return document.querySelector('#language')?.dataset.value==='en' && document.querySelector('#language-trigger')?.getAttribute('aria-expanded')==='false';",
+            5,
+        )?;
         driver.select("#device", "cpu")?;
         driver.select("#quality", "accurate")?;
         driver.click("#extract-start")?;
