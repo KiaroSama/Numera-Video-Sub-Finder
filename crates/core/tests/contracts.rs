@@ -158,6 +158,7 @@ fn project_rejects_duplicate_cue_identities() {
         active_appearances: vec![],
         completed: false,
         warnings: vec![],
+        guides: vec![],
     };
     assert!(project.validate().is_ok());
     project.active_appearances = vec![cue.clone()];

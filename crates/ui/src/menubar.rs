@@ -308,6 +308,23 @@ pub(crate) fn dismiss_menu(ui: Ui) {
 pub(crate) fn MenuBar(ui: Ui, about: RwSignal<bool>) -> impl IntoView {
     let open = ui.studio.menu_open;
     let active = RwSignal::new(0_usize);
+    let maximized = RwSignal::new(true);
+    wasm_bindgen_futures::spawn_local(async move {
+        if let Ok(state) = crate::ipc::call::<bool>("window_is_maximized", json!({})).await
+            && !maximized.is_disposed()
+        {
+            maximized.set(state);
+        }
+    });
+    let on_resize = window_event_listener(ev::resize, move |_| {
+        wasm_bindgen_futures::spawn_local(async move {
+            if let Ok(state) = crate::ipc::call::<bool>("window_is_maximized", json!({})).await
+                && !maximized.is_disposed()
+            {
+                maximized.set(state);
+            }
+        });
+    });
     let pointer = window_event_listener(ev::pointerdown, move |event| {
         if !event
             .target()
@@ -317,7 +334,10 @@ pub(crate) fn MenuBar(ui: Ui, about: RwSignal<bool>) -> impl IntoView {
             open.set(None);
         }
     });
-    on_cleanup(move || pointer.remove());
+    on_cleanup(move || {
+        pointer.remove();
+        on_resize.remove();
+    });
     let keydown = move |event: web_sys::KeyboardEvent| {
         if event.is_composing() || event.alt_key() || event.ctrl_key() || event.meta_key() {
             return;
@@ -358,47 +378,112 @@ pub(crate) fn MenuBar(ui: Ui, about: RwSignal<bool>) -> impl IntoView {
         event.prevent_default();
         event.stop_propagation();
     };
+    let toggle_maximize = move || {
+        wasm_bindgen_futures::spawn_local(async move {
+            if let Ok(state) = crate::ipc::call::<bool>("window_toggle_maximize", json!({})).await
+                && !maximized.is_disposed()
+            {
+                maximized.set(state);
+            }
+        });
+    };
+    let start_drag = move |event: web_sys::MouseEvent| {
+        if event.button() == 0 && event.detail() == 1 {
+            wasm_bindgen_futures::spawn_local(async move {
+                let _ = crate::ipc::call::<()>("window_start_dragging", json!({})).await;
+            });
+        }
+    };
+    let title_text = move || {
+        let dirty = if ui.dirty.get() || ui.extract_dirty() {
+            "• "
+        } else {
+            ""
+        };
+        let doc = ui.source.with(|s| s.as_ref().map(|s| s.name.clone()));
+        match doc {
+            Some(name) => format!("{dirty}{name} — Numera Video Sub Finder"),
+            None => format!(
+                "{dirty}Numera Video Sub Finder (v{})",
+                env!("CARGO_PKG_VERSION")
+            ),
+        }
+    };
     view! {
-        <div id="app-menubar" role="menubar" aria-label="Application menu" on:keydown=keydown>
-            {(0..IDS.len()).map(|index| {
-                let id = IDS[index];
-                view! {
-                    <button type="button" class="menu-trigger" id=format!("menu-trigger-{id}") role="menuitem" aria-haspopup="menu" data-menu=id
-                        aria-expanded=move || if open.get() == Some(index) { "true" } else { "false" }
-                        tabindex=move || if active.get() == index { "0" } else { "-1" }
-                        on:pointerenter=move |_| if open.get_untracked().is_some() && open.get_untracked() != Some(index) { open.set(Some(index)); focus_trigger(index); }
-                        on:focus=move |_| active.set(index)
-                        on:click=move |_| { active.set(index); open.update(|current| *current = (*current != Some(index)).then_some(index)); }>
-                        {TITLES[index]}
-                    </button>
-                    <div class="app-menu" role="menu" aria-labelledby=format!("menu-trigger-{id}") style=format!("--menu-left: {}px", 6 + 48 * index)
-                        hidden=move || open.get() != Some(index) inert=move || open.get() != Some(index)>
-                        {MENUS[index].iter().copied().enumerate().map(|(item, (label, shortcut, action))| view! {
-                            <button type="button" id=action.id(id,item)
-                                role=match action { Rulers | SnapGuides => "menuitemcheckbox", Unit(_) => "menuitemradio", _ => "menuitem" }
-                                aria-checked=move || action.checked(ui).map(|checked| checked.to_string())
-                                tabindex="-1" disabled=move || action.disabled(ui)
-                                on:click=move |_| {
-                                    if !action.disabled(ui) {
-                                        open.set(None);
-                                        focus_trigger(index);
-                                        action.invoke(ui, about);
-                                    }
-                                }>
-                                <span>
-                                    {matches!(action, Rulers | SnapGuides | Unit(_)).then(||view! {
-                                        <span aria-hidden="true">{move ||if action.checked(ui) == Some(true) { "✓ " } else { "\u{2007} " }}</span>
-                                    })}
-                                    {move || if matches!(action, RulerUnitLabel) {
-                                    format!("Ruler unit: {}", ui.studio.ruler_unit.get().code())
-                                } else { label.to_owned() }}</span>
-                                {(!shortcut.is_empty()).then(|| view! { <kbd>{shortcut}</kbd> })}
-                            </button>
-                        }).collect_view()}
-                    </div>
-                }
-            }).collect_view()}
-        </div>
+        <header id="app-titlebar" class="titlebar" dir="ltr">
+            <img src="logo.svg" class="titlebar-logo" width="16" height="16" alt="" draggable="false"/>
+            <div id="app-menubar" role="menubar" aria-label="Application menu" on:keydown=keydown>
+                {(0..IDS.len()).map(|index| {
+                    let id = IDS[index];
+                    view! {
+                        <button type="button" class="menu-trigger" id=format!("menu-trigger-{id}") role="menuitem" aria-haspopup="menu" data-menu=id
+                            aria-expanded=move || if open.get() == Some(index) { "true" } else { "false" }
+                            tabindex=move || if active.get() == index { "0" } else { "-1" }
+                            on:pointerenter=move |_| if open.get_untracked().is_some() && open.get_untracked() != Some(index) { open.set(Some(index)); focus_trigger(index); }
+                            on:focus=move |_| active.set(index)
+                            on:click=move |_| { active.set(index); open.update(|current| *current = (*current != Some(index)).then_some(index)); }>
+                            {TITLES[index]}
+                        </button>
+                        <div class="app-menu" role="menu" aria-labelledby=format!("menu-trigger-{id}") style=format!("--menu-left: {}px", 4 + 48 * index)
+                            hidden=move || open.get() != Some(index) inert=move || open.get() != Some(index)>
+                            {MENUS[index].iter().copied().enumerate().map(|(item, (label, shortcut, action))| view! {
+                                <button type="button" id=action.id(id,item)
+                                    role=match action { Rulers | SnapGuides => "menuitemcheckbox", Unit(_) => "menuitemradio", _ => "menuitem" }
+                                    aria-checked=move || action.checked(ui).map(|checked| checked.to_string())
+                                    tabindex="-1" disabled=move || action.disabled(ui)
+                                    on:click=move |_| {
+                                        if !action.disabled(ui) {
+                                            open.set(None);
+                                            focus_trigger(index);
+                                            action.invoke(ui, about);
+                                        }
+                                    }>
+                                    <span>
+                                        {matches!(action, Rulers | SnapGuides | Unit(_)).then(||view! {
+                                            <span aria-hidden="true">{move ||if action.checked(ui) == Some(true) { "✓ " } else { "\u{2007} " }}</span>
+                                        })}
+                                        {move || if matches!(action, RulerUnitLabel) {
+                                        format!("Ruler unit: {}", ui.studio.ruler_unit.get().code())
+                                    } else { label.to_owned() }}</span>
+                                    {(!shortcut.is_empty()).then(|| view! { <kbd>{shortcut}</kbd> })}
+                                </button>
+                            }).collect_view()}
+                        </div>
+                    }
+                }).collect_view()}
+            </div>
+            <div class="titlebar-drag" on:mousedown=start_drag on:dblclick=move |_| toggle_maximize()>
+                <span class="titlebar-title" dir="auto">{title_text}</span>
+            </div>
+            <div class="titlebar-controls" role="group" aria-label="Window controls">
+                <button type="button" id="win-minimize" class="win-ctrl" aria-label="Minimize window" title="Minimize"
+                    on:click=move |_| {
+                        wasm_bindgen_futures::spawn_local(async move {
+                            let _ = crate::ipc::call::<()>("window_minimize", json!({})).await;
+                        });
+                    }>
+                    <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h8" stroke="currentColor" stroke-width="1.2" fill="none"/></svg>
+                </button>
+                <button type="button" id="win-maximize" class="win-ctrl"
+                    aria-label=move || if maximized.get() { "Restore window" } else { "Maximize window" }
+                    title=move || if maximized.get() { "Restore" } else { "Maximize" }
+                    on:click=move |_| toggle_maximize()>
+                    <Show when=move || maximized.get() fallback=|| view! {
+                        <svg viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="2" width="8" height="8" stroke="currentColor" stroke-width="1.2" fill="none"/></svg>
+                    }>
+                        <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2h6v6M2 4h6v6H2Z" stroke="currentColor" stroke-width="1.2" fill="none"/></svg>
+                    </Show>
+                </button>
+                <button type="button" id="win-close" class="win-ctrl win-close" aria-label="Close window" title="Close"
+                    on:click=move |_| {
+                        wasm_bindgen_futures::spawn_local(async move {
+                            let _ = crate::ipc::call::<()>("window_close", json!({})).await;
+                        });
+                    }>
+                    <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.2" fill="none"/></svg>
+                </button>
+            </div>
+        </header>
     }
 }
 

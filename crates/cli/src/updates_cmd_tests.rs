@@ -475,6 +475,7 @@ fn preferences_set_reset_and_validation_cover_v092_fields() {
             accent: None,
             font_size: Some(9),
             snap_to_guides: None,
+            guide_color: None,
             timeline_follow_cti: None,
             start_maximized: None,
             projects_dir: None,

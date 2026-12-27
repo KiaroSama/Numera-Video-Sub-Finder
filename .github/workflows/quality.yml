@@ -23,7 +23,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249
         with:
-          toolchain: 1.100.1
+          toolchain: 1.101.0
       - name: Build uninstrumented CI helper
         timeout-minutes: 20
         env:
@@ -72,7 +72,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249
         with:
-          toolchain: 1.100.1
+          toolchain: 1.101.0
       - name: Build uninstrumented CI helper
         timeout-minutes: 20
         env:
@@ -125,7 +125,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249
         with:
-          toolchain: 1.100.1
+          toolchain: 1.101.0
       - name: Build uninstrumented CI helper
         timeout-minutes: 20
         env:
@@ -178,7 +178,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249
         with:
-          toolchain: 1.100.1
+          toolchain: 1.101.0
       - name: Build uninstrumented CI helper
         timeout-minutes: 20
         run: cargo build --release -p xtask --locked

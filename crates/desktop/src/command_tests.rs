@@ -67,6 +67,11 @@ fn desktop_workflow_commands_are_registered_in_both_manifests() {
         "bind_project_source",
         "set_window_theme",
         "set_window_fullscreen",
+        "window_minimize",
+        "window_toggle_maximize",
+        "window_is_maximized",
+        "window_start_dragging",
+        "window_close",
         "open_repository",
     ] {
         let entry = format!("\"{command}\"");

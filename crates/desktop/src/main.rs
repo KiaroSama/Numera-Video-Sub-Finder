@@ -128,6 +128,38 @@ fn open_repository() -> crate::state::Result<()> {
 }
 
 #[tauri::command]
+fn window_minimize(window: tauri::WebviewWindow) -> state::Result<()> {
+    window.minimize().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn window_toggle_maximize(window: tauri::WebviewWindow) -> state::Result<bool> {
+    if window.is_maximized().map_err(|e| e.to_string())? {
+        window.unmaximize().map_err(|e| e.to_string())?;
+        Ok(false)
+    } else {
+        window.maximize().map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+}
+
+#[tauri::command]
+fn window_is_maximized(window: tauri::WebviewWindow) -> state::Result<bool> {
+    window.is_maximized().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn window_start_dragging(window: tauri::WebviewWindow) -> state::Result<()> {
+    window.start_dragging().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn window_close(app: tauri::AppHandle, host: tauri::State<'_, Host>) -> state::Result<()> {
+    close::request(&app, host.inner());
+    Ok(())
+}
+
+#[tauri::command]
 fn ui_ready(
     window: tauri::WebviewWindow,
     host: tauri::State<'_, Host>,
@@ -426,6 +458,11 @@ fn main() {
     macro_rules! commands {
         ($($extra:path),* $(,)?) => { tauri::generate_handler![
             ui_ready,
+            window_minimize,
+            window_toggle_maximize,
+            window_is_maximized,
+            window_start_dragging,
+            window_close,
             set_window_theme,
             set_window_fullscreen,
             files::bind_project_source,

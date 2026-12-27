@@ -15,7 +15,7 @@ fn root() -> PathBuf {
 }
 
 fn run_nvsf(root: &Path, args: &[&str]) -> Output {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_nvsf"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_Numera-Video-Sub-Finder-cli"));
     cmd.arg("--data-root")
         .arg(root.join("data"))
         .args(args)

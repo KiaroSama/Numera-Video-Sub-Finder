@@ -73,6 +73,7 @@ fn timed_config() -> ExtractConfig {
         min_confidence: 0.8,
         gpu_required: true,
         accelerator_required: true,
+        rotation_deg: 0.0,
     }
 }
 

@@ -40,7 +40,7 @@ impl Drop for OwnedChild {
 fn nvsf(root: &Path, arguments: &[&str]) -> Output {
     let stdout = root.join("stdout.txt");
     let stderr = root.join("stderr.txt");
-    let mut command = Command::new(env!("CARGO_BIN_EXE_nvsf"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_Numera-Video-Sub-Finder-cli"));
     command
         .arg("--data-root")
         .arg(root.join("data"))

@@ -5,22 +5,81 @@
   position: relative;
   display: grid;
   grid-template-columns: var(--sidebar-w, 168px) minmax(0, 1fr);
-  grid-template-rows: 26px minmax(0, 1fr);
+  grid-template-rows: 34px minmax(0, 1fr);
   background: var(--bg);
 }
 
-/* Native-style top menubar */
-#app-menubar {
+/* Custom frameless studio titlebar */
+#app-titlebar {
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 0 6px;
+  height: 34px;
+  padding: 0 0 0 10px;
+  gap: 6px;
   background: var(--chrome);
   border-bottom: 1px solid var(--border);
   position: relative;
   z-index: 20;
+  user-select: none;
 }
+.titlebar-logo {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  pointer-events: none;
+}
+#app-menubar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  position: relative;
+  flex: none;
+}
+.titlebar-drag {
+  flex: 1 1 auto;
+  min-width: 48px;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  cursor: default;
+}
+.titlebar-title {
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.titlebar-controls {
+  display: flex;
+  align-items: stretch;
+  height: 100%;
+  flex: none;
+}
+.win-ctrl {
+  width: 46px;
+  height: 100%;
+  min-width: 46px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.win-ctrl svg { width: 12px; height: 12px; pointer-events: none; }
+.win-ctrl:hover { background: var(--surface-2); color: var(--text-bright); }
+.win-ctrl.win-close:hover { background: #e81123; color: #ffffff; }
 #app-menubar > button {
   min-height: 22px;
   padding: 1px 8px;
@@ -536,7 +595,7 @@ progress { width: 100%; height: 6px; accent-color: var(--studio); }
 
 /* Focus Mode, Zoom HUD & Spinner */
 .shell.focus-mode { grid-template-columns: 1fr; grid-template-rows: 1fr; }
-.focus-mode :is(#app-menubar, .sidebar, .topbar, .tools-dock, .settings-panel, .inspector-splitter, .stage-resizer-left,
+.focus-mode :is(#app-titlebar, #app-menubar, .sidebar, .topbar, .tools-dock, .settings-panel, .inspector-splitter, .stage-resizer-left,
   .stage-resizer-top, .stage-resizer-bottom, .statusbar, .update-banner, .source-line, .transport, .stage-options, .ocr-timeline, .e2e-controls) { display: none; }
 .focus-mode .extract-workspace { display: flex; overflow: hidden; padding: 0; }
 .focus-mode .extract-grid, .focus-mode .extract-route, .focus-mode .extract-center { height: 100%; gap: 0; }

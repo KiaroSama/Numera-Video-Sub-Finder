@@ -13,6 +13,7 @@ use std::sync::OnceLock;
 
 static DISCOVERED: OnceLock<Vec<PathBuf>> = OnceLock::new();
 
+#[cfg(windows)]
 const MARKER_DLLS: &[&str] = &[
     "cudnn64_9.dll",
     "cublas64_13.dll",

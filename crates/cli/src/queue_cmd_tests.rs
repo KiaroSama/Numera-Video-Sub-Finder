@@ -29,6 +29,7 @@ fn make_args(input: PathBuf, output: PathBuf) -> QueueAddArgs {
         min_confidence: 0.7,
         gpu_required: false,
         accelerator_required: false,
+        rotation_deg: 0.0,
         checkpoint: None,
     }
 }

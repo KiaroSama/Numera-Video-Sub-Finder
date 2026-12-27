@@ -8,6 +8,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     tauri_build::try_build(
         attributes.app_manifest(tauri_build::AppManifest::new().commands(&[
             "ui_ready",
+            "window_minimize",
+            "window_toggle_maximize",
+            "window_is_maximized",
+            "window_start_dragging",
+            "window_close",
             "set_window_theme",
             "set_window_fullscreen",
             "bind_project_source",

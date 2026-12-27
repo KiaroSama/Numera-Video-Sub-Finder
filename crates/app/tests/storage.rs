@@ -141,6 +141,7 @@ fn completed_worker_event_keeps_the_project_wire_shape_after_boxing() {
         active_appearances: vec![],
         completed: true,
         warnings: vec![],
+        guides: vec![],
     };
     let expected = serde_json::json!({"type":"Completed", "data": &project});
     let event = nvsf_app::worker::Event::Completed(Box::new(project));

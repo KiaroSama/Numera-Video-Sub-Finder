@@ -28,6 +28,7 @@ fn project(cues: Vec<Cue>) -> Project {
         active_appearances: vec![],
         completed: false,
         warnings: vec![],
+        guides: vec![],
     }
 }
 

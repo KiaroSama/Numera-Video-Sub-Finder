@@ -71,6 +71,7 @@ mod tests {
             active_appearances: vec![],
             completed: true,
             warnings: vec!["Final frame estimate".into()],
+            guides: vec![],
         };
         assert_eq!(super::project(&project), 0);
         let mut cue = Cue::new(1, 0, 0, 1000, "سلام 日本".into()).unwrap();
