@@ -24,12 +24,40 @@ pub fn provision_models(root: &Path) -> Result<(), Box<dyn Error>> {
             if output.is_file() && sha(&output)? == hash {
                 continue;
             }
-            let response = client
-                .get(row["url"].as_str().ok_or("Missing model URL")?)
-                .send()?
-                .error_for_status()?;
+            let url = row["url"].as_str().ok_or("Missing model URL")?;
+            let backoffs = [2u64, 5, 10];
             let mut data = Vec::new();
-            response.take(bytes + 1).read_to_end(&mut data)?;
+            let mut attempt = 0usize;
+            loop {
+                data.clear();
+                let resp = client.get(url).send();
+                let result = match resp {
+                    Ok(r) => {
+                        let status = r.status();
+                        if status.is_server_error() || status.as_u16() == 429 {
+                            if attempt < backoffs.len() {
+                                std::thread::sleep(Duration::from_secs(backoffs[attempt]));
+                                attempt += 1;
+                                continue;
+                            }
+                            return Err(format!("HTTP {status} for {url}").into());
+                        }
+                        let ok = r.error_for_status()?;
+                        ok.take(bytes + 1)
+                            .read_to_end(&mut data)
+                            .map_err(Into::into)
+                    }
+                    Err(e) => Err(Box::new(e) as Box<dyn Error>),
+                };
+                match result {
+                    Ok(_) => break,
+                    Err(_) if attempt < backoffs.len() => {
+                        std::thread::sleep(Duration::from_secs(backoffs[attempt]));
+                        attempt += 1;
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
             if data.len() as u64 != bytes
                 || Sha256::digest(&data)
                     .iter()

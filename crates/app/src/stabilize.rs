@@ -47,15 +47,25 @@ fn similarity(a: &str, b: &str) -> f32 {
     1.0 - (dist as f32 / max_len as f32)
 }
 
-/// Stabilize cues within each track and reassign sequential 1-based IDs.
+/// Stabilize auto-extracted cues within each track while preserving edited/reviewed cues and their IDs.
 pub fn stabilize_cues(cues: Vec<Cue>, quality: &str) -> Vec<Cue> {
     if cues.is_empty() || quality == "accurate" {
         return cues;
     }
-    let mut ordered = cues;
-    ordered.sort_by_key(|c| (c.track, c.start_ms, c.end_ms, c.id));
-    let mut out: Vec<Cue> = Vec::with_capacity(ordered.len());
-    for cue in ordered {
+    let mut protected = Vec::new();
+    let mut auto = Vec::new();
+    let mut used_ids = std::collections::HashSet::new();
+    for cue in cues {
+        if cue.edited || cue.reviewed {
+            used_ids.insert(cue.id);
+            protected.push(cue);
+        } else {
+            auto.push(cue);
+        }
+    }
+    auto.sort_by_key(|c| (c.track, c.start_ms, c.end_ms, c.id));
+    let mut out: Vec<Cue> = Vec::with_capacity(auto.len() + protected.len());
+    for cue in auto {
         let dur = cue.end_ms.saturating_sub(cue.start_ms);
         let norm_curr = normalized(&cue.text);
         if norm_curr.is_empty() {
@@ -87,9 +97,17 @@ pub fn stabilize_cues(cues: Vec<Cue>, quality: &str) -> Vec<Cue> {
         out.push(cue);
     }
     out.sort_by_key(|c| (c.start_ms, c.end_ms, c.track, c.id));
-    for (idx, cue) in out.iter_mut().enumerate() {
-        cue.id = (idx as u64) + 1;
+    let mut next_id = 1u64;
+    for cue in &mut out {
+        while used_ids.contains(&next_id) {
+            next_id += 1;
+        }
+        cue.id = next_id;
+        used_ids.insert(next_id);
+        next_id += 1;
     }
+    out.extend(protected);
+    out.sort_by_key(|c| (c.start_ms, c.end_ms, c.track, c.id));
     out
 }
 
@@ -134,5 +152,25 @@ mod tests {
     fn accurate_mode_preserves_raw_observations() {
         let cues = vec![cue(1, 0, 100, "A", 0.9), cue(2, 100, 200, "A", 0.9)];
         assert_eq!(stabilize_cues(cues, "accurate").len(), 2);
+    }
+
+    #[test]
+    fn preserves_edited_and_reviewed_cues_with_original_ids() {
+        let mut edited = cue(9000, 0, 1, "Saved فارسی 日本", 0.2);
+        edited.edited = true;
+        let mut reviewed = cue(1, 500, 900, "Checked line", 0.5);
+        reviewed.reviewed = true;
+        let cues = vec![
+            edited.clone(),
+            reviewed.clone(),
+            cue(2, 0, 300, "Auto OCR", 0.9),
+            cue(3, 300, 600, "Auto OCR", 0.92),
+        ];
+        let out = stabilize_cues(cues, "fast");
+        assert!(out.contains(&edited));
+        assert!(out.contains(&reviewed));
+        let auto: Vec<&Cue> = out.iter().filter(|c| !c.edited && !c.reviewed).collect();
+        assert_eq!(auto.len(), 1);
+        assert_eq!(auto[0].id, 2);
     }
 }
