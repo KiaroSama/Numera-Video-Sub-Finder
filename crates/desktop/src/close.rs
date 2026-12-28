@@ -126,6 +126,8 @@ fn finish(app: &tauri::AppHandle, recovery: &mut CloseRecovery<'_>, restart: boo
     recovery.armed = false;
     if restart {
         app.restart();
+    } else {
+        let _ = recovery.window.hide();
     }
     app.exit(0);
     Ok(())

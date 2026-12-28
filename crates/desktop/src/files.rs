@@ -535,6 +535,7 @@ pub(crate) fn save_prepared_project(
     Ok(Some(display_name(path)))
 }
 
+#[cfg(test)]
 pub(crate) fn export_project_to(
     project: &Project,
     path: &std::path::Path,

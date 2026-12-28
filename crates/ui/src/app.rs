@@ -83,7 +83,10 @@ pub fn mount() {
     }
     let storage = web_sys::window().and_then(|w| w.local_storage().ok().flatten());
     let read = |k: &str| storage.as_ref().and_then(|s| s.get_item(k).ok().flatten());
-    let theme = helpers::resolve_theme(read("nvsf-theme").as_deref(), true).to_string();
+    let os_prefers_dark = web_sys::window()
+        .and_then(|w| w.match_media("(prefers-color-scheme: dark)").ok().flatten())
+        .is_some_and(|m| m.matches());
+    let theme = helpers::resolve_theme(read("nvsf-theme").as_deref(), os_prefers_dark).to_string();
     let surface = read("nvsf-surface")
         .filter(|v| {
             matches!(
@@ -532,6 +535,7 @@ fn App(initial_theme: String) -> impl IntoView {
         <crate::tools_guide_modal::ToolsGuideModal ui/>
         <crate::donate_modal::DonateModal ui/>
         <CloseModal ui/>
+        <crate::tooltip::TooltipPortal/>
         <Show when=move || ui.dragging.get()>
             <div class="drop-overlay" role="status" aria-live="polite">
                 <div class="drop-card">

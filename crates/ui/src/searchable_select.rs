@@ -59,12 +59,22 @@ pub(crate) fn SearchableSelect(
         if !open.get_untracked() {
             return;
         }
-        let stays_inside = e
+        let Some(target) = e
             .target()
-            .and_then(|t| t.dyn_into::<web_sys::Node>().ok())
-            .zip(root_ref.get_untracked())
-            .is_some_and(|(target, root)| root.contains(Some(&target)));
-        if !stays_inside {
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+        else {
+            return;
+        };
+        if let Some(root) = root_ref.get_untracked()
+            && root.contains(Some(&target))
+        {
+            return;
+        }
+        // Ignore non-interactive focus bounces caused by native scrollbar thumbs/arrows.
+        if target
+            .matches("button, a[href], input, select, textarea, [tabindex]:not([tabindex='-1'])")
+            .unwrap_or(false)
+        {
             close_popup();
         }
     });
@@ -215,7 +225,7 @@ pub(crate) fn SearchableSelect(
                 <span class="ss-caret" aria-hidden="true">"▾"</span>
             </button>
             <Show when=move || open.get()>
-                <div class="ss-popover">
+                <div class="ss-popover" tabindex="-1">
                     <div class="ss-search-wrap">
                         <input
                             id=search_id.clone()
@@ -238,7 +248,15 @@ pub(crate) fn SearchableSelect(
                         id=list_id.clone()
                         class="ss-listbox"
                         role="listbox"
+                        tabindex="-1"
                         aria-label=aria_label
+                        on:pointerdown=move |e| {
+                            if let Some(target) = e.target().and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                                && target.closest("button.ss-option").ok().flatten().is_none()
+                            {
+                                e.stop_propagation();
+                            }
+                        }
                         on:mousedown=move |e| {
                             // Keep search input focus while dragging native scrollbar/arrows.
                             if let Some(target) = e.target().and_then(|t| t.dyn_into::<web_sys::Element>().ok())

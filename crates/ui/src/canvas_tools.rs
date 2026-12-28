@@ -6,7 +6,8 @@ use web_sys::{Element, KeyboardEvent, PointerEvent};
 const SELECT_ICON: &str = "M4 3v15l4-4 4 7 3-2-4-7h6Z";
 const REGION_ICON: &str = "M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5M9 12h6m-3-3v6";
 const HAND_ICON: &str = "M8 13V6a1.5 1.5 0 0 1 3 0v6-8a1.5 1.5 0 0 1 3 0v8-6a1.5 1.5 0 0 1 3 0v6-3a1.5 1.5 0 0 1 3 0v6a6 6 0 0 1-6 6h-1a5 5 0 0 1-4-2l-5-5a1.5 1.5 0 0 1 2-2Z";
-const ROTATE_ICON: &str = "M20 12a8 8 0 1 1-2.34-5.66L20 8.5M20 3.5v5h-5";
+const ROTATE_ICON: &str =
+    "M19.2 10.5A7.6 7.6 0 1 0 17.5 17.3M19.8 5.2v5.4h-5.4M12 8.8l3.2 3.2-3.2 3.2-3.2-3.2Z";
 const ZOOM_ICON: &str = "M15.5 15.5 21 21M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0Z";
 const FIT: &str = "tool-reset-view";
 
@@ -16,6 +17,13 @@ pub(crate) fn CanvasTools(ui: Ui) -> impl IntoView {
     let set_width = move |value: i32| width.set(value.clamp(48, 168));
     let active = RwSignal::new(0_usize);
     let flyout = ui.studio.rotate_flyout;
+    let hold_timer = StoredValue::new_local(None::<gloo_timers::callback::Timeout>);
+    let long_pressed = RwSignal::new(false);
+    let cancel_hold = move || {
+        hold_timer.update_value(|slot| {
+            slot.take();
+        });
+    };
     let hand_group = NodeRef::<leptos::html::Div>::new();
     let active_ids = [
         "tool-select",
@@ -90,6 +98,7 @@ pub(crate) fn CanvasTools(ui: Ui) -> impl IntoView {
         }
     });
     on_cleanup(move || {
+        cancel_hold();
         pointermove.remove();
         pointerup.remove();
         pointercancel.remove();
@@ -135,12 +144,32 @@ pub(crate) fn CanvasTools(ui: Ui) -> impl IntoView {
                     aria-pressed=move || matches!(ui.studio.tool.get(), CanvasTool::Hand | CanvasTool::Rotate).to_string()
                     tabindex=move || if active.get() == 2 { "0" } else { "-1" }
                     on:focus=move |_| active.set(2)
+                    on:pointerdown=move |e: PointerEvent| {
+                        if e.button() != 0 {
+                            return;
+                        }
+                        long_pressed.set(false);
+                        cancel_hold();
+                        let t = gloo_timers::callback::Timeout::new(300, move || {
+                            long_pressed.set(true);
+                            flyout.set(true);
+                        });
+                        hold_timer.set_value(Some(t));
+                    }
+                    on:pointerup=move |_| cancel_hold()
+                    on:pointerleave=move |_| cancel_hold()
+                    on:pointercancel=move |_| cancel_hold()
                     on:click=move |_| {
+                        if long_pressed.get_untracked() {
+                            long_pressed.set(false);
+                            return;
+                        }
                         if ui.studio.tool.get_untracked() != CanvasTool::Rotate {
                             ui.studio.set_tool(CanvasTool::Hand);
                         }
                     }
                     on:dblclick=move |_| {
+                        cancel_hold();
                         flyout.set(false);
                         if ui.studio.tool.get_untracked() == CanvasTool::Rotate {
                             ui.edit_extract(|c| c.rotation_deg = 0.0);
@@ -157,12 +186,12 @@ pub(crate) fn CanvasTools(ui: Ui) -> impl IntoView {
                     aria-label="More Hand and Rotate View tools"
                     aria-haspopup="menu"
                     aria-expanded=move || flyout.get().to_string()
-                    title="Switch between Hand Tool and Rotate View Tool"
+                    data-tooltip="Hold or right-click for Rotate View Tool"
                     on:click=move |e| {
                         e.stop_propagation();
                         flyout.update(|v| *v = !*v);
                     }>
-                    <svg viewBox="0 0 8 8" fill="currentColor" aria-hidden="true"><path d="M8 8H2L8 2Z"/></svg>
+                    <svg viewBox="0 0 6 6" fill="currentColor" aria-hidden="true"><path d="M6 6H0L6 0Z"/></svg>
                 </button>
                 <Show when=move || flyout.get()>
                     <div id="tool-hand-flyout" class="tool-flyout" role="menu" aria-label="Hand tool group">

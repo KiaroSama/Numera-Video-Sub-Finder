@@ -390,7 +390,7 @@ pub fn verify(driver: &Driver, output: &Path) -> Result<()> {
     driver.wait("const value=Number(document.querySelector('#preview-timeline').value);return value>0&&value<Number(document.querySelector('#preview-timeline').max)&&document.querySelector('.preview-shell')?.getAttribute('aria-busy')==='false';", 10)?;
     driver.wait(r#"
         const cap=document.querySelector('.tl-playhead .tl-cti-cap'),line=document.querySelector('.tl-playhead .tl-cti-line'),clock=document.querySelector('.tl-timecode');
-        return [cap,line,clock].every(e=>e?.getClientRects().length)&&/\d+:\d{2}/.test(clock.textContent);
+        return [cap,line,clock].every(e=>e?.getClientRects().length)&&/\d+:\d{2}/.test(clock.value || clock.textContent);
     "#, 5)?;
     let split_at =
         driver.script("return Number(document.querySelector('#preview-timeline').value);")?;

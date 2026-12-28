@@ -366,8 +366,22 @@ mod dom {
                         })
                 })
         };
-        let key_down = window_event_listener(ev::keydown, move |e| alt.set(e.alt_key()));
-        let key_up = window_event_listener(ev::keyup, move |e| alt.set(e.alt_key()));
+        let key_down = window_event_listener(ev::keydown, move |e| {
+            if e.key() == "Alt" && ui.studio.tool.get_untracked() == CanvasTool::Zoom {
+                e.prevent_default();
+                alt.set(true);
+            } else {
+                alt.set(e.alt_key());
+            }
+        });
+        let key_up = window_event_listener(ev::keyup, move |e| {
+            if e.key() == "Alt" && ui.studio.tool.get_untracked() == CanvasTool::Zoom {
+                e.prevent_default();
+                alt.set(false);
+            } else {
+                alt.set(e.alt_key());
+            }
+        });
         let reset_alt = window_event_listener(ev::blur, move |_| alt.set(false));
         on_cleanup(move || {
             key_down.remove();
@@ -539,6 +553,7 @@ mod dom {
                         f64::from(zoom) / 100.0
                     )
                 }).unwrap_or_default())
+                on:mousemove=move |e| alt.set(e.alt_key())
                 on:mousedown=move |e| {
                     if e.button() != 0 || ui.closing.get_untracked() { return; }
                     if e.detail() < 2 { moved.set(false); }

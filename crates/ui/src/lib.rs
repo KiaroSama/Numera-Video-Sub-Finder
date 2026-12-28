@@ -54,6 +54,8 @@ mod thumbnail_queue;
 mod toolbar;
 #[cfg(target_arch = "wasm32")]
 mod tools_guide_modal;
+#[cfg(target_arch = "wasm32")]
+mod tooltip;
 #[cfg(any(target_arch = "wasm32", test))]
 mod transport;
 #[cfg(any(target_arch = "wasm32", test))]

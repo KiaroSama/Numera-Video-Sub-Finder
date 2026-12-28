@@ -406,7 +406,7 @@ mod dom {
                                 }
 
                                 <h3>"Interface font size"</h3>
-                                <p class="hint">"Inter, Archivo, Geist Mono, and Vazirmatn scale proportionally across every panel."</p>
+                                <p class="hint">"Inter, JetBrains Mono, and Vazirmatn scale proportionally across every panel."</p>
                                 <div class="font-size-row">
                                     <input id="prefs-font-size" type="range" min="12" max="18" step="1"
                                         aria-label="Interface font size in pixels"

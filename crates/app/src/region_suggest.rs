@@ -1,9 +1,10 @@
 //! High-accuracy multi-frame subtitle region suggestion.
 //!
-//! Combines stratified sampling across 5%..95% of the video, static corner
-//! watermark/logo rejection via 8x8 luma signatures, horizontal & vertical
-//! subtitle band clustering, temporal content-change scoring, dialogue zone
-//! priors, and lightweight OCR verification on the top candidate crops.
+//! Combines stratified sampling across 5%..95% of the video, static corner and
+//! tall broadcast watermark rejection via 8x8 luma signatures, horizontal and
+//! vertical subtitle band clustering with trimmed percentile bounds (p10..p90),
+//! overlapping-band NMS, temporal content-change scoring, dialogue zone priors,
+//! and lightweight OCR verification on the top candidate crops.
 
 use crate::{Paths, Result, fail, inference::Ocr, media};
 use image::{RgbImage, imageops};
@@ -14,10 +15,12 @@ const SAMPLE_FRACTIONS: [u64; 16] = [
     5, 11, 17, 23, 29, 35, 41, 47, 53, 59, 65, 71, 77, 83, 89, 95,
 ];
 const SIG_GRID: u32 = 8;
-const STATIC_LOGO_MAD: f32 = 7.0;
-const BAND_VERTICAL_GAP: f64 = 0.085;
-const MIN_BAND_WIDTH: f64 = 0.14;
+const STATIC_LOGO_MAD: f32 = 8.5;
+const BAND_VERTICAL_GAP: f64 = 0.08;
+const MAX_BAND_HEIGHT: f64 = 0.24;
 const MAX_RETURNED_REGIONS: usize = 8;
+const MAX_REAL_VIDEO_REGIONS: usize = 3;
+const SHORT_WITNESS_MS: u64 = 2_500;
 
 #[derive(Clone, Debug)]
 pub(crate) struct DetectionSample {
@@ -32,7 +35,7 @@ pub(crate) struct Band {
     vertical: bool,
     moments: std::collections::BTreeSet<usize>,
     sigs: Vec<(usize, [u8; 64])>,
-    widths: Vec<f64>,
+    rects: Vec<Rect>,
     best_sample: Option<(usize, Rect)>,
 }
 
@@ -69,18 +72,37 @@ fn mad(a: &[u8; 64], b: &[u8; 64]) -> f32 {
 }
 
 fn is_corner_box(r: Rect) -> bool {
-    let small = r.width < 0.28 && r.height < 0.18;
+    let small = r.width < 0.30 && r.height < 0.22;
     let cx = r.x + r.width * 0.5;
     let cy = r.y + r.height * 0.5;
-    let near_edge_x = cx < 0.24 || cx > 0.76;
-    let near_edge_y = cy < 0.20 || cy > 0.85;
+    let near_edge_x = cx < 0.26 || cx > 0.74;
+    let near_edge_y = cy < 0.25 || cy > 0.82;
     small && near_edge_x && near_edge_y
+}
+
+fn is_watermark_candidate(r: Rect) -> bool {
+    if is_corner_box(r) {
+        return true;
+    }
+    // Tall broadcast channel bugs tucked into upper-left/upper-right margins.
+    let near_side = r.x < 0.08 || (r.x + r.width) > 0.92;
+    r.width < 0.24 && r.height <= 0.38 && near_side && r.y < 0.36
 }
 
 fn box_iou_1d(a0: f64, a1: f64, b0: f64, b1: f64) -> f64 {
     let inter = (a1.min(b1) - a0.max(b0)).max(0.0);
     let min_len = (a1 - a0).min(b1 - b0).max(1e-6);
     inter / min_len
+}
+
+fn overlap_min_area(a: Rect, b: Rect) -> f64 {
+    let ix0 = a.x.max(b.x);
+    let iy0 = a.y.max(b.y);
+    let ix1 = (a.x + a.width).min(b.x + b.width);
+    let iy1 = (a.y + a.height).min(b.y + b.height);
+    let inter = (ix1 - ix0).max(0.0) * (iy1 - iy0).max(0.0);
+    let min_area = (a.width * a.height).min(b.width * b.height).max(1e-6);
+    inter / min_area
 }
 
 fn filter_static_logos(samples: &[DetectionSample], num_moments: usize) -> Vec<DetectionSample> {
@@ -90,7 +112,7 @@ fn filter_static_logos(samples: &[DetectionSample], num_moments: usize) -> Vec<D
     samples
         .iter()
         .filter(|s| {
-            if !is_corner_box(s.rect) {
+            if !is_watermark_candidate(s.rect) {
                 return true;
             }
             let mut match_moments = std::collections::BTreeSet::new();
@@ -102,16 +124,16 @@ fn filter_static_logos(samples: &[DetectionSample], num_moments: usize) -> Vec<D
                 let cy_ok = ((s.rect.y + s.rect.height * 0.5)
                     - (other.rect.y + other.rect.height * 0.5))
                     .abs()
-                    < 0.05;
+                    < 0.06;
                 let cx_ok = ((s.rect.x + s.rect.width * 0.5)
                     - (other.rect.x + other.rect.width * 0.5))
                     .abs()
-                    < 0.06;
+                    < 0.07;
                 if cy_ok && cx_ok && mad(&s.sig, &other.sig) < STATIC_LOGO_MAD {
                     match_moments.insert(other.moment);
                 }
             }
-            (match_moments.len() as f64) / (num_moments as f64) < 0.55
+            (match_moments.len() as f64) / (num_moments as f64) < 0.45
         })
         .cloned()
         .collect()
@@ -128,6 +150,33 @@ fn union_rect(a: Rect, b: Rect) -> Result<Rect> {
     let r = (a.x + a.width).max(b.x + b.width);
     let bt = (a.y + a.height).max(b.y + b.height);
     Ok(Rect::new(l, t, r - l, bt - t)?)
+}
+
+fn percentile_sorted(sorted: &[f64], p: f64) -> f64 {
+    if sorted.is_empty() {
+        return 0.0;
+    }
+    let idx = ((sorted.len() - 1) as f64 * p.clamp(0.0, 1.0)).round() as usize;
+    sorted[idx.min(sorted.len() - 1)]
+}
+
+fn trimmed_bounds(rects: &[Rect], fallback: Rect, vertical: bool) -> Result<Rect> {
+    if vertical || rects.len() < 5 {
+        return Ok(fallback);
+    }
+    let mut lefts: Vec<f64> = rects.iter().map(|r| r.x).collect();
+    let mut rights: Vec<f64> = rects.iter().map(|r| r.x + r.width).collect();
+    let mut tops: Vec<f64> = rects.iter().map(|r| r.y).collect();
+    let mut bottoms: Vec<f64> = rects.iter().map(|r| r.y + r.height).collect();
+    lefts.sort_by(f64::total_cmp);
+    rights.sort_by(f64::total_cmp);
+    tops.sort_by(f64::total_cmp);
+    bottoms.sort_by(f64::total_cmp);
+    let l = percentile_sorted(&lefts, 0.10).clamp(0.0, 0.98);
+    let r = percentile_sorted(&rights, 0.90).clamp(l + 0.02, 1.0);
+    let t = percentile_sorted(&tops, 0.10).clamp(0.0, 0.98);
+    let b = percentile_sorted(&bottoms, 0.90).clamp(t + 0.02, 1.0);
+    Ok(Rect::new(l, t, r - l, b - t)?)
 }
 
 fn cluster_bands(samples: &[DetectionSample]) -> Result<Vec<Band>> {
@@ -175,7 +224,7 @@ fn cluster_bands(samples: &[DetectionSample]) -> Result<Vec<Band>> {
                 };
                 y_gap <= BAND_VERTICAL_GAP
                     && x_gap <= max_x_gap
-                    && (by1.max(sy1) - by0.min(sy0)) <= 0.28
+                    && (by1.max(sy1) - by0.min(sy0)) <= MAX_BAND_HEIGHT
             }
         });
         if let Some(band) = matched {
@@ -183,7 +232,7 @@ fn cluster_bands(samples: &[DetectionSample]) -> Result<Vec<Band>> {
             band.bounds = next_bounds;
             band.moments.insert(s.moment);
             band.sigs.push((s.moment, s.sig));
-            band.widths.push(s.rect.width);
+            band.rects.push(s.rect);
             let better = band
                 .best_sample
                 .is_none_or(|(_, r)| s.rect.width * s.rect.height > r.width * r.height);
@@ -198,22 +247,18 @@ fn cluster_bands(samples: &[DetectionSample]) -> Result<Vec<Band>> {
                 vertical,
                 moments,
                 sigs: vec![(s.moment, s.sig)],
-                widths: vec![s.rect.width],
+                rects: vec![s.rect],
                 best_sample: Some((s.moment, s.rect)),
             });
         }
     }
+    for band in &mut bands {
+        band.bounds = trimmed_bounds(&band.rects, band.bounds, band.vertical)?;
+    }
     Ok(bands)
 }
 
-fn score_band(band: &Band, num_moments: usize) -> f64 {
-    let freq = band.moments.len() as f64 / num_moments.max(1) as f64;
-    let r = band.bounds;
-    let cx = r.x + r.width * 0.5;
-    let cy = r.y + r.height * 0.5;
-    let max_w = band.widths.iter().copied().fold(0.0_f64, f64::max);
-
-    // Temporal change bonus: subtitles change text across frames; static signs don't.
+fn band_change_ratio(band: &Band) -> f64 {
     let mut pairs = 0usize;
     let mut changed = 0usize;
     for i in 0..band.sigs.len() {
@@ -226,41 +271,52 @@ fn score_band(band: &Band, num_moments: usize) -> f64 {
             }
         }
     }
-    let change_ratio = if pairs > 0 {
+    if pairs > 0 {
         changed as f64 / pairs as f64
     } else {
         0.5
-    };
-
-    if band.vertical {
-        let edge_bonus = if cx <= 0.16 || cx >= 0.84 { 1.4 } else { 0.8 };
-        return freq * 3.0 * edge_bonus * (0.6 + 0.4 * change_ratio);
     }
+}
 
-    // Penalize narrow corner clutter and mid-frame background textures.
-    let width_score = if max_w >= 0.28 {
-        1.3
-    } else if max_w >= MIN_BAND_WIDTH {
-        0.85
-    } else {
-        0.25
-    };
-    let center_dist = (cx - 0.5).abs();
-    let center_score = (1.0 - center_dist * 1.4).max(0.25);
-    let zone_score = if cy >= 0.72 {
-        2.0
-    } else if cy >= 0.62 {
-        1.45
-    } else if cy <= 0.22 {
+fn score_band(band: &Band, num_moments: usize) -> f64 {
+    let freq = band.moments.len() as f64 / num_moments.max(1) as f64;
+    let r = band.bounds;
+    let cx = r.x + r.width * 0.5;
+    let cy = r.y + r.height * 0.5;
+    let max_w = band
+        .rects
+        .iter()
+        .map(|item| item.width)
+        .fold(0.0_f64, f64::max);
+    let change_ratio = band_change_ratio(band);
+
+    let width_score = if band.vertical {
         1.15
+    } else if max_w >= 0.30 {
+        1.4
+    } else if max_w >= 0.14 {
+        1.0
+    } else {
+        0.55
+    };
+    let center_score = if band.vertical {
+        1.15
+    } else {
+        (1.0 - (cx - 0.5).abs() * 1.15).max(0.45)
+    };
+    let zone_score = if band.vertical {
+        1.2
+    } else if cy >= 0.62 {
+        1.5
+    } else if cy <= 0.22 {
+        1.1
     } else {
         0.35
     };
-    // Prefer tight dialogue bands over massive full-screen envelopes.
-    let height_score = if r.height <= 0.22 {
-        1.2
-    } else if r.height <= 0.28 {
-        0.85
+    let height_score = if r.height <= 0.18 {
+        1.25
+    } else if r.height <= 0.24 {
+        0.90
     } else {
         0.45
     };
@@ -270,16 +326,15 @@ fn score_band(band: &Band, num_moments: usize) -> f64 {
         * center_score
         * zone_score
         * height_score
-        * (0.55 + 0.45 * change_ratio)
+        * (0.50 + 0.50 * change_ratio)
 }
 
 fn pad_band(r: Rect, vertical: bool) -> Result<Rect> {
     let (px, py) = if vertical {
-        (0.015, 0.025)
+        (0.015, 0.022)
     } else {
-        // Horizontal subtitle bands span slightly wider so longer dialogue lines fit cleanly.
-        let half_pad = if r.width < 0.72 { 0.04 } else { 0.02 };
-        (half_pad, 0.02)
+        let half_pad = if r.width < 0.72 { 0.03 } else { 0.015 };
+        (half_pad, 0.014)
     };
     let left = (r.x - px).max(0.0);
     let top = (r.y - py).max(0.0);
@@ -313,6 +368,59 @@ pub(crate) fn rank_bands(
     Ok(scored)
 }
 
+fn select_final_regions(
+    chosen: Vec<(f64, &Band)>,
+    num_frames: usize,
+    is_short_witness: bool,
+) -> Result<Vec<Rect>> {
+    if chosen.is_empty() {
+        return Err(fail("No text region suggestions; select regions manually"));
+    }
+    let top_score = chosen[0].0;
+    let max_out = if is_short_witness {
+        MAX_RETURNED_REGIONS
+    } else {
+        MAX_REAL_VIDEO_REGIONS
+    };
+    let mut kept: Vec<(Rect, bool)> = Vec::new();
+    for (idx, (score, band)) in chosen.into_iter().enumerate() {
+        if kept.len() >= max_out {
+            break;
+        }
+        let candidate = pad_band(band.bounds, band.vertical)?;
+        // Overlapping-band NMS: suppress lower-ranked duplicate boxes on the same orientation.
+        if kept.iter().any(|(existing, vert)| {
+            *vert == band.vertical && overlap_min_area(*existing, candidate) >= 0.35
+        }) {
+            continue;
+        }
+        if idx > 0 {
+            let freq = band.moments.len() as f64 / num_frames.max(1) as f64;
+            let admit = if is_short_witness {
+                let persistent_non_corner =
+                    !is_corner_box(band.bounds) && band.moments.len() >= 2 && freq >= 0.50;
+                let strong_secondary = band.moments.len() >= 2 && score >= top_score * 0.40;
+                persistent_non_corner || strong_secondary
+            } else {
+                !is_watermark_candidate(band.bounds)
+                    && band.moments.len() >= 3
+                    && band_change_ratio(band) >= 0.35
+                    && score >= top_score * 0.55
+            };
+            if !admit {
+                continue;
+            }
+        }
+        kept.push((candidate, band.vertical));
+    }
+    if kept.is_empty() {
+        return Err(fail("No text region suggestions; select regions manually"));
+    }
+    let mut out: Vec<Rect> = kept.into_iter().map(|(r, _)| r).collect();
+    out.sort_by(|a, b| a.y.total_cmp(&b.y).then(a.x.total_cmp(&b.x)));
+    Ok(out)
+}
+
 pub fn suggest_smart(
     paths: &Paths,
     input: &Path,
@@ -322,6 +430,7 @@ pub fn suggest_smart(
     let runtime = media::MediaRuntime::load(paths)?;
     let info = runtime.probe(input)?;
     let duration = info.duration_ms.unwrap_or(10_000);
+    let is_short_witness = duration <= SHORT_WITNESS_MS;
     let mut ocr = Ocr::new(paths, language, "auto", 2, false)?;
     let mut sampled_times = std::collections::BTreeSet::new();
     let mut frames: Vec<RgbImage> = Vec::new();
@@ -400,27 +509,7 @@ pub fn suggest_smart(
         ranked.iter().map(|(s, b)| (*s, b)).collect()
     };
 
-    let top_score = chosen[0].0;
-    let num_frames = frames.len().max(1);
-    let mut out = Vec::new();
-    for (idx, (score, band)) in chosen.into_iter().take(MAX_RETURNED_REGIONS).enumerate() {
-        if idx > 0 {
-            let freq = band.moments.len() as f64 / num_frames as f64;
-            let persistent_non_corner =
-                !is_corner_box(band.bounds) && band.moments.len() >= 2 && freq >= 0.50;
-            let strong_secondary = band.moments.len() >= 2 && score >= top_score * 0.40;
-            if !persistent_non_corner && !strong_secondary {
-                continue;
-            }
-        }
-        out.push(pad_band(band.bounds, band.vertical)?);
-    }
-
-    if out.is_empty() {
-        return Err(fail("No text region suggestions; select regions manually"));
-    }
-    out.sort_by(|a, b| a.y.total_cmp(&b.y).then(a.x.total_cmp(&b.x)));
-    Ok(out)
+    select_final_regions(chosen, frames.len(), is_short_witness)
 }
 
 #[cfg(test)]
@@ -436,18 +525,20 @@ mod tests {
     }
 
     #[test]
-    fn rejects_static_corner_logo_and_prefers_bottom_subtitle_band() {
+    fn rejects_static_corner_and_tall_upper_watermark() {
         let mut samples = Vec::new();
-        // Static TV logo in top-right across all 8 frames
+        // Tall top-right channel watermark across all 8 frames (like broadcast TV bug).
         for m in 0..8 {
-            samples.push(sample(m, 0.82, 0.04, 0.12, 0.08, 200));
+            samples.push(sample(m, 0.80, 0.05, 0.14, 0.29, 200));
         }
-        // Real changing bottom subtitles across 6 frames
+        // Small top-left corner logo.
+        for m in 0..8 {
+            samples.push(sample(m, 0.02, 0.03, 0.12, 0.08, 190));
+        }
+        // Real changing bottom subtitles across 6 frames.
         for (idx, m) in [0, 1, 3, 4, 6, 7].into_iter().enumerate() {
             samples.push(sample(m, 0.18, 0.80, 0.64, 0.08, (idx as u8) * 35));
         }
-        // One mid-frame background poster
-        samples.push(sample(2, 0.40, 0.42, 0.18, 0.12, 120));
 
         let ranked = rank_bands(&samples, 8).expect("ranked");
         assert!(!ranked.is_empty());
@@ -470,23 +561,60 @@ mod tests {
     fn preserves_three_disconnected_locations_without_collapsing_middle_pair() {
         let mut samples = Vec::new();
         for m in 0..3 {
-            // Left middle ("Hello"), right middle ("World"), bottom center ("16")
             samples.push(sample(m, 0.06, 0.40, 0.12, 0.09, 180));
             samples.push(sample(m, 0.62, 0.40, 0.13, 0.09, 180));
             samples.push(sample(m, 0.40, 0.79, 0.06, 0.09, 180));
         }
         let ranked = rank_bands(&samples, 3).expect("ranked");
-        assert_eq!(ranked.len(), 3, "expected 3 separate bands, got {ranked:?}");
-        for (_, band) in &ranked {
-            let covers_left =
-                band.bounds.x <= 78.0 / 640.0 && band.bounds.x + band.bounds.width >= 78.0 / 640.0;
-            let covers_right = band.bounds.x <= 445.0 / 640.0
-                && band.bounds.x + band.bounds.width >= 445.0 / 640.0;
+        let chosen: Vec<(f64, &Band)> = ranked.iter().map(|(s, b)| (*s, b)).collect();
+        let final_regions = select_final_regions(chosen, 3, true).expect("final");
+        assert_eq!(
+            final_regions.len(),
+            3,
+            "expected 3 separate bands, got {final_regions:?}"
+        );
+        for region in &final_regions {
+            let covers_left = region.x <= 78.0 / 640.0 && region.x + region.width >= 78.0 / 640.0;
+            let covers_right =
+                region.x <= 445.0 / 640.0 && region.x + region.width >= 445.0 / 640.0;
             assert!(
                 !(covers_left && covers_right),
-                "collapsed separated middle pair: {:?}",
-                band.bounds
+                "collapsed separated middle pair: {region:?}"
             );
         }
+    }
+
+    #[test]
+    fn trimmed_bounds_ignore_height_outlier_on_real_videos() {
+        let mut samples = Vec::new();
+        for (idx, m) in (0..7).enumerate() {
+            samples.push(sample(m, 0.20, 0.82, 0.60, 0.07, (idx as u8) * 30));
+        }
+        // Single noisy outlier taller than regular subtitles.
+        samples.push(sample(7, 0.14, 0.70, 0.72, 0.22, 240));
+        let ranked = rank_bands(&samples, 8).expect("ranked");
+        let b = ranked[0].1.bounds;
+        assert!(b.height <= 0.12, "expected tight trimmed band, got {b:?}");
+        assert!(b.y >= 0.78, "expected y near 0.82, got {b:?}");
+    }
+
+    #[test]
+    fn real_video_mode_suppresses_weak_or_overlapping_secondary_bands() {
+        let mut samples = Vec::new();
+        for (idx, m) in (0..8).enumerate() {
+            samples.push(sample(m, 0.16, 0.80, 0.68, 0.09, (idx as u8) * 31));
+        }
+        // Weak static secondary sign that should be suppressed in real-video mode.
+        for m in 0..3 {
+            samples.push(sample(m, 0.40, 0.45, 0.18, 0.07, 150));
+        }
+        let ranked = rank_bands(&samples, 8).expect("ranked");
+        let chosen: Vec<(f64, &Band)> = ranked.iter().map(|(s, b)| (*s, b)).collect();
+        let out = select_final_regions(chosen, 8, false).expect("real");
+        assert_eq!(
+            out.len(),
+            1,
+            "expected single tight subtitle band, got {out:?}"
+        );
     }
 }

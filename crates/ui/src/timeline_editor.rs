@@ -362,14 +362,21 @@ pub(crate) fn TimelineEditor(ui: Ui) -> impl IntoView {
                     <button type="button" id="timeline-new-exclusion" title="Add a new timed exclusion layer" disabled=disabled
                         on:click=move |_|timeline_layers::add_new_layer(ui, true)>"+ Exclusion"</button>
                 </div>
-                <output class="tl-timecode mono" aria-label="Timeline playhead">{move || {
-                    let t = ui.time.get();
-                    if viewport.get().tick_step_ms(fps()) < 1000 {
-                        TimelineViewport::format_tick(t, 40, fps())
-                    } else {
-                        helpers::time_label(t)
-                    }
-                }}</output>
+                <crate::player_transport::TimecodeInput
+                    ui
+                    id=Some("timeline-timecode")
+                    aria_label="Timeline playhead"
+                    class_name="tl-timecode mono"
+                    value_text=Signal::derive(move || {
+                        let t = ui.time.get();
+                        if viewport.get().tick_step_ms(fps()) < 1000 {
+                            TimelineViewport::format_tick(t, 40, fps())
+                        } else {
+                            helpers::time_label(t)
+                        }
+                    })
+                    disabled=Signal::derive(disabled)
+                />
                 <div class="ocr-timeline-zoom" role="group" aria-label="Timeline zoom (anchored at CTI)">
                     <button type="button" aria-label="Zoom timeline out" title="Zoom out anchored at CTI (-)"
                         disabled=move || viewport.get().is_fit(dur())
@@ -393,14 +400,27 @@ pub(crate) fn TimelineEditor(ui: Ui) -> impl IntoView {
                 </div>
             </div>
             <div class="ocr-timeline-workbench" id="ocr-timeline">
-                <div class="ocr-track-headers" aria-hidden="true">
-                    <div class="ocr-ruler-header">"SOURCE"</div>
-                    <div class="ocr-track-header"><b>"V1"</b><span>"Video"</span></div>
-                    <div class="ocr-track-header ocr-track-header-edit"><b>"OCR1"</b><span>"Subtitles"</span></div>
-                    <For each=region_layers key=|item|(item.id, item.start_ms, item.end_ms, item.timed) children=move |item| view! {
-                        <div class="ocr-track-header-region" class:selected=move || ui.studio.roi.get() == Some(item.id)>
-                            <b>{item.label}</b><span>{if item.timed { "Timed" } else { "Full" }}</span>
-                        </div>
+                <div class="ocr-track-headers">
+                    <div class="ocr-ruler-header" aria-hidden="true">"SOURCE"</div>
+                    <div class="ocr-track-header" aria-hidden="true"><b>"V1"</b><span>"Video"</span></div>
+                    <div class="ocr-track-header ocr-track-header-edit"
+                        data-tooltip="OCR1 is the global time scan track. Split it to skip intros/outros or invert subtitle colors.">
+                        <b>"OCR1"</b><span>"Scan window"</span>
+                    </div>
+                    <For each=region_layers key=|item|(item.id, item.start_ms, item.end_ms, item.timed) children=move |item| {
+                        let tip = if item.id.excluded {
+                            "Spatial exclusion box on the video frame (ignored during OCR)."
+                        } else if item.timed {
+                            "Spatial subtitle box active only during its trimmed time range."
+                        } else {
+                            "Spatial subtitle box active across the full video duration."
+                        };
+                        view! {
+                            <div class="ocr-track-header-region" class:selected=move || ui.studio.roi.get() == Some(item.id)
+                                data-tooltip=tip>
+                                <b>{item.label}</b><span>{if item.timed { "Box · Timed" } else { "Box · Full" }}</span>
+                            </div>
+                        }
                     }/>
                 </div>
                 <div class="ocr-timeline-scroll" id="timeline-scroll" node_ref=scroller tabindex="0"
@@ -542,8 +562,9 @@ pub(crate) fn TimelineEditor(ui: Ui) -> impl IntoView {
                             let id = item.id;
                             let label = item.label;
                             let s0 = item.start_ms.unwrap_or(0);
-                            let e0 = item.end_ms.unwrap_or(dur());
+                            let fixed_end = item.end_ms;
                             let bar_style = move || {
+                                let e0 = fixed_end.unwrap_or_else(dur);
                                 let (s, e) = gestures.displayed_region(id, s0, e0);
                                 viewport.get().span_style(s, e)
                             };
@@ -559,6 +580,7 @@ pub(crate) fn TimelineEditor(ui: Ui) -> impl IntoView {
                                             class:selected=move || ui.studio.roi.get() == Some(id)
                                             style=move || bar_style().unwrap_or_default()
                                             title=move || {
+                                                let e0 = fixed_end.unwrap_or_else(dur);
                                                 let (s, e) = gestures.displayed_region(id, s0, e0);
                                                 format!("{} ({timed_label}): {} – {} (drag to move, edges to trim)", lbl_move.get_value(), helpers::time_label(s), helpers::time_label(e))
                                             }
@@ -568,6 +590,7 @@ pub(crate) fn TimelineEditor(ui: Ui) -> impl IntoView {
                                                 disabled=disabled
                                                 on:pointerdown=move |event| gestures.begin_region(event, id, DragKind::TrimStart)></button>
                                             <span>{lbl_text.get_value()}" · "{move || {
+                                                let e0 = fixed_end.unwrap_or_else(dur);
                                                 let (s, e) = gestures.displayed_region(id, s0, e0);
                                                 format!("{}–{}", helpers::time_label(s), helpers::time_label(e))
                                             }}</span>

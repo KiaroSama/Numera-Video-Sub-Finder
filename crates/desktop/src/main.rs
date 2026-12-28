@@ -107,7 +107,7 @@ fn open_repository() -> crate::state::Result<()> {
                 "Could not open browser (ShellExecuteW code {code})"
             ));
         }
-        return Ok(());
+        Ok(())
     }
     #[cfg(target_os = "linux")]
     {
@@ -169,19 +169,8 @@ fn ui_ready(
     host.0
         .log
         .event("INFO", "DESKTOP", "phase=ui-ready-received");
+    enforce_frameless_chrome(&window, host);
     apply_window_theme(&window, host, &theme)?;
-    #[cfg(not(feature = "e2e"))]
-    if std::env::var_os("NVSF_NO_MAXIMIZE").is_none()
-        && nvsf_app::updates::preferences(&host.0.paths).is_ok_and(|p| p.start_maximized)
-    {
-        if let Err(error) = window.maximize() {
-            host.0.log.event(
-                "WARNING",
-                "DESKTOP",
-                &format!("phase=window-maximize-failed error={error}"),
-            );
-        }
-    }
     window.show().map_err(|e| {
         host.0
             .log
@@ -191,9 +180,91 @@ fn ui_ready(
     host.0
         .log
         .event("INFO", "DESKTOP", "phase=window-show-accepted");
+    #[cfg(not(feature = "e2e"))]
+    if std::env::var_os("NVSF_NO_MAXIMIZE").is_none()
+        && nvsf_app::updates::preferences(&host.0.paths).is_ok_and(|p| p.start_maximized)
+        && let Err(error) = window.maximize()
+    {
+        host.0.log.event(
+            "WARNING",
+            "DESKTOP",
+            &format!("phase=window-maximize-failed error={error}"),
+        );
+    }
+    enforce_frameless_chrome(&window, host);
     let app = window.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || updates::schedule(&app));
     Ok(())
+}
+
+fn enforce_frameless_chrome(window: &tauri::WebviewWindow, host: &Host) {
+    if let Err(error) = window.set_decorations(false) {
+        host.0.log.event(
+            "WARNING",
+            "DESKTOP",
+            &format!("phase=set-decorations-false-failed error={error}"),
+        );
+    }
+    #[cfg(windows)]
+    {
+        let native = window.clone();
+        let log = host.0.log.clone();
+        let _ = window.run_on_main_thread(move || {
+            use std::{ffi::c_void, ptr};
+            #[link(name = "user32")]
+            unsafe extern "system" {
+                fn GetWindowLongW(hwnd: *mut c_void, index: i32) -> i32;
+                fn SetWindowLongW(hwnd: *mut c_void, index: i32, new_long: i32) -> i32;
+                fn SetWindowPos(
+                    hwnd: *mut c_void,
+                    after: *mut c_void,
+                    x: i32,
+                    y: i32,
+                    cx: i32,
+                    cy: i32,
+                    flags: u32,
+                ) -> i32;
+            }
+            const GWL_STYLE: i32 = -16;
+            const WS_CAPTION: i32 = 0x00C0_0000;
+            const WS_THICKFRAME: i32 = 0x0004_0000;
+            const WS_SYSMENU: i32 = 0x0008_0000;
+            const WS_MINIMIZEBOX: i32 = 0x0002_0000;
+            const WS_MAXIMIZEBOX: i32 = 0x0001_0000;
+            const SWP_NOSIZE: u32 = 0x0001;
+            const SWP_NOMOVE: u32 = 0x0002;
+            const SWP_NOZORDER: u32 = 0x0004;
+            const SWP_NOACTIVATE: u32 = 0x0010;
+            const SWP_FRAMECHANGED: u32 = 0x0020;
+
+            let Ok(hwnd) = native.hwnd() else {
+                return;
+            };
+            let hwnd = hwnd.0;
+            // SAFETY: executed on the main UI thread for a live HWND; flags keep Aero resize/snap.
+            unsafe {
+                let style = GetWindowLongW(hwnd, GWL_STYLE);
+                let next = (style & !WS_CAPTION)
+                    | WS_THICKFRAME
+                    | WS_SYSMENU
+                    | WS_MINIMIZEBOX
+                    | WS_MAXIMIZEBOX;
+                if next != style {
+                    SetWindowLongW(hwnd, GWL_STYLE, next);
+                    SetWindowPos(
+                        hwnd,
+                        ptr::null_mut(),
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+                    );
+                    log.event("INFO", "DESKTOP", "phase=frameless-chrome-enforced");
+                }
+            }
+        });
+    }
 }
 
 fn apply_window_theme(
@@ -243,66 +314,25 @@ fn refresh_titlebar(
             len: u32,
         ) -> i32;
     }
-    #[link(name = "user32")]
-    unsafe extern "system" {
-        fn SetWindowPos(
-            hwnd: *mut c_void,
-            after: *mut c_void,
-            x: i32,
-            y: i32,
-            cx: i32,
-            cy: i32,
-            flags: u32,
-        ) -> i32;
-        fn RedrawWindow(
-            hwnd: *mut c_void,
-            rect: *const c_void,
-            region: *mut c_void,
-            flags: u32,
-        ) -> i32;
-    }
     const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
-    const SWP_NOSIZE: u32 = 0x0001;
-    const SWP_NOMOVE: u32 = 0x0002;
-    const SWP_NOZORDER: u32 = 0x0004;
-    const SWP_NOACTIVATE: u32 = 0x0010;
-    const SWP_FRAMECHANGED: u32 = 0x0020;
-    const RDW_INVALIDATE: u32 = 0x0001;
-    const RDW_UPDATENOW: u32 = 0x0100;
-    const RDW_FRAME: u32 = 0x0400;
     let hwnd = window.hwnd().map_err(|error| error.to_string())?.0;
     let use_dark = i32::from(match theme {
         Some(theme) => theme == tauri::Theme::Dark,
         None => window.theme().map_err(|error| error.to_string())? == tauri::Theme::Dark,
     });
-    // SAFETY: this is the live window on its event thread. The BOOL lives for the call;
-    // null optional pointers are valid, and no workspace lock is held during repaint.
-    let (applied, positioned, redrawn) = unsafe {
-        let applied = DwmSetWindowAttribute(
+    // Avoid SWP_FRAMECHANGED/RDW_FRAME on frameless windows: those trigger Win32
+    // to repaint native WS_CAPTION chrome over the custom title bar.
+    // SAFETY: live window on its event thread; BOOL lives for the call.
+    let applied = unsafe {
+        DwmSetWindowAttribute(
             hwnd,
             DWMWA_USE_IMMERSIVE_DARK_MODE,
             ptr::from_ref(&use_dark).cast(),
             4,
-        );
-        let positioned = SetWindowPos(
-            hwnd,
-            ptr::null_mut(),
-            0,
-            0,
-            0,
-            0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
-        );
-        let redrawn = RedrawWindow(
-            hwnd,
-            ptr::null(),
-            ptr::null_mut(),
-            RDW_FRAME | RDW_INVALIDATE | RDW_UPDATENOW,
-        );
-        (applied, positioned, redrawn)
+        )
     };
-    if applied < 0 || positioned == 0 || redrawn == 0 {
-        return Err("Windows could not refresh the native title bar theme".into());
+    if applied < 0 {
+        return Err("Windows could not refresh the window border theme".into());
     }
     Ok(())
 }
@@ -447,6 +477,9 @@ fn main() {
                     "Numera Video Sub Finder (v{})",
                     env!("CARGO_PKG_VERSION")
                 ))?;
+                if let Some(host) = app.try_state::<Host>() {
+                    enforce_frameless_chrome(&window, host.inner());
+                }
             }
             Ok(())
         })

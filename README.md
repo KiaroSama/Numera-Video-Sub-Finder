@@ -31,7 +31,7 @@ Extract burned-in subtitles from video locally, inspect each subtitle against it
 
 ## Features
 
-- **Studio workspace:** Custom frameless title bar with integrated app menu, drag/double-click maximize, and dirty-state-aware window controls; variable typography (`Inter`, `Archivo`, `Geist Mono`, `Vazirmatn`), 6-surface × 8-palette × 8-accent themes plus a custom `#RRGGBB` palette builder, scalable font size (12–18 px), a resizable external tools dock (`Select Tool`, `Region Tool`, `Hand Tool` with double-click Fit and nested `Rotate View Tool` on `Shift+R`, `Zoom Tool`, `Fit View Tool`), full-viewport 4-edge guides with default magnetic snapping, customizable guide colors, and `.nvsf` persistence, zoom (1% to 10000%), and drag-and-drop video or folder queueing.
+- **Studio workspace:** Custom frameless title bar (`decorations: false`, Win32 `WS_CAPTION` stripped) with integrated app menu, drag/double-click maximize, and dirty-state-aware window controls; static hinted FilmCraft typography (`Inter`, `JetBrains Mono`, `Vazirmatn`), OS light/dark default via `prefers-color-scheme`, 6-surface × 8-palette × 8-accent themes plus a custom `#RRGGBB` palette builder, scalable font size (12–18 px), a resizable external tools dock (`Select Tool`, `Region Tool`, `Hand Tool` with double-click Fit and press-and-hold/right-click nested `Rotate View Tool` on `Shift+R`, `Zoom Tool` with stable `Alt` cursor, `Fit View Tool`), sleek 3-zone NLE transport deck with editable timecodes, viewport-aware tooltips, full-viewport 4-edge guides with default magnetic snapping, customizable guide colors, and `.nvsf` persistence, zoom (1% to 10000%), and drag-and-drop video or folder queueing.
 - **GPU & faster OCR:** Edge-gradient + high-contrast text-mask frame gating, smart frame stride, flicker/near-duplicate stabilization, DirectML built into Windows releases (`Microsoft.ML.OnnxRuntime.DirectML 1.24.4`), and an opt-in Windows x64 CUDA 13 CLI variant (`1.31.1`) that automatically detects CUDA 13 and cuDNN 9 from `PATH`, `CUDA_PATH`, `CUDNN_PATH`, the live Registry, and standard NVIDIA install folders.
 - **Smart region suggestions & rotation:** Multi-frame text-band clustering with static corner-logo rejection and OCR verification works on horizontal and rotated frames (`--rotation-deg`).
 - **160 verified language & script packs:** Unified searchable dropdowns for both subtitle language and model packs across 123 languages plus 37 official `tessdata_best/script/` packs.
@@ -44,7 +44,7 @@ Extract burned-in subtitles from video locally, inspect each subtitle against it
 
 ## Install
 
-Download the 64-bit package for Windows or Linux (x64 or ARM64) from [GitHub Releases](https://github.com/KiaroSama/Numera-Video-Sub-Finder/releases) and verify its hash against `SHA256SUMS.txt`. See the [installation guide](docs/installation.md) for MSI, AppImage, deb, rpm, portable archives, and offline model setup.
+Download the 64-bit package for Windows or Linux (x64 or ARM64) from [GitHub Releases](https://github.com/KiaroSama/Numera-Video-Sub-Finder/releases) and verify its hash against `SHA256SUMS.txt`. Linux AppImages include embedded `.zsync` update info for AppImageUpdate. Start with the [0-to-100 user guide](docs/user-guide.md) or see the [installation guide](docs/installation.md) for MSI, AppImage, deb, rpm, portable archives, and offline model setup.
 
 Windows builds use the owner's self-signed Authenticode certificate, so SmartScreen may prompt on first launch.
 
@@ -89,7 +89,7 @@ See [agent plugins](docs/installation.md#agent-plugins) for the other 13 harness
 
 ## Docs
 
-[Tools & workflow guide](docs/tools-guide.md) · [Installation](docs/installation.md) · [Architecture](docs/architecture.md) · [Validation](docs/validation.md) · [OCR models](docs/ocr-models.md) · [Testing](docs/testing.md) · [Troubleshooting](docs/troubleshooting.md) · [CI matrix](docs/ci-matrix.md) · [References](docs/references.md)
+[User guide (0–100)](docs/user-guide.md) · [Tools & workflow guide](docs/tools-guide.md) · [Installation](docs/installation.md) · [Architecture](docs/architecture.md) · [Validation](docs/validation.md) · [OCR models](docs/ocr-models.md) · [Testing](docs/testing.md) · [Troubleshooting](docs/troubleshooting.md) · [CI matrix](docs/ci-matrix.md) · [References](docs/references.md)
 
 ## Author
 

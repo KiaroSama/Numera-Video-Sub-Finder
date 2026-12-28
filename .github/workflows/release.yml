@@ -124,7 +124,7 @@ jobs:
           pattern: desktop-*-${{ github.sha }}
           path: .ci-work/qualification
           merge-multiple: true
-      - name: Stage four-target release assets and verify checksums
+      - name: Stage four-target release assets, embed AppImage zsync info, and verify checksums
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
           SOURCE_SHA: ${{ github.sha }}
@@ -142,25 +142,78 @@ jobs:
             exit 1
           fi
           log DEBUG 'Release tag is absent or matches the verified source'
-          mkdir -p .ci-work/upload
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq zsync squashfs-tools >/dev/null
+          mkdir -p .ci-work/upload .ci-work/appimage-tools
+          curl -fsSL -o .ci-work/appimage-tools/appimagetool "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
+          curl -fsSL -o .ci-work/appimage-tools/runtime-x86_64 "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64"
+          curl -fsSL -o .ci-work/appimage-tools/runtime-aarch64 "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-aarch64"
+          chmod +x .ci-work/appimage-tools/appimagetool
           for target in windows-x64 windows-arm64 linux-x64 linux-arm64; do
             (cd ".ci-work/qualification/packages/installers/${target}" && sha256sum -c SHA256SUMS.txt)
             for f in .ci-work/qualification/packages/installers/${target}/*; do
               base=$(basename "$f")
               [ "$base" = "SHA256SUMS.txt" ] && continue
               if [[ "$base" == *.AppImage ]]; then
-                # AppImageHub linter flags filenames containing 'linux' or 'Linux'.
+                # AppImageHub forbids 'linux' in names and gh release create converts spaces to dots.
                 case "$base" in
-                  *x86_64*|*amd64*|*aarch64*|*arm64*) dest="$base" ;;
+                  *x86_64*|*amd64*|*aarch64*|*arm64*) dest="${base// /.}" ;;
                   *)
+                    clean="${base// /.}"
                     if [ "$target" = "linux-x64" ]; then
-                      dest="${base%.AppImage}-x86_64.AppImage"
+                      dest="${clean%.AppImage}-x86_64.AppImage"
                     else
-                      dest="${base%.AppImage}-aarch64.AppImage"
+                      dest="${clean%.AppImage}-aarch64.AppImage"
                     fi
                     ;;
                 esac
                 cp "$f" ".ci-work/upload/${dest}"
+                if [ "$target" = "linux-x64" ]; then
+                  rt_arch="x86_64"
+                  ai_arch="x86_64"
+                else
+                  rt_arch="aarch64"
+                  ai_arch="aarch64"
+                fi
+                zsync_pattern="$(printf '%s' "$dest" | sed -E 's/_[0-9]+\.[0-9]+\.[0-9]+_/_*_/' ).zsync"
+                # Embed gh-releases-zsync update info and emit companion .zsync beside the AppImage.
+                stage_dir="$(mktemp -d)"
+                offset="$(python3 - "$f" <<'PYEOF'
+          import struct, sys
+          path = sys.argv[1]
+          with open(path, 'rb') as fp:
+              data = fp.read()
+          e_phoff, e_shoff = struct.unpack_from('<QQ', data, 32)
+          e_phentsize, e_phnum, e_shentsize, e_shnum = struct.unpack_from('<HHHH', data, 54)
+          end = e_shoff + e_shentsize * e_shnum
+          for i in range(e_phnum):
+              p_off, _, _, p_filesz = struct.unpack_from('<QQQQ', data, e_phoff + i * e_phentsize + 8)
+              if p_off + p_filesz > end:
+                  end = p_off + p_filesz
+          if data[end:end+4] != b'hsqs':
+              pos = data.find(b'hsqs', 0x4000)
+              if pos < 0:
+                  raise SystemExit('SquashFS payload not found')
+              end = pos
+          print(end)
+          PYEOF
+          )"
+                unsquashfs -q -o "$offset" -d "$stage_dir/squashfs-root" ".ci-work/upload/${dest}"
+                rm -f ".ci-work/upload/${dest}"
+                (
+                  cd .ci-work/upload
+                  APPIMAGE_EXTRACT_AND_RUN=1 ARCH="$ai_arch" \
+                    "../appimage-tools/appimagetool" \
+                    --no-appstream \
+                    --runtime-file "../appimage-tools/runtime-${rt_arch}" \
+                    -u "gh-releases-zsync|${GITHUB_REPOSITORY/\//|}|latest|${zsync_pattern}" \
+                    "$stage_dir/squashfs-root" \
+                    "$dest"
+                )
+                test -f ".ci-work/upload/${dest}" || { log ERROR "Repacked AppImage missing: ${dest}"; exit 1; }
+                test -f ".ci-work/upload/${dest}.zsync" || { log ERROR "Companion zsync missing: ${dest}.zsync"; exit 1; }
+                rm -rf "$stage_dir"
+                log INFO "Embedded zsync update info for ${dest}"
               else
                 cp "$f" ".ci-work/upload/${target}-${base}"
               fi

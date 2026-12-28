@@ -9,6 +9,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
+name = "adler32furious"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5a7de6b57eacbfc41e2b56113b8ddc1e884ec7f65c10f8613d90923444f195bc"
+
+[[package]]
 name = "aho-corasick"
 version = "1.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -868,9 +874,9 @@ dependencies = [
 
 [[package]]
 name = "crc32fast"
-version = "1.5.2"
+version = "1.5.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "01a7799fd6b852db0e61728dde9a204c423b44d689dbd432522543614b490e78"
+checksum = "fd9ae8fcb3ea71b0b26338b4ffb13006bb175de8fd07921089a906ce7e5e6945"
 dependencies = [
  "cfg-if",
 ]
@@ -1334,12 +1340,13 @@ checksum = "1c66915cc5391097de7a2b0b972e8505aa33c0df401fd3a6811dbdb32881ba48"
 
 [[package]]
 name = "flate2"
-version = "1.1.11"
+version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "626d4928326b646e70f65ed36fc7cf9f206bdb68a0019ee7c6b4709da4e084c4"
+checksum = "975a0ab832310b6b56696e262b2e54af2f39ef6bdf51a5b82a2f559d5e3986c7"
 dependencies = [
  "crc32fast",
  "miniz_oxide 0.9.1",
+ "sirocco",
  "zlib-rs",
 ]
 
@@ -2908,7 +2915,7 @@ dependencies = [
 
 [[package]]
 name = "nvsf-app"
-version = "0.9.5"
+version = "0.9.6"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -2932,7 +2939,7 @@ dependencies = [
 
 [[package]]
 name = "nvsf-cli"
-version = "0.9.5"
+version = "0.9.6"
 dependencies = [
  "chrono",
  "clap",
@@ -2947,7 +2954,7 @@ dependencies = [
 
 [[package]]
 name = "nvsf-core"
-version = "0.9.5"
+version = "0.9.6"
 dependencies = [
  "proptest",
  "semver",
@@ -2958,7 +2965,7 @@ dependencies = [
 
 [[package]]
 name = "nvsf-desktop"
-version = "0.9.5"
+version = "0.9.6"
 dependencies = [
  "image",
  "nvsf-app",
@@ -2976,7 +2983,7 @@ dependencies = [
 
 [[package]]
 name = "nvsf-media-native"
-version = "0.9.5"
+version = "0.9.6"
 dependencies = [
  "ffmpeg-next",
  "image",
@@ -2988,7 +2995,7 @@ dependencies = [
 
 [[package]]
 name = "nvsf-ui"
-version = "0.9.5"
+version = "0.9.6"
 dependencies = [
  "gloo-timers",
  "js-sys",
@@ -3004,7 +3011,7 @@ dependencies = [
 
 [[package]]
 name = "nvsf-uninstaller"
-version = "0.9.5"
+version = "0.9.6"
 dependencies = [
  "tauri-winres",
 ]
@@ -4549,6 +4556,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
 
 [[package]]
+name = "sirocco"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fe0bb60b4d32f2b470fe03345e9595395ea33f6ae1e41d2b2d83a8d7efe03fab"
+dependencies = [
+ "adler32furious",
+ "crc32fast",
+]
+
+[[package]]
 name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5282,9 +5299,9 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 
 [[package]]
 name = "tokio"
-version = "1.55.0"
+version = "1.55.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ecb21a858e7bdbe77dd1bc4a733743458aa1264d26f127ee7de297c57de2af1e"
+checksum = "a24fcb985fb3225094813ef0a31bf46ac93c9cae3c875f0930cf111b55c347ec"
 dependencies = [
  "bytes",
  "libc",
@@ -6318,7 +6335,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.9.5"
+version = "0.9.6"
 dependencies = [
  "base64 0.23.1",
  "chrono",

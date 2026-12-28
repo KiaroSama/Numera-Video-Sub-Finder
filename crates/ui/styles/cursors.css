@@ -71,11 +71,11 @@ button.preview-empty:hover:not(:disabled) {
 button.preview-empty strong { color: var(--text-bright); font-size: 14px; }
 
 /* Larger tool icons in dock (Item 30) & pointer cursor on Fit (Item 29) */
-#tools-dock .canvas-tools button {
+#tools-dock .canvas-tools button:not(.tool-sub-disclosure) {
   min-block-size: 40px;
   border-radius: var(--radius);
 }
-#tools-dock .canvas-tools button svg {
+#tools-dock .canvas-tools button:not(.tool-sub-disclosure) svg {
   width: 22px;
   height: 22px;
   stroke-width: 1.65;

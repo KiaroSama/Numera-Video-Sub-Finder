@@ -5,7 +5,7 @@
   position: relative;
   display: grid;
   grid-template-columns: var(--sidebar-w, 168px) minmax(0, 1fr);
-  grid-template-rows: 34px minmax(0, 1fr);
+  grid-template-rows: 36px minmax(0, 1fr);
   background: var(--bg);
 }
 
@@ -14,7 +14,7 @@
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
-  height: 34px;
+  height: 36px;
   padding: 0 0 0 10px;
   gap: 6px;
   background: var(--chrome);
@@ -318,22 +318,22 @@ main { position: relative; flex: 1; min-height: 0; min-width: 0; overflow: auto;
   color: var(--text);
   margin-inline: 1px;
 }
-.canvas-tools:not(.expanded) button[data-tooltip]:is(:hover, :focus-visible)::after {
-  content: attr(data-tooltip);
-  position: absolute;
-  left: calc(100% + 10px);
-  top: 50%;
-  transform: translateY(-50%);
-  z-index: 40;
-  padding: 4px 9px;
+.studio-tooltip {
+  position: fixed;
+  z-index: 9999;
+  padding: 5px 9px;
   border-radius: var(--radius-sm);
   background: var(--chrome);
   color: var(--text-bright);
   border: 1px solid var(--border-strong);
   box-shadow: var(--shadow-md);
-  font-size: 0.85rem;
+  font-size: 0.80rem;
   font-weight: 500;
+  line-height: 1.25;
+  max-width: 320px;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   pointer-events: none;
 }
 .canvas-tools button:hover:not(:disabled) { background: var(--surface-2); color: var(--text-bright); }
@@ -610,10 +610,7 @@ progress { width: 100%; height: 6px; accent-color: var(--studio); }
   background: color-mix(in srgb, var(--surface) 95%, transparent); color: var(--text);
   border: 1px solid var(--border-strong); box-shadow: var(--shadow-md);
 }
-.frame.zoom-tool-active { cursor: zoom-in; }
-.frame.zoom-tool-active.zoom-out { cursor: zoom-out; }
-.frame.hand-tool-active { cursor: grab; }
-.frame.hand-tool-active.panning { cursor: grabbing; }
+.settings-panel, .source-panel, .sidebar, .cue-list { overscroll-behavior: contain; scrollbar-gutter: stable; }
 .zoom-tool-active .roi, .hand-tool-active .roi { pointer-events: none; }
 .zoom-hud { position: absolute; top: 8px; right: 8px; z-index: 6; padding: 3px 8px; border-radius: var(--radius-sm); background: #000b; color: #fff; border: 1px solid var(--border-strong); font-size: 0.82rem; font-weight: 600; pointer-events: none; }
 .zoom-marquee { position: absolute; z-index: 4; border: 2px dashed var(--studio); background: color-mix(in srgb, var(--studio) 14%, transparent); pointer-events: none; }
