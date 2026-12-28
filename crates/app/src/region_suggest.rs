@@ -17,7 +17,7 @@ const SIG_GRID: u32 = 8;
 const STATIC_LOGO_MAD: f32 = 7.0;
 const BAND_VERTICAL_GAP: f64 = 0.085;
 const MIN_BAND_WIDTH: f64 = 0.14;
-const MAX_RETURNED_REGIONS: usize = 2;
+const MAX_RETURNED_REGIONS: usize = 8;
 
 #[derive(Clone, Debug)]
 pub(crate) struct DetectionSample {
@@ -157,8 +157,25 @@ fn cluster_bands(samples: &[DetectionSample]) -> Result<Vec<Band>> {
                 let by1 = band.bounds.y + band.bounds.height;
                 let sy0 = s.rect.y;
                 let sy1 = s.rect.y + s.rect.height;
-                let gap = (sy0 - by1).max(by0 - sy1).max(0.0);
-                gap <= BAND_VERTICAL_GAP && (by1.max(sy1) - by0.min(sy0)) <= 0.28
+                let y_gap = (sy0 - by1).max(by0 - sy1).max(0.0);
+                let bx0 = band.bounds.x;
+                let bx1 = band.bounds.x + band.bounds.width;
+                let sx0 = s.rect.x;
+                let sx1 = s.rect.x + s.rect.width;
+                let x_gap = (sx0 - bx1).max(bx0 - sx1).max(0.0);
+                let same_moment = band.moments.contains(&s.moment);
+                let cy = (by0.min(sy0) + by1.max(sy1)) * 0.5;
+                let in_subtitle_zone = cy >= 0.62 || cy <= 0.22;
+                let max_x_gap = if same_moment {
+                    0.10
+                } else if in_subtitle_zone {
+                    0.24
+                } else {
+                    0.08
+                };
+                y_gap <= BAND_VERTICAL_GAP
+                    && x_gap <= max_x_gap
+                    && (by1.max(sy1) - by0.min(sy0)) <= 0.28
             }
         });
         if let Some(band) = matched {
@@ -289,7 +306,7 @@ pub(crate) fn rank_bands(
     let bands = cluster_bands(use_samples)?;
     let mut scored: Vec<(f64, Band)> = bands
         .into_iter()
-        .filter(|b| !b.moments.is_empty() && (b.vertical || b.bounds.width >= 0.08))
+        .filter(|b| !b.moments.is_empty() && (b.vertical || b.bounds.width >= 0.025))
         .map(|b| (score_band(&b, num_moments), b))
         .collect();
     scored.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -355,7 +372,7 @@ pub fn suggest_smart(
 
     // Verify top candidates with lightweight OCR to reject non-text shapes/walls.
     let mut verified = Vec::new();
-    for (score, band) in ranked.iter().take(6) {
+    for (score, band) in ranked.iter().take(8) {
         let Some((m_idx, sample_rect)) = band.best_sample else {
             continue;
         };
@@ -366,31 +383,34 @@ pub fn suggest_smart(
             continue;
         };
         if let Ok(rec) = ocr.recognize(&crop)
-            && rec.confidence.unwrap_or(0.0) >= 0.50
+            && rec.confidence.unwrap_or(0.0) >= 0.45
             && is_readable_subtitle_text(&rec.text)
         {
             verified.push((
-                *score * (0.7 + 0.3 * f64::from(rec.confidence.unwrap_or(0.5))),
+                *score * (0.7 + 0.3 * f64::from(rec.confidence.unwrap_or(0.45))),
                 band,
             ));
         }
     }
     verified.sort_by(|a, b| b.0.total_cmp(&a.0));
 
-    let chosen: Vec<&Band> = if !verified.is_empty() {
-        verified.into_iter().map(|(_, b)| b).collect()
+    let chosen: Vec<(f64, &Band)> = if !verified.is_empty() {
+        verified
     } else {
-        ranked.iter().map(|(_, b)| b).collect()
+        ranked.iter().map(|(s, b)| (*s, b)).collect()
     };
 
-    let top_score = ranked[0].0;
+    let top_score = chosen[0].0;
+    let num_frames = frames.len().max(1);
     let mut out = Vec::new();
-    for (idx, band) in chosen.into_iter().take(MAX_RETURNED_REGIONS).enumerate() {
-        // Only keep a secondary region if it has substantial multi-frame support.
+    for (idx, (score, band)) in chosen.into_iter().take(MAX_RETURNED_REGIONS).enumerate() {
         if idx > 0 {
-            let s = score_band(band, frames.len());
-            if band.moments.len() < 3 || s < top_score * 0.45 {
-                break;
+            let freq = band.moments.len() as f64 / num_frames as f64;
+            let persistent_non_corner =
+                !is_corner_box(band.bounds) && band.moments.len() >= 2 && freq >= 0.50;
+            let strong_secondary = band.moments.len() >= 2 && score >= top_score * 0.40;
+            if !persistent_non_corner && !strong_secondary {
+                continue;
             }
         }
         out.push(pad_band(band.bounds, band.vertical)?);
@@ -444,5 +464,29 @@ mod tests {
         }
         let ranked = rank_bands(&samples, 8).expect("ranked");
         assert!(ranked[0].1.vertical);
+    }
+
+    #[test]
+    fn preserves_three_disconnected_locations_without_collapsing_middle_pair() {
+        let mut samples = Vec::new();
+        for m in 0..3 {
+            // Left middle ("Hello"), right middle ("World"), bottom center ("16")
+            samples.push(sample(m, 0.06, 0.40, 0.12, 0.09, 180));
+            samples.push(sample(m, 0.62, 0.40, 0.13, 0.09, 180));
+            samples.push(sample(m, 0.40, 0.79, 0.06, 0.09, 180));
+        }
+        let ranked = rank_bands(&samples, 3).expect("ranked");
+        assert_eq!(ranked.len(), 3, "expected 3 separate bands, got {ranked:?}");
+        for (_, band) in &ranked {
+            let covers_left =
+                band.bounds.x <= 78.0 / 640.0 && band.bounds.x + band.bounds.width >= 78.0 / 640.0;
+            let covers_right = band.bounds.x <= 445.0 / 640.0
+                && band.bounds.x + band.bounds.width >= 445.0 / 640.0;
+            assert!(
+                !(covers_left && covers_right),
+                "collapsed separated middle pair: {:?}",
+                band.bounds
+            );
+        }
     }
 }

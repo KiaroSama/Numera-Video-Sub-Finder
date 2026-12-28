@@ -235,6 +235,15 @@ jobs:
         run: |
           & $env:CI_XTASK frontend-tools
           if ($LASTEXITCODE -ne 0) { throw 'Native Windows ARM frontend helpers failed' }
+      - name: Native Linux ARM64 wasm-bindgen helper
+        if: matrix.id == 'linux-arm64'
+        timeout-minutes: 20
+        run: |
+          $guardArgs = @('install','wasm-bindgen-cli','--version','0.2.131','--locked','--bin','wasm-bindgen','--config','profile.release.lto="off"','--config','profile.release.codegen-units=16','--root','.ci-work/tools')
+          & $env:CI_XTASK ci-guard --name linux-arm64-wasm-bindgen --wall-seconds 1200 --idle-seconds 180 --executable cargo -- @guardArgs
+          if ($LASTEXITCODE -ne 0) { throw 'Native Linux ARM64 wasm-bindgen build failed' }
+          & '.ci-work/tools/bin/wasm-bindgen' --version
+          if ($LASTEXITCODE -ne 0) { throw 'Native Linux ARM64 wasm-bindgen verification failed' }
       - name: Instrumented native GUI build
         run: |
           $ext = if ($IsWindows) { '.exe' } else { '' }
