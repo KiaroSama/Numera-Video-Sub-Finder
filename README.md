@@ -9,7 +9,7 @@
 [![Gitleaks secret scan](https://img.shields.io/github/actions/workflow/status/KiaroSama/Numera-Video-Sub-Finder/gitleaks.yml?branch=main&label=Gitleaks&style=flat-square)](https://github.com/KiaroSama/Numera-Video-Sub-Finder/actions/workflows/gitleaks.yml)
 [![License GPL-3.0-or-later](https://img.shields.io/github/license/KiaroSama/Numera-Video-Sub-Finder?style=flat-square&color=2563eb)](LICENSE)
 [![Latest Git tag](https://img.shields.io/github/v/tag/KiaroSama/Numera-Video-Sub-Finder?style=flat-square&color=059669&label=tag)](https://github.com/KiaroSama/Numera-Video-Sub-Finder/tags)
-[![Rust 1.100.1 toolchain](https://img.shields.io/badge/rust-1.100.1-8b5cf6?style=flat-square)](rust-toolchain.toml)
+[![Rust 1.101.0 toolchain](https://img.shields.io/badge/rust-1.101.0-8b5cf6?style=flat-square)](rust-toolchain.toml)
 [![Runs on Windows and Linux, x64 and ARM64](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%28x64%2C%20ARM64%29-0891b2?style=flat-square)](ci/targets.json)
 [![Install via MSI, portable archive, or CLI](https://img.shields.io/badge/install-MSI%20%7C%20Portable%20%7C%20CLI-0284c7?style=flat-square)](docs/installation.md)
 [![Project guides](https://img.shields.io/badge/docs-project%20guides-1d4ed8?style=flat-square)](docs/architecture.md)
