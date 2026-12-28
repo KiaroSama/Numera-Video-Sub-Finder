@@ -141,7 +141,19 @@ mod dom {
                 if let Ok(snap) =
                     ipc::call::<PreferencesSnapshot>("get_preferences", json!({})).await
                 {
-                    ui.set_surface(&snap.preferences.surface);
+                    let (has_saved_theme, has_saved_surface) = web_sys::window()
+                        .and_then(|w| w.local_storage().ok().flatten())
+                        .map(|s| {
+                            (
+                                s.get_item("nvsf-theme").ok().flatten().is_some(),
+                                s.get_item("nvsf-surface").ok().flatten().is_some(),
+                            )
+                        })
+                        .unwrap_or((false, false));
+                    if has_saved_surface || (!has_saved_theme && snap.preferences.surface != "dark")
+                    {
+                        ui.set_surface(&snap.preferences.surface);
+                    }
                     ui.set_palette(&snap.preferences.palette);
                     ui.set_accent(&snap.preferences.accent);
                     ui.set_font_size(snap.preferences.font_size);

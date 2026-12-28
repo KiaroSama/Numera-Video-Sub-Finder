@@ -290,7 +290,18 @@ fn listen_native(ui: Ui, drop_ready: RwSignal<bool>, initial_theme: String) {
         if let Ok(val) = ipc::call::<serde_json::Value>("get_preferences", json!({})).await
             && let Some(p) = val.get("preferences")
         {
-            if let Some(surface) = p["surface"].as_str() {
+            let (has_saved_theme, has_saved_surface) = web_sys::window()
+                .and_then(|w| w.local_storage().ok().flatten())
+                .map(|s| {
+                    (
+                        s.get_item("nvsf-theme").ok().flatten().is_some(),
+                        s.get_item("nvsf-surface").ok().flatten().is_some(),
+                    )
+                })
+                .unwrap_or((false, false));
+            if let Some(surface) = p["surface"].as_str()
+                && (has_saved_surface || (!has_saved_theme && surface != "dark"))
+            {
                 ui.set_surface(surface);
             }
             if let Some(palette) = p["palette"].as_str() {
@@ -329,6 +340,11 @@ fn listen_native(ui: Ui, drop_ready: RwSignal<bool>, initial_theme: String) {
 #[component]
 fn App(initial_theme: String) -> impl IntoView {
     let ui = Ui::new(initial_theme.clone());
+    ui.studio.surface.set(if initial_theme == "light" {
+        "light".into()
+    } else {
+        "dark".into()
+    });
     if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
         if let Ok(Some(v)) = storage.get_item("nvsf-surface") {
             ui.set_surface(&v);
