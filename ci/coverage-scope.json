@@ -94,9 +94,9 @@
     },
     {
       "path": "crates/desktop/src/preferences.rs",
-      "start": 74,
-      "end": 76,
-      "source_sha256": "d58fef88ee920cc8c359709ffcf87f47c38ce587e96ad4e48d8d25ee69ce9bc5",
+      "start": 72,
+      "end": 74,
+      "source_sha256": "edf0c1cd6217c990878879be2bd861306cb804796a68560fa9c2044f414510ff",
       "category": "native-dialog",
       "reason": "Native folder picker invocation for preferences directory overrides only.",
       "acceptance": "OPEN: native folder selection/cancellation preserving previous directory preferences."
