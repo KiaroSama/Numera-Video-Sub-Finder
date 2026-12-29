@@ -103,6 +103,14 @@ fn box_iou_1d(a0: f64, a1: f64, b0: f64, b1: f64) -> f64 {
     inter / min_len
 }
 
+fn horizontal_overlap_ratio(a: Rect, b: Rect) -> f64 {
+    let ix0 = a.x.max(b.x);
+    let ix1 = (a.x + a.width).min(b.x + b.width);
+    let inter = (ix1 - ix0).max(0.0);
+    let min_w = a.width.min(b.width).max(1e-6);
+    inter / min_w
+}
+
 fn overlap_min_area(a: Rect, b: Rect) -> f64 {
     let ix0 = a.x.max(b.x);
     let iy0 = a.y.max(b.y);
@@ -182,9 +190,8 @@ fn trimmed_bounds(rects: &[Rect], fallback: Rect, vertical: bool) -> Result<Rect
     bottoms.sort_by(f64::total_cmp);
     let l = percentile_sorted(&lefts, 0.10).clamp(0.0, 0.98);
     let r = percentile_sorted(&rights, 0.90).clamp(l + 0.02, 1.0);
-    // Use p05..p95 vertically so thin bottom-edge subtitles are not clipped.
-    let t = percentile_sorted(&tops, 0.05).clamp(0.0, 0.98);
-    let b = percentile_sorted(&bottoms, 0.95).clamp(t + 0.02, 1.0);
+    let t = percentile_sorted(&tops, 0.10).clamp(0.0, 0.98);
+    let b = percentile_sorted(&bottoms, 0.90).clamp(t + 0.02, 1.0);
     Ok(Rect::new(l, t, r - l, b - t)?)
 }
 
@@ -315,6 +322,8 @@ fn score_band(band: &Band, num_moments: usize) -> f64 {
     };
     let zone_score = if band.vertical {
         1.2
+    } else if cy >= 0.84 {
+        1.85
     } else if cy >= 0.78 {
         1.75
     } else if cy >= 0.68 {
@@ -419,9 +428,18 @@ fn select_final_regions(
                 let cy = band.bounds.y + band.bounds.height * 0.5;
                 let in_mid_clutter = !band.vertical && cy > 0.22 && cy < 0.74;
                 let off_center = !band.vertical && (cx - 0.5).abs() > 0.16;
+                let stacked_lower_band = !band.vertical
+                    && cy > 0.62
+                    && kept.iter().any(|(existing, vert)| {
+                        let ecy = existing.y + existing.height * 0.5;
+                        !*vert
+                            && ecy > 0.62
+                            && horizontal_overlap_ratio(*existing, candidate) >= 0.40
+                    });
                 !is_watermark_candidate(band.bounds)
                     && !in_mid_clutter
                     && !off_center
+                    && !stacked_lower_band
                     && band.moments.len() >= 3
                     && band_change_ratio(band) >= 0.40
                     && score >= top_score * 0.55
