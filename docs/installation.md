@@ -139,7 +139,7 @@ Use **Save** or **Save As** after loading a video to store its setup as a `.nvsf
 
 ## Agent plugins
 
-Install `nvsf` v0.9.7 first and make it available on the agent host's `PATH`. Windows MSI installs add the install directory to your user `PATH`, and every release package ships `Numera-Video-Sub-Finder-cli` alongside an `nvsf` terminal wrapper (`nvsf.cmd` on Windows, `nvsf` on Linux). These plugins share the same CLI skill; none needs an MCP server. Use a published tag or a checked-out source tree that contains the manifests.
+Install `nvsf` v0.9.8 first and make it available on the agent host's `PATH`. Windows MSI installs add the install directory to your user `PATH`, and every release package ships `Numera-Video-Sub-Finder-cli` alongside an `nvsf` terminal wrapper (`nvsf.cmd` on Windows, `nvsf` on Linux). These plugins share the same CLI skill; none needs an MCP server. Use a published tag or a checked-out source tree that contains the manifests.
 
 | Host | Installation |
 | --- | --- |

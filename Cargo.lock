@@ -2915,7 +2915,7 @@ dependencies = [
 
 [[package]]
 name = "nvsf-app"
-version = "0.9.7"
+version = "0.9.8"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -2939,7 +2939,7 @@ dependencies = [
 
 [[package]]
 name = "nvsf-cli"
-version = "0.9.7"
+version = "0.9.8"
 dependencies = [
  "chrono",
  "clap",
@@ -2954,7 +2954,7 @@ dependencies = [
 
 [[package]]
 name = "nvsf-core"
-version = "0.9.7"
+version = "0.9.8"
 dependencies = [
  "proptest",
  "semver",
@@ -2965,7 +2965,7 @@ dependencies = [
 
 [[package]]
 name = "nvsf-desktop"
-version = "0.9.7"
+version = "0.9.8"
 dependencies = [
  "image",
  "nvsf-app",
@@ -2983,7 +2983,7 @@ dependencies = [
 
 [[package]]
 name = "nvsf-media-native"
-version = "0.9.7"
+version = "0.9.8"
 dependencies = [
  "ffmpeg-next",
  "image",
@@ -2995,7 +2995,7 @@ dependencies = [
 
 [[package]]
 name = "nvsf-ui"
-version = "0.9.7"
+version = "0.9.8"
 dependencies = [
  "gloo-timers",
  "js-sys",
@@ -3011,7 +3011,7 @@ dependencies = [
 
 [[package]]
 name = "nvsf-uninstaller"
-version = "0.9.7"
+version = "0.9.8"
 dependencies = [
  "tauri-winres",
 ]
@@ -6335,7 +6335,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.9.7"
+version = "0.9.8"
 dependencies = [
  "base64 0.23.1",
  "chrono",

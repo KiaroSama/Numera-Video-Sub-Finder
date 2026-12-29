@@ -1,6 +1,6 @@
 # Numera Video Sub Finder User Guide (0 to 100)
 
-This guide walks through every part of Numera Video Sub Finder v0.9.7, from installing the app and setting up GPU acceleration to drawing subtitle regions, editing the timeline, reviewing OCR output, exporting files, and automating batch jobs from the terminal.
+This guide walks through every part of Numera Video Sub Finder v0.9.8, from installing the app and setting up GPU acceleration to drawing subtitle regions, editing the timeline, reviewing OCR output, exporting files, and automating batch jobs from the terminal.
 
 ## 1. What the app does
 
@@ -25,7 +25,7 @@ Numera Video Sub Finder extracts burned-in (hardcoded) subtitles from video file
 - **Portable archive (`.zip`):** Extract anywhere and run `numera-video-sub-finder.exe` (GUI) or `Numera-Video-Sub-Finder-cli.exe` / `nvsf.cmd` (CLI).
 
 ### Linux
-- **AppImage:** Download `Numera.Video.Sub.Finder_0.9.7_amd64.AppImage` (or `aarch64`), run `chmod +x`, and launch. Built-in update info and matching `.zsync` files work with **AppImageUpdate** for delta updates.
+- **AppImage:** Download `Numera.Video.Sub.Finder_0.9.8_amd64.AppImage` (or `aarch64`), run `chmod +x`, and launch. Built-in update info and matching `.zsync` files work with **AppImageUpdate** for delta updates.
 - **Packages & tarball:** `.deb`, `.rpm`, and `.tar.gz` archives are published alongside checksums in `SHA256SUMS.txt`.
 
 ### Terminal command (`nvsf`)
@@ -63,7 +63,7 @@ Press `Ctrl+R` to show rulers (click the corner unit button to cycle `px`, `mm`,
 
 ## 7. Automatic region suggestion
 
-Click **Suggest subtitle regions** in the Extract inspector. The detector samples up to 16 downscaled frames across the video (`5%–95%`) with a wall-time budget so long 720p videos finish cleanly, filters static corner logos, tall broadcast channel bugs, and wide top-edge banners, clusters subtitle bands with trimmed percentile bounds (`p10..p90` horizontal, `p05..p95` vertical), drops overlapping or off-center clutter boxes, verifies top candidates with OCR, and selects `R1` automatically so you can inspect or adjust its handles immediately.
+Click **Suggest subtitle regions** in the Extract inspector. The detector samples up to 16 downscaled frames across the video (`5%–95%`) within a wall-time budget so long 720p videos finish cleanly, filters static corner logos, tall broadcast channel bugs, and wide top-edge banners, clusters horizontal and vertical bands with per-moment coverage-histogram bounds, merges stacked lower-zone lines into one box, drops overlapping or off-center clutter, verifies top candidates with up to two subtitle-shaped OCR crops per band, and selects `R1` automatically so you can inspect or adjust its handles immediately.
 
 ## 8. Player transport & editable timecodes
 
