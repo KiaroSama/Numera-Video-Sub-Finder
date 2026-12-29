@@ -354,7 +354,13 @@ impl Gestures {
                 return false;
             }
             self.razor_consumed_ms.set(now);
-            let snapped = self.razor_snap_time(client_x).unwrap_or(start_ms);
+            let seg_bounds = self
+                .ui
+                .config
+                .with_untracked(|c| c.timeline.get(index).map(|s| (s.start_ms, s.end_ms)));
+            let snapped = self
+                .razor_snap_time_within(client_x, seg_bounds)
+                .unwrap_or(start_ms);
             self.split(index, snapped);
             return false;
         }
@@ -434,9 +440,15 @@ impl Gestures {
         })));
     }
 
-    /// Computes the snapped cut timestamp (ms) for Razor mode.
-    /// Always snaps within 8 px of the CTI; also snaps to clip edges when `snap` is enabled.
+    /// Computes the snapped cut timestamp (ms) for Razor mode preview.
     pub(crate) fn razor_snap_time(self, client_x: i32) -> Option<u64> {
+        self.razor_snap_time_within(client_x, None)
+    }
+
+    /// Computes the snapped cut timestamp (ms) for Razor mode.
+    /// Always snaps within 8 px of the CTI when strictly inside `bounds`;
+    /// never snaps a razor cut onto the clicked clip's own start/end edge.
+    fn razor_snap_time_within(self, client_x: i32, bounds: Option<(u64, u64)>) -> Option<u64> {
         let el = self.bounds.get_untracked()?;
         let rect = el.get_bounding_client_rect();
         if rect.width() <= 0.0 {
@@ -448,12 +460,13 @@ impl Gestures {
         let raw_ms = vp.pct_to_time(frac, dur);
         let px_per_ms = rect.width() / (vp.span_ms.max(1) as f64);
         let threshold_ms = (8.0 / px_per_ms.max(1e-6)).ceil() as u64;
+        let strictly_inside = |t: u64| bounds.is_none_or(|(s, e)| t > s && t < e);
 
         let cti = self.ui.time.get_untracked();
-        if raw_ms.abs_diff(cti) <= threshold_ms {
+        if raw_ms.abs_diff(cti) <= threshold_ms && strictly_inside(cti) {
             return Some(cti);
         }
-        if self.snap.get_untracked() {
+        if self.snap.get_untracked() && bounds.is_none() {
             let mut best: Option<(u64, u64)> = None;
             self.ui.config.with_untracked(|cfg| {
                 for seg in &cfg.timeline {
@@ -495,7 +508,7 @@ impl Gestures {
             .get_untracked()
             .unwrap_or(dur)
             .min(dur);
-        let Some(at_ms) = self.razor_snap_time(client_x) else {
+        let Some(at_ms) = self.razor_snap_time_within(client_x, Some((start_ms, end_ms))) else {
             return;
         };
         if at_ms <= start_ms || at_ms >= end_ms {
