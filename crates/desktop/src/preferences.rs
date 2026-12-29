@@ -49,12 +49,13 @@ pub async fn save_preferences(
         paths
             .save_preferences(&preferences)
             .map_err(|e| e.to_string())?;
+        nvsf_app::gpu_paths::sync_app_gpu_preferences(preferences.prefer_high_performance_gpu);
         host.0.log.event(
             "INFO",
             "PREFERENCES",
             &format!(
-                "Saved preferences accent={} gpu_decode={}",
-                preferences.accent, preferences.gpu_decode
+                "Saved preferences accent={} gpu_decode={} high_perf_gpu={}",
+                preferences.accent, preferences.gpu_decode, preferences.prefer_high_performance_gpu
             ),
         );
         Ok(snapshot(&host))
@@ -117,6 +118,7 @@ mod tests {
             palette: "nord".into(),
             font_size: 15,
             gpu_decode: false,
+            prefer_high_performance_gpu: true,
             projects_dir: Some(projects_override.to_string_lossy().into_owned()),
             temp_dir: Some(temp_override.to_string_lossy().into_owned()),
             cache_dir: Some(cache_override.to_string_lossy().into_owned()),

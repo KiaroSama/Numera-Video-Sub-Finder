@@ -41,7 +41,7 @@ Every subtitle region (`R1..R8`) and exclusion (`E1..E32`) supports an optional 
 
 Open **Edit → Preferences…** (`Ctrl+,`) to configure the 2-column workspace dialog:
 
-- **Appearance:** Choose from 6 surfaces (`Obsidian`, `Midnight`, `Dark`, `Slate`, `Silver`, `Light`), 8 palettes (`Graphite`, `Nord`, `Tokyo Night`, `Catppuccin`, `Dracula`, `Rosé Pine`, `Warm`, `High Contrast`) plus a custom `#RRGGBB` palette builder, 8 WCAG AA accents (`Crimson`, `Cobalt`, `Emerald`, `Amber`, `Violet`, `Cyan`, `Coral`, `Gold`), and adjustable UI font size (`12–18 px`) backed by static hinted FilmCraft fonts (`Inter`, `JetBrains Mono`, `Vazirmatn`). Defaults follow your OS light/dark theme on first launch.
+- **Appearance:** Choose from 6 surfaces (`Obsidian`, `Midnight`, `Dark`, `Slate`, `Silver`, `Light`), 8 palettes (`Graphite`, `Nord`, `Tokyo Night`, `Catppuccin`, `Dracula`, `Rosé Pine`, `Warm`, `High Contrast`) plus a custom `#RRGGBB` palette builder, 8 WCAG AA accents (`Crimson`, `Cobalt`, `Emerald`, `Amber`, `Violet`, `Cyan`, `Coral`, `Gold`), and adjustable UI font size (`12–18 px`) backed by static hinted fonts (`Inter`, `JetBrains Mono`, `Vazirmatn`). Defaults follow your OS light/dark theme on first launch.
 - **Workspace & Guides:** Toggle **Start maximized**, **Snap to guides**, **Follow CTI during playback**, and the default ruler unit.
 - **Folders & Cache:** Set default folders for Projects, Temp, Preview & Cache, and Exports (displayed without Windows `\\?\` prefixes), reset to portable defaults, or clear temp & cache files.
 - **GPU & Performance:** Toggle hardware video decoding (CUDA/NVDEC/D3D11VA/VideoToolbox/VAAPI; animated GIF, APNG, and WebP always decode on CPU for frame accuracy) and strict GPU verification for OCR extraction.

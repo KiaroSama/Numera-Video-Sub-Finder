@@ -645,6 +645,7 @@ fn v092_formats_cache_preferences_regions_and_language_remove_end_to_end() {
     let jr: Value = serde_json::from_slice(&preset.stdout).expect("prefs reset json");
     assert_eq!(jr["accent"], "crimson");
     assert_eq!(jr["gpu_decode"], true);
+    assert_eq!(jr["prefer_high_performance_gpu"], true);
     assert!(jr["projects_dir"].is_null());
 
     // project regions reads timed regions and exclusions cleanly.

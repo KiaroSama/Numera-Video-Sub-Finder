@@ -140,6 +140,9 @@
                     <RegistryValue Name="InstallDir" Type="string" Value="[INSTALLDIR]" KeyPath="yes" />
                 </RegistryKey>
                 <Environment Id="NVSF_CLI_PATH" Name="PATH" Value="[INSTALLDIR]" Permanent="no" Part="last" Action="set" System="no" />
+                <RemoveRegistryValue Id="RemoveGpuPrefMain" Root="HKCU" Key="Software\Microsoft\DirectX\UserGpuPreferences" Name="[INSTALLDIR]numera-video-sub-finder.exe" />
+                <RemoveRegistryValue Id="RemoveGpuPrefDisplay" Root="HKCU" Key="Software\Microsoft\DirectX\UserGpuPreferences" Name="[INSTALLDIR]Numera Video Sub Finder.exe" />
+                <RemoveRegistryValue Id="RemoveGpuPrefCli" Root="HKCU" Key="Software\Microsoft\DirectX\UserGpuPreferences" Name="[INSTALLDIR]Numera-Video-Sub-Finder-cli.exe" />
                 <!-- Change the Root to HKCU for perUser installations -->
                 {{#each deep_link_protocols as |protocol| ~}}
                 <RegistryKey Root="HKLM" Key="Software\Classes\\{{protocol}}">

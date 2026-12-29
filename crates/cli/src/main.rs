@@ -1,3 +1,16 @@
+// Signal hybrid-GPU drivers (NVIDIA Optimus / AMD PowerXpress) to prefer the discrete GPU.
+#[cfg(windows)]
+#[unsafe(no_mangle)]
+#[used]
+#[allow(non_upper_case_globals)]
+pub static NvOptimusEnablement: u32 = 1;
+
+#[cfg(windows)]
+#[unsafe(no_mangle)]
+#[used]
+#[allow(non_upper_case_globals)]
+pub static AmdPowerXpressRequestHighPerformance: i32 = 1;
+
 mod bulk;
 mod cli;
 mod frame_overlay;

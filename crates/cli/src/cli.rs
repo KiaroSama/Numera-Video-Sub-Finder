@@ -580,6 +580,8 @@ pub(crate) enum PreferencesCommand {
         #[arg(long)]
         gpu_decode: Option<bool>,
         #[arg(long)]
+        prefer_high_performance_gpu: Option<bool>,
+        #[arg(long)]
         custom_bg: Option<String>,
         #[arg(long)]
         custom_surface: Option<String>,

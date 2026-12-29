@@ -51,6 +51,7 @@ fn print_preferences_json(
             "cache_dir": prefs.cache_dir,
             "exports_dir": prefs.exports_dir,
             "gpu_decode": prefs.gpu_decode,
+            "prefer_high_performance_gpu": prefs.prefer_high_performance_gpu,
             "data_root": nvsf_app::paths::display_path(&paths.root),
         }))?
     );
@@ -79,7 +80,9 @@ pub(crate) fn run_preferences(paths: &Paths, command: PreferencesCommand) -> Res
             prefs.timeline_follow_cti = true;
             prefs.start_maximized = true;
             prefs.gpu_decode = true;
+            prefs.prefer_high_performance_gpu = true;
             updates::save_preferences(paths, &prefs)?;
+            nvsf_app::gpu_paths::sync_app_gpu_preferences(true);
             print_preferences_json(paths, &prefs)
         }
         PreferencesCommand::Set {
@@ -99,6 +102,7 @@ pub(crate) fn run_preferences(paths: &Paths, command: PreferencesCommand) -> Res
             cache_dir,
             exports_dir,
             gpu_decode,
+            prefer_high_performance_gpu,
             custom_bg,
             custom_surface,
             custom_text,
@@ -120,6 +124,7 @@ pub(crate) fn run_preferences(paths: &Paths, command: PreferencesCommand) -> Res
                 && cache_dir.is_none()
                 && exports_dir.is_none()
                 && gpu_decode.is_none()
+                && prefer_high_performance_gpu.is_none()
                 && custom_bg.is_none()
                 && custom_surface.is_none()
                 && custom_text.is_none()
@@ -177,6 +182,10 @@ pub(crate) fn run_preferences(paths: &Paths, command: PreferencesCommand) -> Res
             }
             if let Some(value) = gpu_decode {
                 prefs.gpu_decode = value;
+            }
+            if let Some(value) = prefer_high_performance_gpu {
+                prefs.prefer_high_performance_gpu = value;
+                nvsf_app::gpu_paths::sync_app_gpu_preferences(value);
             }
             if custom_bg.is_some()
                 || custom_surface.is_some()

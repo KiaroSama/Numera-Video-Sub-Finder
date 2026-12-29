@@ -294,7 +294,7 @@ pub fn supervise(
             }
             if Instant::now() >= deadline {
                 return Err(fail(format!(
-                    "Native request exceeded{wall_seconds}s wall deadline"
+                    "Native request exceeded {wall_seconds}s wall deadline"
                 )));
             }
             if matches!(request.operation, Operation::Visual { .. })

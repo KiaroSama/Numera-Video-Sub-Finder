@@ -130,6 +130,7 @@ mod windows {
             len: u32,
         ) -> i32;
         fn RegDeleteTreeW(key: HKey, subkey: *const u16) -> i32;
+        fn RegDeleteValueW(key: HKey, name: *const u16) -> i32;
         #[rustfmt::skip]
         fn RegEnumKeyExW(
             key: HKey,
@@ -288,6 +289,72 @@ mod windows {
         let _ = fs::remove_file(SHARED_ICON);
     }
 
+    fn remove_gpu_preferences(dir: &Path) {
+        const KEY_READ_WRITE: u32 = 0x20019 | 0x0002;
+        const GPU_PREFS_KEY: &str = r"Software\Microsoft\DirectX\UserGpuPreferences";
+        const PREF_VALUE: &str = "GpuPreference=2;";
+        let mut handle: HKey = ptr::null_mut();
+        // SAFETY: subkey is NUL-terminated UTF-16; handle is closed below.
+        unsafe {
+            if RegOpenKeyExW(
+                HKCU,
+                wide(GPU_PREFS_KEY).as_ptr(),
+                0,
+                KEY_READ_WRITE,
+                &mut handle,
+            ) != 0
+            {
+                return;
+            }
+            for exe_name in [
+                "Numera Video Sub Finder.exe",
+                "Numera-Video-Sub-Finder-cli.exe",
+            ] {
+                let path = dir.join(exe_name);
+                let val_name = path.to_string_lossy();
+                let val_name = val_name.strip_prefix(r"\\?\").unwrap_or(&val_name);
+                let vn = wide(val_name);
+                let mut kind: u32 = 0;
+                let mut size: u32 = 0;
+                if RegQueryValueExW(
+                    handle,
+                    vn.as_ptr(),
+                    ptr::null_mut(),
+                    &mut kind,
+                    ptr::null_mut(),
+                    &mut size,
+                ) == 0
+                    && kind == 1
+                    && size > 0
+                    && size <= 256
+                {
+                    let mut buf = vec![0u8; size as usize];
+                    if RegQueryValueExW(
+                        handle,
+                        vn.as_ptr(),
+                        ptr::null_mut(),
+                        &mut kind,
+                        buf.as_mut_ptr(),
+                        &mut size,
+                    ) == 0
+                    {
+                        let units: Vec<u16> = buf[..(size as usize)]
+                            .as_chunks::<2>()
+                            .0
+                            .iter()
+                            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                            .collect();
+                        let end = units.iter().position(|&c| c == 0).unwrap_or(units.len());
+                        if String::from_utf16_lossy(&units[..end]) == PREF_VALUE {
+                            let _ = RegDeleteValueW(handle, vn.as_ptr());
+                        }
+                    }
+                }
+            }
+            RegCloseKey(handle);
+        }
+    }
+
     fn unregister_standalone() {
         // SAFETY: subkey is NUL-terminated UTF-16.
         unsafe {
@@ -369,6 +436,7 @@ mod windows {
             match started {
                 Ok(status) if status.success() => {
                     unregister_standalone();
+                    remove_gpu_preferences(install_dir);
                     remove_leftover_shortcuts();
                     return std::process::ExitCode::SUCCESS;
                 }
@@ -401,6 +469,7 @@ mod windows {
             }
         }
         unregister_standalone();
+        remove_gpu_preferences(install_dir);
         remove_leftover_shortcuts();
         let cmd = build_standalone_uninstall_cmd(install_dir);
         if let Ok(sys) = system_directory() {

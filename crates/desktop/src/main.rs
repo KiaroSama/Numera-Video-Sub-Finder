@@ -1,5 +1,18 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+// Signal hybrid-GPU drivers (NVIDIA Optimus / AMD PowerXpress) to prefer the discrete GPU.
+#[cfg(windows)]
+#[unsafe(no_mangle)]
+#[used]
+#[allow(non_upper_case_globals)]
+pub static NvOptimusEnablement: u32 = 1;
+
+#[cfg(windows)]
+#[unsafe(no_mangle)]
+#[used]
+#[allow(non_upper_case_globals)]
+pub static AmdPowerXpressRequestHighPerformance: i32 = 1;
+
 mod close;
 #[cfg(test)]
 mod command_tests;
@@ -33,6 +46,20 @@ mod visual_retry;
 
 use state::Host;
 use tauri::{Emitter, Manager};
+
+#[tauri::command]
+fn log_graphics_renderer(host: tauri::State<'_, Host>, renderer: String) {
+    let clean: String = renderer
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(200)
+        .collect();
+    if !clean.trim().is_empty() {
+        host.0
+            .log
+            .event("INFO", "GPU", &format!("WebGL renderer={clean}"));
+    }
+}
 
 #[tauri::command]
 fn set_unsaved(
@@ -457,6 +484,10 @@ fn main() {
             }
             // Portable packages retain sibling/managed runtime resolution;
             // doctor still validates the selected runtime files.
+            let startup_prefs = nvsf_app::updates::preferences(&paths).unwrap_or_default();
+            nvsf_app::gpu_paths::sync_app_gpu_preferences(
+                startup_prefs.prefer_high_performance_gpu,
+            );
             let host = Host::new(paths, setup_log.clone());
             *state::lock(&host.0.startup_project)? = startup_project;
             if !app.manage(host.0.project_files.clone()) || !app.manage(host) {
@@ -551,6 +582,7 @@ fn main() {
             model_manager::export_model,
             jobs::doctor,
             runtime_manager::repair_runtimes,
+            log_graphics_renderer,
             recognition::suggest_regions,
             recognition::recognize_cue,
             recognition::cue_evidence,

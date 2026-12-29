@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-language-catalog"
+description = "Enables the language_catalog command without any pre-configured scope."
+commands.allow = ["language_catalog"]
+
+[[permission]]
+identifier = "deny-language-catalog"
+description = "Denies the language_catalog command without any pre-configured scope."
+commands.deny = ["language_catalog"]

@@ -215,7 +215,8 @@ jobs:
                 rm -rf "$stage_dir"
                 log INFO "Embedded zsync update info for ${dest}"
               else
-                cp "$f" ".ci-work/upload/${target}-${base}"
+                # Match GitHub Releases space-to-dot renaming so SHA256SUMS.txt matches downloaded names.
+                cp "$f" ".ci-work/upload/${target}-${base// /.}"
               fi
             done
           done

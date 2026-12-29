@@ -289,6 +289,7 @@ pub fn validate(cli: &Cli) -> Result<()> {
                 cache_dir,
                 exports_dir,
                 gpu_decode,
+                prefer_high_performance_gpu,
                 custom_bg,
                 custom_surface,
                 custom_text,
@@ -310,6 +311,7 @@ pub fn validate(cli: &Cli) -> Result<()> {
                     && cache_dir.is_none()
                     && exports_dir.is_none()
                     && gpu_decode.is_none()
+                    && prefer_high_performance_gpu.is_none()
                     && custom_bg.is_none()
                     && custom_surface.is_none()
                     && custom_text.is_none()

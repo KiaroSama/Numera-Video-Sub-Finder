@@ -1,6 +1,6 @@
 # Numera Video Sub Finder User Guide (0 to 100)
 
-This guide walks through every part of Numera Video Sub Finder v0.9.6, from installing the app and setting up GPU acceleration to drawing subtitle regions, editing the timeline, reviewing OCR output, exporting files, and automating batch jobs from the terminal.
+This guide walks through every part of Numera Video Sub Finder v0.9.7, from installing the app and setting up GPU acceleration to drawing subtitle regions, editing the timeline, reviewing OCR output, exporting files, and automating batch jobs from the terminal.
 
 ## 1. What the app does
 
@@ -25,7 +25,7 @@ Numera Video Sub Finder extracts burned-in (hardcoded) subtitles from video file
 - **Portable archive (`.zip`):** Extract anywhere and run `numera-video-sub-finder.exe` (GUI) or `Numera-Video-Sub-Finder-cli.exe` / `nvsf.cmd` (CLI).
 
 ### Linux
-- **AppImage:** Download `Numera.Video.Sub.Finder_0.9.6_amd64.AppImage` (or `aarch64`), run `chmod +x`, and launch. Built-in update info and matching `.zsync` files work with **AppImageUpdate** for delta updates.
+- **AppImage:** Download `Numera.Video.Sub.Finder_0.9.7_amd64.AppImage` (or `aarch64`), run `chmod +x`, and launch. Built-in update info and matching `.zsync` files work with **AppImageUpdate** for delta updates.
 - **Packages & tarball:** `.deb`, `.rpm`, and `.tar.gz` archives are published alongside checksums in `SHA256SUMS.txt`.
 
 ### Terminal command (`nvsf`)
@@ -37,8 +37,10 @@ The window opens maximized by default with a custom frameless title bar (`File`,
 
 Open **Edit → Preferences…** (`Ctrl+,`) to customize:
 - **Surfaces:** `Obsidian`, `Midnight`, `Dark`, `Slate`, `Silver`, `Light`.
-- **Palettes:** `Graphite`, `Nord`, `Tokyo Night`, `Catppuccin`, `Dracula`, `Rosé Pine`, `Warm`, `High Contrast`, or your own `#RRGGBB` custom palette.
-- **Accents & font size:** 8 WCAG AA accents and scalable UI font size (`12–18 px`) backed by static hinted FilmCraft typography (`Inter`, `JetBrains Mono`, `Vazirmatn`).
+- **Palettes:** `Graphite`, `Nord`, `Tokyo Night`, `Catppuccin`, `Dracula`, `Rosé Pine`, `Warm`, `High Contrast`, or **Custom Hex** (the `#RRGGBB` color pickers appear only when **Custom Hex** is selected).
+- **Accents & font size:** 8 WCAG AA accents and scalable UI font size (`12–18 px`) backed by static hinted typography (`Inter`, `JetBrains Mono`, `Vazirmatn`).
+- **Discard changes:** Editing settings shows **Discard changes** beside **Save changes** so you can revert live previews in the current session without touching saved defaults. Closing the dialog or pressing `Esc` with unsaved edits reverts the preview automatically.
+- **GPU preference:** Toggle **Prefer the high-performance discrete GPU (Windows)** under **GPU & Performance** (synced with `nvsf preferences set --prefer-high-performance-gpu true|false`). Note: because the desktop window uses WebView2 (`msedgewebview2.exe`), NVIDIA's automatic game overlay may not pop up even when OCR and video decoding run on the RTX GPU. Check **Help → About** to see the active `Graphics:` renderer.
 - **Guides:** Toggle magnetic snapping (`Snap to Guides`, on by default) and choose custom guide colors. Guides save directly inside `.nvsf` projects.
 
 ## 5. Opening a video & protecting work
@@ -52,8 +54,8 @@ Open **Edit → Preferences…** (`Ctrl+,`) to customize:
 The left tools rail can be resized (`48–168 px`) and supports keyboard arrow navigation:
 - **Select Tool (`V`):** Move, resize, and select existing `R`/`E` boxes. Hold `Shift` to lock aspect ratio or `Alt` to resize from center.
 - **Region Tool (`R`):** Drag directly on the video frame to draw a new subtitle box (or an exclusion box when Exclusion mode is enabled).
-- **Hand Tool (`H`) & Rotate View Tool (`Shift+R`):** Pan across zoomed frames with Hand Tool. Double-click Hand Tool (or the canvas with Hand active) to Fit View. **Hold down** on the Hand button for `300 ms`, right-click it, or click the small corner triangle to switch to **Rotate View Tool**, rotate tilted/vertical subtitle videos cleanly, and double-click to reset to `0°`.
-- **Zoom Tool (`Z`):** Click to zoom in (`1%` to `10000%`), drag horizontally for Scrubby Zoom, or hold `Alt` to zoom out without losing the cursor.
+- **Hand Tool (`H`) & Rotate View Tool (`Shift+R`):** Pan across zoomed frames with Hand Tool. Double-click Hand Tool (or the canvas with Hand active) to Fit View. **Hold down** on the Hand button for `300 ms`, right-click it, or click the small corner triangle inside the button to open the flyout and switch to **Rotate View Tool** (rotate tilted/vertical subtitle videos cleanly; double-click to reset to `0°`). Tooltips pause for `600 ms` on hover, hand off immediately when moving across adjacent controls, and stay hidden while a flyout is open.
+- **Zoom Tool (`Z`):** Click to zoom in (`1%` to `10000%`), drag horizontally for Scrubby Zoom, or hold `Alt` to zoom out without losing the cursor. Double-click the **Zoom** dropdown (or press `F2`) to type an exact percentage (`250`, `250%`, `12.5`, or `fit`).
 - **Fit View Tool (`Ctrl+0`):** Reset zoom and pan to frame the entire video.
 
 ### Rulers & 4-edge magnetic guides
@@ -61,18 +63,19 @@ Press `Ctrl+R` to show rulers (click the corner unit button to cycle `px`, `mm`,
 
 ## 7. Automatic region suggestion
 
-Click **Suggest subtitle regions** in the Extract inspector. The detector samples 16 frames across the video (`5%–95%`), strips static corner logos and tall broadcast channel bugs, clusters text with trimmed percentile bounds (`p10..p90`), removes overlapping duplicate bands, and verifies the top candidates with OCR. Review the proposed boxes and tweak edges if your source has unusual layout changes.
+Click **Suggest subtitle regions** in the Extract inspector. The detector samples up to 16 downscaled frames across the video (`5%–95%`) with a wall-time budget so long 720p videos finish cleanly, filters static corner logos, tall broadcast channel bugs, and wide top-edge banners, clusters subtitle bands with trimmed percentile bounds (`p10..p90` horizontal, `p05..p95` vertical), drops overlapping or off-center clutter boxes, verifies top candidates with OCR, and selects `R1` automatically so you can inspect or adjust its handles immediately.
 
 ## 8. Player transport & editable timecodes
 
-- **Sleek 3-zone transport deck:** Left holds **Mark In (`[ In` / `I`)** and **Mark Out (`Out ]` / `O`)**; center holds `-10s`, `-1s`, Previous Frame, Play/Pause (`Space`), Stop (`S`), Next Frame, `+1s`, and `+10s`; right holds Mute (`M`), Volume slider, and Speed selector.
+- **Raised two-row transport deck:** Scrub row on top with hover time bubble and expanding track; controls row below with bordered editable timecode / duration, **Mark In (`[ In` / `I`)** and **Mark Out (`Out ]` / `O`)** with timestamps, centered circular **Play/Pause (`Space`)**, Stop (`S`), frame/1s/10s step buttons, Mute (`M`), 96 px Volume slider, and Speed selector.
 - **Jump to any timecode:** Click either the player timecode or the timeline timecode, type `HH:MM:SS.mmm`, `MM:SS`, `12.5s`, or raw milliseconds, and press `Enter`. Playback state is preserved automatically when scrubbing or jumping.
 
 ## 9. Editing the timeline
 
 - **Click anywhere** on the timeline ruler or open lane to move the CTI (`Blue` playhead).
-- **Zoom anchored at CTI:** Use the zoom slider or `+`/`−` controls. Toggle **Follow CTI** to auto-scroll during playback.
-- **Split / Skip / Invert:** Switch to **Razor (`C`)** or select a clip on `OCR1` and click **Split**. Mark intros/credits as **Skip**, or toggle **Invert** for light-background scenes.
+- **Zoom anchored at CTI:** Use the zoom slider or `+`/`−` controls. Double-click the `{zoom}× · Fit` readout to type a zoom factor (`2`, `2x`, `250%`, or `fit`). Toggle **Follow CTI** to auto-scroll during playback.
+- **Compact track headers:** Hover `V1`, `OCR1`, or `R1` to read each track's description without cluttering the header lane.
+- **Split / Skip / Invert:** Switch to **Razor (`C`)** to show the slice blade cursor and hover cut line, then click any `OCR1` clip (or the default whole-range window) to split it at the snapped pointer time (always snapping within `8 px` of the CTI). Mark intros/credits as **Skip**, or toggle **Invert** for light-background scenes.
 - **Timed region layers:** Click **+ Region Layer** or **+ Exclusion**, then drag the bar or its trim handles to restrict OCR to a specific window.
 
 ## 10. Languages, models & extraction

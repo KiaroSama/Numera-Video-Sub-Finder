@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-recognize-cue"
+description = "Enables the recognize_cue command without any pre-configured scope."
+commands.allow = ["recognize_cue"]
+
+[[permission]]
+identifier = "deny-recognize-cue"
+description = "Denies the recognize_cue command without any pre-configured scope."
+commands.deny = ["recognize_cue"]

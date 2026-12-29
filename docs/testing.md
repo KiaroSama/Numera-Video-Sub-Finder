@@ -1,6 +1,6 @@
 # Testing and evidence
 
-## Studio workspace acceptance (v0.9.6)
+## Studio workspace acceptance (v0.9.7)
 
 `studio-controls.json` records the resizable left rail, Region-only drawing, slider and speed presets, no-jump Scrubby Zoom, the 1% and 10000% limits and Fit reset. It also records Shift and Alt resize geometry, all seven ruler units, horizontal and vertical guides and their removal, searchable language and script packs (160 packs), 6×8×8 themes with custom `#RRGGBB` palette entries, multi-region export modes (`combined`, `per-region`, `both`), Review QC actions, and the eight README donation addresses and the Escape exit. The OCR timeline check records Premiere-style segment edits, inverted preview and saved state.
 

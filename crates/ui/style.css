@@ -90,16 +90,16 @@
 }
 #app-menubar > button:is(:hover, [aria-expanded="true"]) { background: var(--surface-2); color: var(--text-bright); }
 .app-menu {
-  position: absolute;
-  inset-block-start: 100%;
-  inset-inline-start: clamp(4px, var(--menu-left), calc(100% - 254px));
+  position: fixed;
+  top: var(--menu-top, 38px);
+  left: clamp(4px, var(--menu-left, 4px), calc(100vw - 252px));
   width: min(248px, calc(100vw - 8px));
   padding: 4px;
   background: var(--surface);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
   box-shadow: var(--shadow-md);
-  z-index: 22;
+  z-index: 60;
 }
 .app-menu button {
   width: 100%;
@@ -216,7 +216,7 @@ main { position: relative; flex: 1; min-height: 0; min-width: 0; overflow: auto;
   background: var(--chrome);
 }
 
-/* Panels & FilmCraft/EffectCraft Tab Headers */
+/* Panels & Studio Tab Headers */
 .panel {
   background: var(--surface);
   color: var(--text);
@@ -510,7 +510,7 @@ main { position: relative; flex: 1; min-height: 0; min-width: 0; overflow: auto;
 .preview-zoom-value { position: absolute; inset-inline: 10px 28px; top: 50%; transform: translateY(-50%); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; font-size: .86rem; color: var(--text); }
 .canvas-options { display: flex; flex-wrap: wrap; gap: 0 12px; font-size: 0.82rem; }
 
-/* 2-Row EffectCraft Region Property Cards (zero coordinate truncation) */
+/* 2-Row Region Property Cards (zero coordinate truncation) */
 details { margin-top: 6px; }
 summary { cursor: pointer; font-weight: 600; font-size: 0.82rem; padding-block: 5px; color: var(--text-bright); }
 .advanced { border-top: 1px solid var(--border); }

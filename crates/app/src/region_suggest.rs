@@ -10,17 +10,21 @@ use crate::{Paths, Result, fail, inference::Ocr, media};
 use image::{RgbImage, imageops};
 use nvsf_core::Rect;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 const SAMPLE_FRACTIONS: [u64; 16] = [
     5, 11, 17, 23, 29, 35, 41, 47, 53, 59, 65, 71, 77, 83, 89, 95,
 ];
 const SIG_GRID: u32 = 8;
-const STATIC_LOGO_MAD: f32 = 8.5;
-const BAND_VERTICAL_GAP: f64 = 0.08;
+const STATIC_LOGO_MAD: f32 = 14.0;
+const BAND_VERTICAL_GAP: f64 = 0.055;
 const MAX_BAND_HEIGHT: f64 = 0.24;
 const MAX_RETURNED_REGIONS: usize = 8;
 const MAX_REAL_VIDEO_REGIONS: usize = 3;
 const SHORT_WITNESS_MS: u64 = 2_500;
+const MAX_DETECT_WIDTH: u32 = 720;
+const DETECT_BUDGET: Duration = Duration::from_secs(34);
+const TOTAL_BUDGET: Duration = Duration::from_secs(44);
 
 #[derive(Clone, Debug)]
 pub(crate) struct DetectionSample {
@@ -84,6 +88,10 @@ fn is_watermark_candidate(r: Rect) -> bool {
     if is_corner_box(r) {
         return true;
     }
+    // Static broadcast title banners and channel headers pinned along the top edge (any width).
+    if r.y < 0.14 && r.height <= 0.16 {
+        return true;
+    }
     // Tall broadcast channel bugs tucked into upper-left/upper-right margins.
     let near_side = r.x < 0.08 || (r.x + r.width) > 0.92;
     r.width < 0.24 && r.height <= 0.38 && near_side && r.y < 0.36
@@ -128,7 +136,7 @@ fn filter_static_logos(samples: &[DetectionSample], num_moments: usize) -> Vec<D
                 let cx_ok = ((s.rect.x + s.rect.width * 0.5)
                     - (other.rect.x + other.rect.width * 0.5))
                     .abs()
-                    < 0.07;
+                    < 0.08;
                 if cy_ok && cx_ok && mad(&s.sig, &other.sig) < STATIC_LOGO_MAD {
                     match_moments.insert(other.moment);
                 }
@@ -174,8 +182,9 @@ fn trimmed_bounds(rects: &[Rect], fallback: Rect, vertical: bool) -> Result<Rect
     bottoms.sort_by(f64::total_cmp);
     let l = percentile_sorted(&lefts, 0.10).clamp(0.0, 0.98);
     let r = percentile_sorted(&rights, 0.90).clamp(l + 0.02, 1.0);
-    let t = percentile_sorted(&tops, 0.10).clamp(0.0, 0.98);
-    let b = percentile_sorted(&bottoms, 0.90).clamp(t + 0.02, 1.0);
+    // Use p05..p95 vertically so thin bottom-edge subtitles are not clipped.
+    let t = percentile_sorted(&tops, 0.05).clamp(0.0, 0.98);
+    let b = percentile_sorted(&bottoms, 0.95).clamp(t + 0.02, 1.0);
     Ok(Rect::new(l, t, r - l, b - t)?)
 }
 
@@ -302,16 +311,20 @@ fn score_band(band: &Band, num_moments: usize) -> f64 {
     let center_score = if band.vertical {
         1.15
     } else {
-        (1.0 - (cx - 0.5).abs() * 1.15).max(0.45)
+        (1.0 - (cx - 0.5).abs() * 1.45).max(0.35)
     };
     let zone_score = if band.vertical {
         1.2
-    } else if cy >= 0.62 {
-        1.5
-    } else if cy <= 0.22 {
-        1.1
+    } else if cy >= 0.78 {
+        1.75
+    } else if cy >= 0.68 {
+        1.35
+    } else if cy >= 0.58 {
+        0.70
+    } else if cy <= 0.20 {
+        0.95
     } else {
-        0.35
+        0.25
     };
     let height_score = if r.height <= 0.18 {
         1.25
@@ -353,7 +366,7 @@ pub(crate) fn rank_bands(
     num_moments: usize,
 ) -> Result<Vec<(f64, Band)>> {
     let cleaned = filter_static_logos(samples, num_moments);
-    let use_samples = if cleaned.is_empty() {
+    let use_samples = if cleaned.is_empty() && num_moments <= 3 {
         samples
     } else {
         &cleaned
@@ -402,9 +415,15 @@ fn select_final_regions(
                 let strong_secondary = band.moments.len() >= 2 && score >= top_score * 0.40;
                 persistent_non_corner || strong_secondary
             } else {
+                let cx = band.bounds.x + band.bounds.width * 0.5;
+                let cy = band.bounds.y + band.bounds.height * 0.5;
+                let in_mid_clutter = !band.vertical && cy > 0.22 && cy < 0.74;
+                let off_center = !band.vertical && (cx - 0.5).abs() > 0.16;
                 !is_watermark_candidate(band.bounds)
+                    && !in_mid_clutter
+                    && !off_center
                     && band.moments.len() >= 3
-                    && band_change_ratio(band) >= 0.35
+                    && band_change_ratio(band) >= 0.40
                     && score >= top_score * 0.55
             };
             if !admit {
@@ -421,12 +440,27 @@ fn select_final_regions(
     Ok(out)
 }
 
+fn downscale_for_detect(frame: &RgbImage) -> std::borrow::Cow<'_, RgbImage> {
+    if frame.width() <= MAX_DETECT_WIDTH {
+        return std::borrow::Cow::Borrowed(frame);
+    }
+    let scale = f64::from(MAX_DETECT_WIDTH) / f64::from(frame.width());
+    let new_h = (f64::from(frame.height()) * scale).round().max(1.0) as u32;
+    std::borrow::Cow::Owned(imageops::resize(
+        frame,
+        MAX_DETECT_WIDTH,
+        new_h,
+        imageops::FilterType::Triangle,
+    ))
+}
+
 pub fn suggest_smart(
     paths: &Paths,
     input: &Path,
     language: &str,
     rotation_deg: f64,
 ) -> Result<Vec<Rect>> {
+    let started = Instant::now();
     let runtime = media::MediaRuntime::load(paths)?;
     let info = runtime.probe(input)?;
     let duration = info.duration_ms.unwrap_or(10_000);
@@ -437,6 +471,9 @@ pub fn suggest_smart(
     let mut samples: Vec<DetectionSample> = Vec::new();
 
     for fraction in SAMPLE_FRACTIONS {
+        if frames.len() >= 4 && started.elapsed() >= DETECT_BUDGET {
+            break;
+        }
         let at = duration.saturating_mul(fraction) / 100;
         if !sampled_times.insert(at) {
             continue;
@@ -449,16 +486,19 @@ pub fn suggest_smart(
         } else {
             raw_frame
         };
+        let detect_img = downscale_for_detect(&frame);
         let moment = frames.len();
-        let boxes = ocr.detect(&frame)?;
+        let boxes = ocr.detect(&detect_img)?;
+        let dw = f64::from(detect_img.width().max(1));
+        let dh = f64::from(detect_img.height().max(1));
         for (x, y, w, h) in boxes {
             if let Ok(rect) = Rect::new(
-                x as f64 / frame.width() as f64,
-                y as f64 / frame.height() as f64,
-                w as f64 / frame.width() as f64,
-                h as f64 / frame.height() as f64,
+                f64::from(x) / dw,
+                f64::from(y) / dh,
+                f64::from(w) / dw,
+                f64::from(h) / dh,
             ) {
-                let sig = luma_sig_8x8(&frame, rect);
+                let sig = luma_sig_8x8(&detect_img, rect);
                 samples.push(DetectionSample { moment, rect, sig });
             }
         }
@@ -481,7 +521,10 @@ pub fn suggest_smart(
 
     // Verify top candidates with lightweight OCR to reject non-text shapes/walls.
     let mut verified = Vec::new();
-    for (score, band) in ranked.iter().take(8) {
+    for (score, band) in ranked.iter().take(4) {
+        if started.elapsed() >= TOTAL_BUDGET {
+            break;
+        }
         let Some((m_idx, sample_rect)) = band.best_sample else {
             continue;
         };
@@ -615,6 +658,57 @@ mod tests {
             out.len(),
             1,
             "expected single tight subtitle band, got {out:?}"
+        );
+    }
+
+    #[test]
+    fn rejects_wide_static_top_banners_and_mid_right_clutter() {
+        let mut samples = Vec::new();
+        // Static wide top-right show banner (like New Dotch) and full-width header (like 997f).
+        for m in 0..8 {
+            samples.push(sample(m, 0.58, 0.07, 0.38, 0.08, 195));
+            samples.push(sample(m, 0.25, 0.02, 0.74, 0.07, 190));
+        }
+        // Off-center mid-low background clutter (like main.mp4 waterfall/table).
+        for (idx, m) in [0, 2, 4, 6].into_iter().enumerate() {
+            samples.push(sample(m, 0.38, 0.58, 0.61, 0.16, 40 + (idx as u8) * 35));
+        }
+        // Real changing centered bottom subtitles.
+        for (idx, m) in (0..8).enumerate() {
+            samples.push(sample(m, 0.08, 0.82, 0.74, 0.12, (idx as u8) * 29));
+        }
+        let ranked = rank_bands(&samples, 8).expect("ranked");
+        let chosen: Vec<(f64, &Band)> = ranked.iter().map(|(s, b)| (*s, b)).collect();
+        let out = select_final_regions(chosen, 8, false).expect("final");
+        assert_eq!(
+            out.len(),
+            1,
+            "expected only bottom subtitle band, got {out:?}"
+        );
+        assert!(out[0].y >= 0.78, "unexpected top y: {:?}", out[0]);
+    }
+
+    #[test]
+    fn lower_third_persian_subtitle_beats_mid_low_noise() {
+        let mut samples = Vec::new();
+        for (idx, m) in [0, 1, 2, 3].into_iter().enumerate() {
+            samples.push(sample(m, 0.22, 0.74, 0.55, 0.08, 60 + (idx as u8) * 35));
+        }
+        for (idx, m) in [0, 2, 4, 6].into_iter().enumerate() {
+            samples.push(sample(m, 0.20, 0.89, 0.60, 0.08, 10 + (idx as u8) * 40));
+        }
+        let ranked = rank_bands(&samples, 8).expect("ranked");
+        let chosen: Vec<(f64, &Band)> = ranked.iter().map(|(s, b)| (*s, b)).collect();
+        let out = select_final_regions(chosen, 8, false).expect("final");
+        assert_eq!(
+            out.len(),
+            1,
+            "expected single bottom subtitle band, got {out:?}"
+        );
+        assert!(
+            out[0].y >= 0.86,
+            "expected thin bottom line around 0.89, got {:?}",
+            out[0]
         );
     }
 }

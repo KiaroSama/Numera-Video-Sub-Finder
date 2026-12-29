@@ -117,14 +117,21 @@ pub fn Extract(ui: Ui) -> impl IntoView {
                 </div>
                 <div class="inspector-section">
                     <Regions ui/>
-                    <button class="wide" disabled=move ||ui.busy.get()||ui.closing.get()||ui.active()||ui.source.with(Option::is_none) on:click=move |_|{
-                        if let Some(source)=ui.source.get_untracked(){let (language,rotation_deg)=ui.config.with_untracked(|c|(c.language.clone(),c.rotation_deg));ui.request::<Vec<Rect>>("suggest_regions",json!({"token":source.token,"language":language,"rotationDeg":rotation_deg}),move |regions|{
-                            if !regions.is_empty() {
-                                ui.studio.roi_drag.set(None);ui.studio.roi.set(None);
-                                ui.edit_extract(|c|c.regions=regions);
-                                ui.notice.set("Region suggestions loaded. Check them before extracting.".into());
-                            } else {ui.notice.set("No subtitle regions suggested.".into());}
-                        });}
+                    <button id="suggest-regions" class="wide" disabled=move ||ui.busy.get()||ui.closing.get()||ui.active()||ui.source.with(Option::is_none) on:click=move |_|{
+                        if let Some(source)=ui.source.get_untracked(){
+                            ui.notice.set("Detecting subtitle regions…".into());
+                            let (language,rotation_deg)=ui.config.with_untracked(|c|(c.language.clone(),c.rotation_deg));
+                            ui.request::<Vec<Rect>>("suggest_regions",json!({"token":source.token,"language":language,"rotationDeg":rotation_deg}),move |regions|{
+                                if !regions.is_empty() {
+                                    ui.studio.roi_drag.set(None);
+                                    ui.edit_extract(|c|c.regions=regions);
+                                    ui.studio.roi.set(Some(crate::undo::RegionId { index: 0, excluded: false }));
+                                    ui.notice.set("Region suggestions loaded. Check them before extracting.".into());
+                                } else {
+                                    ui.notice.set("No subtitle regions suggested.".into());
+                                }
+                            });
+                        }
                     }>"Suggest subtitle regions"</button>
                 </div>
                 <details class="advanced"><summary>"Range and safety options"</summary>

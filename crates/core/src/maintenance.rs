@@ -120,6 +120,8 @@ pub struct Preferences {
     pub exports_dir: Option<String>,
     #[serde(default = "default_true")]
     pub gpu_decode: bool,
+    #[serde(default = "default_true")]
+    pub prefer_high_performance_gpu: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custom_palette: Option<CustomPalette>,
 }
@@ -172,6 +174,7 @@ impl Default for Preferences {
             cache_dir: None,
             exports_dir: None,
             gpu_decode: true,
+            prefer_high_performance_gpu: true,
             custom_palette: None,
         }
     }

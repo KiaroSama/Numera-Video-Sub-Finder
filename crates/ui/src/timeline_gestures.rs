@@ -98,6 +98,7 @@ pub(crate) struct Gestures {
     mouse_active: RwSignal<bool>,
     draft: RwSignal<Option<(Vec<TimelineSegment>, usize)>>,
     region_draft: RwSignal<Option<(RegionId, Rect)>>,
+    razor_consumed_ms: RwSignal<f64>,
 }
 
 impl Gestures {
@@ -123,6 +124,7 @@ impl Gestures {
             mouse_active: RwSignal::new(false),
             draft: RwSignal::new(None),
             region_draft: RwSignal::new(None),
+            razor_consumed_ms: RwSignal::new(f64::NEG_INFINITY),
         };
         let pointer_motion = window_event_listener(ev::pointermove, move |event| {
             if this.active_pointer.get_untracked() != Some(event.pointer_id()) {
@@ -344,7 +346,16 @@ impl Gestures {
             return false;
         };
         if self.razor.get_untracked() && kind == DragKind::Move {
-            self.split(index, start_ms);
+            let now = web_sys::window()
+                .and_then(|w| w.performance())
+                .map_or(0.0, |p| p.now());
+            // Guard against pointerdown+mousedown firing back-to-back and double-splitting.
+            if now - self.razor_consumed_ms.get_untracked() < 250.0 {
+                return false;
+            }
+            self.razor_consumed_ms.set(now);
+            let snapped = self.razor_snap_time(client_x).unwrap_or(start_ms);
+            self.split(index, snapped);
             return false;
         }
         self.ui.seek(self.ui.time.get_untracked());
@@ -421,6 +432,95 @@ impl Gestures {
             start_x: event.client_x(),
             generation: self.ui.studio.source_generation.get_untracked(),
         })));
+    }
+
+    /// Computes the snapped cut timestamp (ms) for Razor mode.
+    /// Always snaps within 8 px of the CTI; also snaps to clip edges when `snap` is enabled.
+    pub(crate) fn razor_snap_time(self, client_x: i32) -> Option<u64> {
+        let el = self.bounds.get_untracked()?;
+        let rect = el.get_bounding_client_rect();
+        if rect.width() <= 0.0 {
+            return None;
+        }
+        let dur = self.ui.duration()?;
+        let vp = self.viewport.get_untracked();
+        let frac = ((f64::from(client_x) - rect.left()) / rect.width()).clamp(0.0, 1.0);
+        let raw_ms = vp.pct_to_time(frac, dur);
+        let px_per_ms = rect.width() / (vp.span_ms.max(1) as f64);
+        let threshold_ms = (8.0 / px_per_ms.max(1e-6)).ceil() as u64;
+
+        let cti = self.ui.time.get_untracked();
+        if raw_ms.abs_diff(cti) <= threshold_ms {
+            return Some(cti);
+        }
+        if self.snap.get_untracked() {
+            let mut best: Option<(u64, u64)> = None;
+            self.ui.config.with_untracked(|cfg| {
+                for seg in &cfg.timeline {
+                    for edge in [seg.start_ms, seg.end_ms] {
+                        let d = raw_ms.abs_diff(edge);
+                        if d <= threshold_ms && best.is_none_or(|(bd, _)| d < bd) {
+                            best = Some((d, edge));
+                        }
+                    }
+                }
+            });
+            if let Some((_, edge)) = best {
+                return Some(edge);
+            }
+        }
+        Some(raw_ms)
+    }
+
+    /// Splits the implicit whole-range OCR track into two clips at the clicked pointer position.
+    pub(crate) fn split_whole_range(self, client_x: i32) {
+        if !editable(self.ui) {
+            return;
+        }
+        let Some(dur) = self.ui.duration() else {
+            return;
+        };
+        let now = web_sys::window()
+            .and_then(|w| w.performance())
+            .map_or(0.0, |p| p.now());
+        if now - self.razor_consumed_ms.get_untracked() < 250.0 {
+            return;
+        }
+        self.razor_consumed_ms.set(now);
+        let start_ms = self.ui.studio.timeline_in.get_untracked();
+        let end_ms = self
+            .ui
+            .studio
+            .timeline_out
+            .get_untracked()
+            .unwrap_or(dur)
+            .min(dur);
+        let Some(at_ms) = self.razor_snap_time(client_x) else {
+            return;
+        };
+        if at_ms <= start_ms || at_ms >= end_ms {
+            self.ui.error.set(Some(
+                "Click strictly inside the OCR window to split it.".into(),
+            ));
+            return;
+        }
+        let left = TimelineSegment {
+            start_ms,
+            end_ms: at_ms,
+            enabled: true,
+            invert: false,
+        };
+        let right = TimelineSegment {
+            start_ms: at_ms,
+            end_ms,
+            enabled: true,
+            invert: false,
+        };
+        self.cancel();
+        self.ui
+            .edit_extract(|config| timeline_edit::apply(config, vec![left, right]));
+        self.selected.set(Some(1));
+        self.ui.error.set(None);
     }
 
     pub(crate) fn split(self, index: usize, at_ms: u64) {

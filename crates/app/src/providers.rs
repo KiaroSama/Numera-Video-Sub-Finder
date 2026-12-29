@@ -142,7 +142,13 @@ fn build(
                 .map_err(|e| fail(e.to_string()))?
                 .with_memory_pattern(false)
                 .map_err(|e| fail(e.to_string()))?
-                .with_execution_providers([ort::ep::DirectML::default().build().error_on_failure()])
+                .with_execution_providers([ort::ep::DirectML::default()
+                    .with_performance_preference(
+                        ort::ep::directml::PerformancePreference::HighPerformance,
+                    )
+                    .with_device_filter(ort::ep::directml::DeviceFilter::Gpu)
+                    .build()
+                    .error_on_failure()])
                 .map_err(|e| AppError::Provider(e.to_string()))?;
         }
         _ => {

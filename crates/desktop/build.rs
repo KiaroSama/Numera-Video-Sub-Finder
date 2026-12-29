@@ -1,5 +1,12 @@
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed=capabilities-e2e");
+    let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    let target_env = std::env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
+    if target_os == "windows" && target_env == "msvc" {
+        // Export discrete-GPU hints for NVIDIA Optimus and AMD PowerXpress on x64 and arm64.
+        println!("cargo:rustc-link-arg-bins=/EXPORT:NvOptimusEnablement");
+        println!("cargo:rustc-link-arg-bins=/EXPORT:AmdPowerXpressRequestHighPerformance");
+    }
     let attributes = tauri_build::Attributes::new().windows_attributes(
         tauri_build::WindowsAttributes::new().window_icon_path("icons/icon.ico"),
     );
@@ -68,6 +75,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "export_model",
             "doctor",
             "repair_runtimes",
+            "log_graphics_renderer",
             "suggest_regions",
             "recognize_cue",
             "cue_evidence",

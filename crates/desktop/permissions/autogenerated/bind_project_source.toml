@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-bind-project-source"
+description = "Enables the bind_project_source command without any pre-configured scope."
+commands.allow = ["bind_project_source"]
+
+[[permission]]
+identifier = "deny-bind-project-source"
+description = "Denies the bind_project_source command without any pre-configured scope."
+commands.deny = ["bind_project_source"]

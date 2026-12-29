@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-install-models"
+description = "Enables the install_models command without any pre-configured scope."
+commands.allow = ["install_models"]
+
+[[permission]]
+identifier = "deny-install-models"
+description = "Denies the install_models command without any pre-configured scope."
+commands.deny = ["install_models"]

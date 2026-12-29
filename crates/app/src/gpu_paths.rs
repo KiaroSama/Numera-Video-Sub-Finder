@@ -344,3 +344,133 @@ fn discover_and_register() -> Vec<PathBuf> {
     register_dll_dirs(&dirs);
     dirs
 }
+
+#[cfg(windows)]
+const HKEY_CURRENT_USER: isize = 0x8000_0001u32 as isize;
+#[cfg(windows)]
+const USER_GPU_PREFS_KEY: &str = r"Software\Microsoft\DirectX\UserGpuPreferences";
+#[cfg(windows)]
+const HIGH_PERF_PREF: &str = "GpuPreference=2;";
+
+/// Register or clear Windows per-app `GpuPreference=2;` for a single executable.
+/// Writes only when absent; clears only when the stored value still equals our exact string.
+/// Never modifies `msedgewebview2.exe`.
+#[cfg(windows)]
+pub fn apply_user_gpu_preference(exe: &Path, enable: bool) {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "advapi32")]
+    unsafe extern "system" {
+        fn RegCreateKeyExW(
+            hkey: isize,
+            subkey: *const u16,
+            reserved: u32,
+            class: *mut u16,
+            options: u32,
+            sam: u32,
+            sec: *mut core::ffi::c_void,
+            out: *mut isize,
+            disp: *mut u32,
+        ) -> i32;
+        fn RegSetValueExW(
+            hkey: isize,
+            name: *const u16,
+            reserved: u32,
+            kind: u32,
+            data: *const u8,
+            len: u32,
+        ) -> i32;
+        fn RegDeleteValueW(hkey: isize, name: *const u16) -> i32;
+        fn RegCloseKey(hkey: isize) -> i32;
+    }
+    const KEY_SET_VALUE: u32 = 0x0002;
+    const REG_SZ: u32 = 1;
+
+    let exe_str = exe.to_string_lossy();
+    let exe_str = exe_str.strip_prefix(r"\\?\").unwrap_or(&exe_str);
+    if exe_str.is_empty() || exe_str.to_ascii_lowercase().ends_with("msedgewebview2.exe") {
+        return;
+    }
+    let existing = read_registry_env_string(HKEY_CURRENT_USER, USER_GPU_PREFS_KEY, exe_str);
+    let to_wide = |s: &str| -> Vec<u16> {
+        OsStr::new(s)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
+    };
+    let subkey = to_wide(USER_GPU_PREFS_KEY);
+    let value_name = to_wide(exe_str);
+    // SAFETY: valid NUL-terminated UTF-16 buffers, handle closed before return.
+    unsafe {
+        if enable {
+            if existing.is_some() {
+                return;
+            }
+            let mut handle: isize = 0;
+            let mut disp: u32 = 0;
+            if RegCreateKeyExW(
+                HKEY_CURRENT_USER,
+                subkey.as_ptr(),
+                0,
+                std::ptr::null_mut(),
+                0,
+                KEY_SET_VALUE,
+                std::ptr::null_mut(),
+                &mut handle,
+                &mut disp,
+            ) != 0
+            {
+                return;
+            }
+            let data_w = to_wide(HIGH_PERF_PREF);
+            let _ = RegSetValueExW(
+                handle,
+                value_name.as_ptr(),
+                0,
+                REG_SZ,
+                data_w.as_ptr().cast::<u8>(),
+                (data_w.len() * 2) as u32,
+            );
+            RegCloseKey(handle);
+        } else if existing.as_deref() == Some(HIGH_PERF_PREF) {
+            let mut handle: isize = 0;
+            let mut disp: u32 = 0;
+            if RegCreateKeyExW(
+                HKEY_CURRENT_USER,
+                subkey.as_ptr(),
+                0,
+                std::ptr::null_mut(),
+                0,
+                KEY_SET_VALUE,
+                std::ptr::null_mut(),
+                &mut handle,
+                &mut disp,
+            ) == 0
+            {
+                let _ = RegDeleteValueW(handle, value_name.as_ptr());
+                RegCloseKey(handle);
+            }
+        }
+    }
+}
+
+/// Apply or clear `UserGpuPreferences` for both the running GUI executable and sibling CLI executable.
+pub fn sync_app_gpu_preferences(enable: bool) {
+    #[cfg(windows)]
+    if let Ok(exe) = std::env::current_exe() {
+        apply_user_gpu_preference(&exe, enable);
+        if let Some(dir) = exe.parent() {
+            for sibling in [
+                "Numera Video Sub Finder.exe",
+                "Numera-Video-Sub-Finder-cli.exe",
+            ] {
+                let candidate = dir.join(sibling);
+                if candidate.is_file() && candidate != exe {
+                    apply_user_gpu_preference(&candidate, enable);
+                }
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = enable;
+}

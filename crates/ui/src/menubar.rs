@@ -338,6 +338,22 @@ pub(crate) fn MenuBar(ui: Ui, about: RwSignal<bool>) -> impl IntoView {
         pointer.remove();
         on_resize.remove();
     });
+    let open_pos = RwSignal::new((4.0_f64, 34.0_f64));
+    let measure_trigger = move |index: usize| {
+        if let Some(doc) = web_sys::window().and_then(|w| w.document())
+            && let Ok(Some(el)) = doc.query_selector(&format!("#menu-trigger-{}", IDS[index]))
+        {
+            let rect = el.get_bounding_client_rect();
+            let vw = web_sys::window()
+                .and_then(|w| w.inner_width().ok())
+                .and_then(|v| v.as_f64())
+                .unwrap_or(1280.0);
+            let menu_w = 248.0_f64;
+            let left = rect.left().clamp(4.0, (vw - menu_w - 4.0).max(4.0));
+            let top = rect.bottom() + 4.0;
+            open_pos.set((left, top));
+        }
+    };
     let keydown = move |event: web_sys::KeyboardEvent| {
         if event.is_composing() || event.alt_key() || event.ctrl_key() || event.meta_key() {
             return;
@@ -350,6 +366,7 @@ pub(crate) fn MenuBar(ui: Ui, about: RwSignal<bool>) -> impl IntoView {
             .is_some_and(|target| target.closest(".menu-trigger").ok().flatten().is_some());
         match key.as_str() {
             "Enter" | " " if trigger => {
+                measure_trigger(menu);
                 open.set(Some(menu));
                 later(move || move_item(menu, "Home"));
             }
@@ -357,11 +374,13 @@ pub(crate) fn MenuBar(ui: Ui, about: RwSignal<bool>) -> impl IntoView {
                 let next = (menu + if key == "ArrowLeft" { IDS.len() - 1 } else { 1 }) % IDS.len();
                 active.set(next);
                 if open.get_untracked().is_some() {
+                    measure_trigger(next);
                     open.set(Some(next));
                 }
                 focus_trigger(next);
             }
             "ArrowDown" | "ArrowUp" | "Home" | "End" => {
+                measure_trigger(menu);
                 open.set(Some(menu));
                 later(move || move_item(menu, &key));
             }
@@ -419,12 +438,24 @@ pub(crate) fn MenuBar(ui: Ui, about: RwSignal<bool>) -> impl IntoView {
                         <button type="button" class="menu-trigger" id=format!("menu-trigger-{id}") role="menuitem" aria-haspopup="menu" data-menu=id
                             aria-expanded=move || if open.get() == Some(index) { "true" } else { "false" }
                             tabindex=move || if active.get() == index { "0" } else { "-1" }
-                            on:pointerenter=move |_| if open.get_untracked().is_some() && open.get_untracked() != Some(index) { open.set(Some(index)); focus_trigger(index); }
+                            on:pointerenter=move |_| if open.get_untracked().is_some() && open.get_untracked() != Some(index) { measure_trigger(index); open.set(Some(index)); focus_trigger(index); }
                             on:focus=move |_| active.set(index)
-                            on:click=move |_| { active.set(index); open.update(|current| *current = (*current != Some(index)).then_some(index)); }>
+                            on:click=move |_| {
+                                active.set(index);
+                                if open.get_untracked() == Some(index) {
+                                    open.set(None);
+                                } else {
+                                    measure_trigger(index);
+                                    open.set(Some(index));
+                                }
+                            }>
                             {TITLES[index]}
                         </button>
-                        <div class="app-menu" role="menu" aria-labelledby=format!("menu-trigger-{id}") style=format!("--menu-left: {}px", 4 + 48 * index)
+                        <div class="app-menu" role="menu" aria-labelledby=format!("menu-trigger-{id}")
+                            style=move || {
+                                let (left, top) = open_pos.get();
+                                format!("--menu-left: {left:.1}px; --menu-top: {top:.1}px;")
+                            }
                             hidden=move || open.get() != Some(index) inert=move || open.get() != Some(index)>
                             {MENUS[index].iter().copied().enumerate().map(|(item, (label, shortcut, action))| view! {
                                 <button type="button" id=action.id(id,item)
@@ -489,10 +520,20 @@ pub(crate) fn MenuBar(ui: Ui, about: RwSignal<bool>) -> impl IntoView {
 
 #[component]
 pub(crate) fn AboutModal(visible: RwSignal<bool>) -> impl IntoView {
+    let gpu_renderer = move || {
+        visible.get();
+        web_sys::window()
+            .and_then(|w| js_sys::Reflect::get(&w, &"__NVSF_GPU_RENDERER__".into()).ok())
+            .and_then(|v| v.as_string())
+            .filter(|s| !s.trim().is_empty())
+    };
     view! {
         <StudioDialog id="about-modal" label="about-title" role="dialog" visible=visible on_cancel=move || visible.set(false)>
             <h2 id="about-title">"Numera Video Sub Finder"</h2>
             <p>{concat!("Version ", env!("CARGO_PKG_VERSION"))}</p>
+            <Show when=move || gpu_renderer().is_some()>
+                <p id="about-graphics" class="hint mono">{move || format!("Graphics: {}", gpu_renderer().unwrap_or_default())}</p>
+            </Show>
             <p>"GPL-3.0-or-later"</p>
             <p>"An offline desktop subtitle extraction and review app built with Rust, Tauri, and Leptos."</p>
             <p>

@@ -56,6 +56,7 @@ fn edit_selected(
 pub(crate) fn TimelineEditor(ui: Ui) -> impl IntoView {
     let selected = RwSignal::new(None::<usize>);
     let razor = RwSignal::new(false);
+    let razor_hover_pct = RwSignal::new(None::<f64>);
     let snap = RwSignal::new(true);
     let viewport = RwSignal::new(TimelineViewport::fit(ui.duration().unwrap_or(1)));
     let scroller = NodeRef::<html::Div>::new();
@@ -96,6 +97,17 @@ pub(crate) fn TimelineEditor(ui: Ui) -> impl IntoView {
     };
 
     let gestures = Gestures::new(ui, bounds, scroller, viewport, selected, razor, snap);
+    let update_razor_hover = move |client_x: i32| {
+        if !razor.get_untracked() {
+            razor_hover_pct.set(None);
+            return;
+        }
+        if let Some(at_ms) = gestures.razor_snap_time(client_x) {
+            razor_hover_pct.set(Some(viewport.get_untracked().time_to_pct(at_ms)));
+        } else {
+            razor_hover_pct.set(None);
+        }
+    };
 
     Effect::new(move |_| {
         ui.studio.source_generation.get();
@@ -350,7 +362,7 @@ pub(crate) fn TimelineEditor(ui: Ui) -> impl IntoView {
                     </button>
                     <button type="button" id="timeline-razor-tool" data-timeline-tool="razor" title="Razor Tool (C): click an OCR clip to split it" disabled=disabled
                         aria-pressed=move ||razor.get().to_string() on:click=move |_|{gestures.cancel();razor.set(true);}>
-                        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m3 12 9-9 5 5-9 9-5-1Zm5-1 3-3m-5 7 9-9"/></svg><span>"Razor"</span><kbd>"C"</kbd>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 16.586V19a1 1 0 0 1-1 1H2L18.37 3.63a1 1 0 1 1 3 3l-9.663 9.663a1 1 0 0 1-1.414 0L8 14"/></svg><span>"Razor"</span><kbd>"C"</kbd>
                     </button>
                     <button type="button" id="timeline-snap" title="Snap clip edges to the playhead" disabled=disabled
                         aria-pressed=move ||snap.get().to_string() on:click=move |_|snap.update(|value|*value = !*value)>"Snap"</button>
@@ -393,32 +405,36 @@ pub(crate) fn TimelineEditor(ui: Ui) -> impl IntoView {
                     <button type="button" aria-label="Zoom timeline in" title="Zoom in anchored at CTI (+)"
                         disabled=move || viewport.get().span_ms <= TimelineViewport::min_span_ms(dur(), fps())
                         on:click=move |_| { gestures.cancel(); zoom_by_factor(0.5); }>"+"</button>
-                    <button type="button" id="timeline-fit" title="Fit the whole video"
-                        on:click=move |_| { gestures.cancel(); viewport.set(TimelineViewport::fit(dur())); }>
-                        {zoom_label}" · Fit"
-                    </button>
+                    <timeline_layers::TimelineZoomFit
+                        ui
+                        viewport
+                        gestures
+                        zoom_label=Signal::derive(zoom_label)
+                    />
                 </div>
             </div>
             <div class="ocr-timeline-workbench" id="ocr-timeline">
                 <div class="ocr-track-headers">
                     <div class="ocr-ruler-header" aria-hidden="true">"SOURCE"</div>
-                    <div class="ocr-track-header" aria-hidden="true"><b>"V1"</b><span>"Video"</span></div>
+                    <div class="ocr-track-header" aria-label="V1 · Video track" data-tooltip="V1 · Video track"><b>"V1"</b></div>
                     <div class="ocr-track-header ocr-track-header-edit"
-                        data-tooltip="OCR1 is the global time scan track. Split it to skip intros/outros or invert subtitle colors.">
-                        <b>"OCR1"</b><span>"Scan window"</span>
+                        aria-label="OCR1 · Scan window: the time range OCR reads"
+                        data-tooltip="OCR1 · Scan window: the time range OCR reads. Split it to skip intros or invert colors.">
+                        <b>"OCR1"</b>
                     </div>
                     <For each=region_layers key=|item|(item.id, item.start_ms, item.end_ms, item.timed) children=move |item| {
                         let tip = if item.id.excluded {
-                            "Spatial exclusion box on the video frame (ignored during OCR)."
+                            format!("{} · Exclusion box ignored during OCR", item.label)
                         } else if item.timed {
-                            "Spatial subtitle box active only during its trimmed time range."
+                            format!("{} · Region box for its timed range", item.label)
                         } else {
-                            "Spatial subtitle box active across the full video duration."
+                            format!("{} · Region box for the whole video", item.label)
                         };
                         view! {
                             <div class="ocr-track-header-region" class:selected=move || ui.studio.roi.get() == Some(item.id)
+                                aria-label=tip.clone()
                                 data-tooltip=tip>
-                                <b>{item.label}</b><span>{if item.timed { "Box · Timed" } else { "Box · Full" }}</span>
+                                <b>{item.label}</b>
                             </div>
                         }
                     }/>
@@ -505,11 +521,45 @@ pub(crate) fn TimelineEditor(ui: Ui) -> impl IntoView {
                                 <small class="mono">{move || helpers::time_label(dur())}</small>
                             </div>
                         </div>
-                        <div class="ocr-timeline-track">
+                        <div class="ocr-timeline-track"
+                            on:pointermove=move |e| update_razor_hover(e.client_x())
+                            on:pointerleave=move |_| razor_hover_pct.set(None)>
                             <Show when=move || ui.config.with(|c| c.timeline.is_empty())>
                                 {move || viewport.get().span_style(ui.studio.timeline_in.get(), ui.studio.timeline_out.get().unwrap_or(dur())).map(|style| view! {
-                                    <button type="button" class="ocr-whole-range" style=style disabled=disabled on:click=move |_| add_range()>
-                                        "Whole range · Add I/O range to split or skip"
+                                    <button type="button" class="ocr-whole-range" style=style disabled=disabled
+                                        on:pointerdown=move |e| {
+                                            if razor.get_untracked() && e.is_primary() && e.button() == 0 {
+                                                e.prevent_default();
+                                                e.stop_propagation();
+                                                gestures.split_whole_range(e.client_x());
+                                            }
+                                        }
+                                        on:mousedown=move |e| {
+                                            if razor.get_untracked() && e.button() == 0 {
+                                                e.prevent_default();
+                                                e.stop_propagation();
+                                                gestures.split_whole_range(e.client_x());
+                                            }
+                                        }
+                                        on:click=move |e| {
+                                            if razor.get_untracked() {
+                                                if e.detail() == 0 {
+                                                    let start_ms = ui.studio.timeline_in.get_untracked();
+                                                    let end_ms = ui.studio.timeline_out.get_untracked().unwrap_or(dur()).min(dur());
+                                                    let cti = ui.time.get_untracked();
+                                                    if cti > start_ms && cti < end_ms {
+                                                        ui.edit_extract(|config| timeline_edit::apply(config, vec![
+                                                            TimelineSegment { start_ms, end_ms: cti, enabled: true, invert: false },
+                                                            TimelineSegment { start_ms: cti, end_ms, enabled: true, invert: false },
+                                                        ]));
+                                                        selected.set(Some(1));
+                                                    }
+                                                }
+                                                return;
+                                            }
+                                            add_range();
+                                        }>
+                                        "Whole range · Add I/O range or click with Razor to split"
                                     </button>
                                 })}
                             </Show>
@@ -603,6 +653,10 @@ pub(crate) fn TimelineEditor(ui: Ui) -> impl IntoView {
                                 </div>
                             }
                         }/>
+                        <Show when=move || razor.get() && razor_hover_pct.get().is_some()>
+                            <div class="tl-razor-guide" aria-hidden="true"
+                                style:left=move || format!("clamp(0px, {:.4}%, 100%)", razor_hover_pct.get().unwrap_or(0.0))></div>
+                        </Show>
                         <Show when=move || {
                             let p = viewport.get().time_to_pct(ui.time.get());
                             (-1.0..=101.0).contains(&p)

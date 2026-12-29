@@ -6,8 +6,8 @@ use web_sys::{Element, KeyboardEvent, PointerEvent};
 const SELECT_ICON: &str = "M4 3v15l4-4 4 7 3-2-4-7h6Z";
 const REGION_ICON: &str = "M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5M9 12h6m-3-3v6";
 const HAND_ICON: &str = "M8 13V6a1.5 1.5 0 0 1 3 0v6-8a1.5 1.5 0 0 1 3 0v8-6a1.5 1.5 0 0 1 3 0v6-3a1.5 1.5 0 0 1 3 0v6a6 6 0 0 1-6 6h-1a5 5 0 0 1-4-2l-5-5a1.5 1.5 0 0 1 2-2Z";
-const ROTATE_ICON: &str =
-    "M19.2 10.5A7.6 7.6 0 1 0 17.5 17.3M19.8 5.2v5.4h-5.4M12 8.8l3.2 3.2-3.2 3.2-3.2-3.2Z";
+// Photoshop-style Rotate View Tool: hand silhouette with curved rotation arrow arc above fingertips.
+const ROTATE_ICON: &str = "M5.5 7.2A8.5 8.5 0 0 1 18.5 7.2M18.6 4.4l.1 3-3-.4M9 15.2v-4.8a1.1 1.1 0 0 1 2.2 0v4-5a1.1 1.1 0 0 1 2.2 0v5-4.3a1.1 1.1 0 0 1 2.2 0v4.3-2.5a1.1 1.1 0 0 1 2.2 0v4.4a4.2 4.2 0 0 1-4.2 4.2h-.9a3.8 3.8 0 0 1-3-1.5l-2.6-3.1a1.1 1.1 0 0 1 1.6-1.5L9 15.2Z";
 const ZOOM_ICON: &str = "M15.5 15.5 21 21M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0Z";
 const FIT: &str = "tool-reset-view";
 
@@ -133,14 +133,15 @@ pub(crate) fn CanvasTools(ui: Ui) -> impl IntoView {
             </button>
 
             <div class="tool-slot-nested" node_ref=hand_group
+                attr:data-tooltip-suppress=move || flyout.get().then_some("true")
                 on:contextmenu=move |e| {
                     e.prevent_default();
                     flyout.update(|v| *v = !*v);
                 }>
                 <button type="button" id="tool-hand"
                     aria-label=move || if hand_is_rotate() { "Rotate View Tool (Shift+R)" } else { "Hand Tool (H)" }
-                    title=move || if hand_is_rotate() { "Rotate View Tool (Shift+R) · Double-click to reset 0°" } else { "Hand Tool (H) · Double-click to Fit View" }
-                    data-tooltip=move || if hand_is_rotate() { "Rotate View Tool (Shift+R)" } else { "Hand Tool (H)" }
+                    title=move || if flyout.get() { "" } else if hand_is_rotate() { "Rotate View Tool (Shift+R) · Double-click to reset 0°" } else { "Hand Tool (H) · Double-click to Fit View" }
+                    data-tooltip=move || if flyout.get() { "" } else if hand_is_rotate() { "Rotate View Tool (Shift+R)" } else { "Hand Tool (H)" }
                     aria-pressed=move || matches!(ui.studio.tool.get(), CanvasTool::Hand | CanvasTool::Rotate).to_string()
                     tabindex=move || if active.get() == 2 { "0" } else { "-1" }
                     on:focus=move |_| active.set(2)
@@ -186,7 +187,7 @@ pub(crate) fn CanvasTools(ui: Ui) -> impl IntoView {
                     aria-label="More Hand and Rotate View tools"
                     aria-haspopup="menu"
                     aria-expanded=move || flyout.get().to_string()
-                    data-tooltip="Hold or right-click for Rotate View Tool"
+                    data-tooltip=move || if flyout.get() { "" } else { "Hold or right-click for Rotate View Tool" }
                     on:click=move |e| {
                         e.stop_propagation();
                         flyout.update(|v| *v = !*v);

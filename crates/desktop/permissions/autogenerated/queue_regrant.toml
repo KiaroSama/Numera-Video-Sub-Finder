@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-queue-regrant"
+description = "Enables the queue_regrant command without any pre-configured scope."
+commands.allow = ["queue_regrant"]
+
+[[permission]]
+identifier = "deny-queue-regrant"
+description = "Denies the queue_regrant command without any pre-configured scope."
+commands.deny = ["queue_regrant"]

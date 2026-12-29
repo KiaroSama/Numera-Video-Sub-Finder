@@ -215,6 +215,22 @@ fn listen_native(ui: Ui, drop_ready: RwSignal<bool>, initial_theme: String) {
     let callbacks = StoredValue::new_local(callbacks);
     let unlisteners = StoredValue::new_local(Vec::<js_sys::Function>::new());
     spawn_local(async move {
+        if let Some(renderer) = probe_webgl_renderer() {
+            if let Some(window) = web_sys::window() {
+                let _ = js_sys::Reflect::set(
+                    &window,
+                    &"__NVSF_GPU_RENDERER__".into(),
+                    &wasm_bindgen::JsValue::from_str(&renderer),
+                );
+            }
+            let _ = ipc::call::<serde_json::Value>(
+                "log_graphics_renderer",
+                json!({ "renderer": renderer }),
+            )
+            .await;
+        }
+    });
+    spawn_local(async move {
         let mut ready = true;
         for (event, callback) in listeners {
             match ipc::listen_event(event, &callback).await {
@@ -695,4 +711,17 @@ impl Ui {
             let _ = storage.set_item("nvsf-guide-color", &hex);
         }
     }
+}
+
+fn probe_webgl_renderer() -> Option<String> {
+    let doc = web_sys::window()?.document()?;
+    let canvas: web_sys::HtmlCanvasElement = doc.create_element("canvas").ok()?.dyn_into().ok()?;
+    let gl: web_sys::WebGlRenderingContext = canvas.get_context("webgl").ok()??.dyn_into().ok()?;
+    let ext = gl.get_extension("WEBGL_debug_renderer_info").ok()??;
+    let param = js_sys::Reflect::get(&ext, &"UNMASKED_RENDERER_WEBGL".into())
+        .ok()?
+        .as_f64()? as u32;
+    let val = gl.get_parameter(param).ok()?.as_string()?;
+    let trimmed = val.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_owned())
 }

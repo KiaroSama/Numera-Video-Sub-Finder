@@ -127,10 +127,57 @@ mod dom {
         let visible = ui.studio.preferences_open;
         let tab = RwSignal::new(Tab::Appearance);
         let prefs = RwSignal::new(Preferences::default());
+        let initial_prefs = RwSignal::new(None::<Preferences>);
         let effective = RwSignal::new(PreferencesSnapshot::default());
         let cache = RwSignal::new(CacheSummary::default());
         let status_msg = RwSignal::new(String::new());
         let busy = RwSignal::new(false);
+
+        let apply_preview = move |p: &Preferences| {
+            ui.set_surface(&p.surface);
+            ui.set_palette(&p.palette);
+            if p.palette == "custom"
+                && let Some(cp) = p.custom_palette.as_ref()
+                && cp.validate().is_ok()
+            {
+                ui.apply_custom_palette(cp);
+            }
+            ui.set_accent(&p.accent);
+            ui.set_font_size(p.font_size);
+            ui.set_snap_to_guides(p.snap_to_guides);
+            ui.set_timeline_follow_cti(p.timeline_follow_cti);
+            ui.set_guide_color(&p.guide_color);
+        };
+
+        let is_dirty = move || {
+            let Some(orig) = initial_prefs.get() else {
+                return false;
+            };
+            let cur = prefs.get();
+            cur != orig
+                || ui.studio.surface.get() != orig.surface
+                || ui.studio.palette.get() != orig.palette
+                || ui.studio.accent.get() != orig.accent
+                || ui.studio.font_size.get() != orig.font_size
+                || ui.studio.snap_to_guides.get() != orig.snap_to_guides
+                || ui.studio.timeline_follow_cti.get() != orig.timeline_follow_cti
+                || ui.studio.guide_color.get() != orig.guide_color
+        };
+
+        let discard = move || {
+            if let Some(orig) = initial_prefs.get_untracked() {
+                apply_preview(&orig);
+                prefs.set(orig);
+                status_msg.set("Changes discarded.".into());
+            }
+        };
+
+        let close_modal = move || {
+            if is_dirty() {
+                discard();
+            }
+            visible.set(false);
+        };
 
         Effect::new(move |_| {
             if !visible.get() {
@@ -160,7 +207,14 @@ mod dom {
                     ui.set_snap_to_guides(snap.preferences.snap_to_guides);
                     ui.set_timeline_follow_cti(snap.preferences.timeline_follow_cti);
                     ui.set_guide_color(&snap.preferences.guide_color);
-                    prefs.set(snap.preferences.clone());
+                    let mut loaded = snap.preferences.clone();
+                    if !(has_saved_surface || (!has_saved_theme && loaded.surface != "dark")) {
+                        // Keep the OS-derived initial surface in the snapshot so modal opens clean.
+                        loaded.surface = ui.studio.surface.get_untracked();
+                        loaded.theme = ui.theme.get_untracked();
+                    }
+                    initial_prefs.set(Some(loaded.clone()));
+                    prefs.set(loaded);
                     cache.set(snap.cache.clone());
                     effective.set(snap);
                 }
@@ -186,6 +240,7 @@ mod dom {
                 .await
                 {
                     Ok(snap) => {
+                        initial_prefs.set(Some(snap.preferences.clone()));
                         prefs.set(snap.preferences.clone());
                         cache.set(snap.cache.clone());
                         effective.set(snap);
@@ -278,7 +333,7 @@ mod dom {
 
         view! {
             <StudioDialog id="preferences-modal" label="prefs-title" role="dialog"
-                visible=visible on_cancel=move || visible.set(false)>
+                visible=visible on_cancel=close_modal>
                 <div class="prefs-shell">
                     <aside class="prefs-sidebar">
                         <h2 id="prefs-title">"Preferences"</h2>
@@ -357,6 +412,7 @@ mod dom {
                                     }).collect_view()}
                                 </div>
 
+                                <Show when=move || prefs.with(|p| p.palette == "custom")>
                                 <h3>"Custom hex palette"</h3>
                                 <p class="hint">"Set exact #RRGGBB colors to build your own studio theme. Changes preview live."</p>
                                 {
@@ -416,6 +472,7 @@ mod dom {
                                         }}
                                     }
                                 }
+                                </Show>
 
                                 <h3>"Interface font size"</h3>
                                 <p class="hint">"Inter, JetBrains Mono, and Vazirmatn scale proportionally across every panel."</p>
@@ -594,6 +651,13 @@ mod dom {
                                 </label>
                                 <p class="hint">"Tries CUDA, NVDEC, D3D11VA, VideoToolbox, or VAAPI automatically. Animated GIF, APNG, and WebP always decode on CPU."</p>
                                 <label class="check">
+                                    <input id="prefs-gpu-high-perf" type="checkbox"
+                                        prop:checked=move || prefs.with(|p| p.prefer_high_performance_gpu)
+                                        on:change=move |e| prefs.update(|p| p.prefer_high_performance_gpu = event_target_checked(&e))/>
+                                    <span>"Prefer the high-performance discrete GPU (Windows)"</span>
+                                </label>
+                                <p class="hint">"Sets Windows Graphics settings to High performance for the app and CLI executables. Restart after changing."</p>
+                                <label class="check">
                                     <input type="checkbox"
                                         prop:checked=move || ui.config.with(|c| c.gpu_required)
                                         on:change=move |e| ui.config.update(|c| c.gpu_required = event_target_checked(&e))/>
@@ -621,8 +685,11 @@ mod dom {
                             <p class="hint prefs-status" role="status">{move || status_msg.get()}</p>
                         </Show>
                         <div class="dialog-actions prefs-footer">
+                            <Show when=is_dirty>
+                                <button type="button" id="prefs-discard" disabled=move || busy.get() on:click=move |_| discard()>"Discard changes"</button>
+                            </Show>
                             <button type="button" id="prefs-save" class="primary" disabled=move || busy.get() on:click=move |_| save()>"Save changes"</button>
-                            <button type="button" on:click=move |_| visible.set(false)>"Close"</button>
+                            <button type="button" id="prefs-close" on:click=move |_| close_modal()>"Close"</button>
                         </div>
                     </div>
                 </div>

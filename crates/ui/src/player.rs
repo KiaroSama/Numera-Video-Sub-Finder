@@ -452,26 +452,129 @@ pub(crate) fn Preview(ui: Ui, #[prop(optional)] editor: bool) -> impl IntoView {
         {view! {
         <div class="stage-options">
         <div class="button-row preview-controls" role="group" aria-label="Preview navigation">
-            <label>"Zoom"<span class="preview-zoom-control"><select id={editor.then_some("preview-zoom")} aria-label="Preview zoom"
-                title=move || if ui.studio.fit_mode.get() { "Fit · 100%".to_owned() } else { format!("{}%", ui.studio.zoom.get()) }
-                on:change=move |e| match event_target_value(&e).as_str() {
-                    "fit" => ui.studio.fit_view(),
-                    value => if let Ok(value) = value.parse::<u32>() && (zoom_tool::MIN..=zoom_tool::MAX).contains(&value) {
-                        ui.studio.set_zoom_percent(value);
-                    },
+            <label>"Zoom"<span class="preview-zoom-control"
+                on:dblclick=move |e| {
+                    e.prevent_default();
+                    if let Some(el) = e.current_target().and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                        && let Ok(Some(inp)) = el.query_selector(".preview-zoom-input")
+                    {
+                        let _ = inp.dyn_into::<web_sys::HtmlElement>().map(|h| h.focus());
+                    }
                 }>
-                <option value="fit" prop:selected=move ||ui.studio.fit_mode.get()>"Fit"</option>
-                {zoom_presets().map(|value| view! {
-                    <option value=value.to_string() prop:selected=move ||!ui.studio.fit_mode.get() && ui.studio.zoom.get() == value>{format!("{value}%")}</option>
-                }).collect_view()}
-                {move || {
-                    let value = ui.studio.zoom.get();
-                    (!ui.studio.fit_mode.get() && !zoom_presets().any(|preset| preset == value)).then(||view! {
-                        <option value=value.to_string() selected=true>{format!("{value}%")}</option>
-                    })
-                }}
-            </select>
-            <span class="preview-zoom-value mono" aria-hidden="true">{move || if ui.studio.fit_mode.get() { "Fit · 100%".to_owned() } else { format!("{}%", ui.studio.zoom.get()) }}</span>
+                {
+                    let zoom_editing = RwSignal::new(false);
+                    let zoom_draft = RwSignal::new(String::new());
+                    let zoom_input_ref = NodeRef::<leptos::html::Input>::new();
+                    let open_zoom_edit = move || {
+                        let initial = if ui.studio.fit_mode.get_untracked() {
+                            "fit".to_owned()
+                        } else {
+                            format!("{}", ui.studio.zoom.get_untracked())
+                        };
+                        zoom_draft.set(initial);
+                        zoom_editing.set(true);
+                        request_animation_frame(move || {
+                            if let Some(el) = zoom_input_ref.get_untracked() {
+                                let _ = el.focus();
+                                el.select();
+                            }
+                        });
+                    };
+                    let commit_zoom_edit = move || {
+                        if !zoom_editing.get_untracked() {
+                            return;
+                        }
+                        let raw = zoom_draft.get_untracked();
+                        zoom_editing.set(false);
+                        let trimmed = raw.trim().to_ascii_lowercase();
+                        if trimmed.is_empty() {
+                            return;
+                        }
+                        if trimmed == "fit" {
+                            ui.studio.fit_view();
+                            return;
+                        }
+                        let num = trimmed.trim_end_matches('%').trim();
+                        if let Ok(parsed) = num.parse::<f64>()
+                            && parsed.is_finite()
+                        {
+                            let clamped = parsed.round().clamp(zoom_tool::MIN as f64, zoom_tool::MAX as f64) as u32;
+                            ui.studio.set_zoom_percent(clamped);
+                        } else {
+                            ui.push_notice("Enter a zoom percentage (1–10000%) or 'fit'.");
+                        }
+                    };
+                    view! {
+                        <select id={editor.then_some("preview-zoom")} aria-label="Preview zoom"
+                            hidden=move || zoom_editing.get()
+                            title=move || if ui.studio.fit_mode.get() { "Fit · 100% (double-click to type)" } else { "Double-click or press F2 to type a zoom percentage" }
+                            data-tooltip="Double-click or press F2 to type a zoom percentage (1–10000% or fit)"
+                            on:dblclick=move |e| {
+                                e.prevent_default();
+                                e.stop_propagation();
+                                open_zoom_edit();
+                            }
+                            on:keydown=move |e| {
+                                if e.key() == "F2" || (e.key() == "Enter" && !e.ctrl_key() && !e.alt_key()) {
+                                    e.prevent_default();
+                                    e.stop_propagation();
+                                    open_zoom_edit();
+                                }
+                            }
+                            on:change=move |e| match event_target_value(&e).as_str() {
+                                "fit" => ui.studio.fit_view(),
+                                value => if let Ok(value) = value.parse::<u32>() && (zoom_tool::MIN..=zoom_tool::MAX).contains(&value) {
+                                    ui.studio.set_zoom_percent(value);
+                                },
+                            }>
+                            <option value="fit" prop:selected=move ||ui.studio.fit_mode.get()>"Fit"</option>
+                            {zoom_presets().map(|value| view! {
+                                <option value=value.to_string() prop:selected=move ||!ui.studio.fit_mode.get() && ui.studio.zoom.get() == value>{format!("{value}%")}</option>
+                            }).collect_view()}
+                            {move || {
+                                let value = ui.studio.zoom.get();
+                                (!ui.studio.fit_mode.get() && !zoom_presets().any(|preset| preset == value)).then(||view! {
+                                    <option value=value.to_string() selected=true>{format!("{value}%")}</option>
+                                })
+                            }}
+                        </select>
+                        <Show when=move || zoom_editing.get() fallback=move || view! {
+                            <span class="preview-zoom-value mono" aria-hidden="true"
+                                on:dblclick=move |e| {
+                                    e.prevent_default();
+                                    e.stop_propagation();
+                                    open_zoom_edit();
+                                }>
+                                {move || if ui.studio.fit_mode.get() { "Fit · 100%".to_owned() } else { format!("{}%", ui.studio.zoom.get()) }}
+                            </span>
+                        }>
+                            <input id={editor.then_some("preview-zoom-input")}
+                                node_ref=zoom_input_ref
+                                type="text"
+                                class="preview-zoom-input mono"
+                                aria-label="Custom preview zoom percentage"
+                                spellcheck="false"
+                                autocomplete="off"
+                                prop:value=move || zoom_draft.get()
+                                on:input=move |e| zoom_draft.set(event_target_value(&e))
+                                on:keydown=move |e| {
+                                    e.stop_propagation();
+                                    match e.key().as_str() {
+                                        "Enter" => {
+                                            e.prevent_default();
+                                            commit_zoom_edit();
+                                        }
+                                        "Escape" => {
+                                            e.prevent_default();
+                                            zoom_editing.set(false);
+                                        }
+                                        _ => {}
+                                    }
+                                }
+                                on:blur=move |_| commit_zoom_edit()/>
+                        </Show>
+                    }
+                }
             </span></label>
             <button aria-label="Pan preview left" disabled=move ||ui.studio.fit_mode.get() || ui.studio.zoom.get()<=100 on:click=move |_|pan(-120,0)>"Left"</button>
             <button aria-label="Pan preview right" disabled=move ||ui.studio.fit_mode.get() || ui.studio.zoom.get()<=100 on:click=move |_|pan(120,0)>"Right"</button>
