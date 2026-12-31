@@ -2,6 +2,7 @@ import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { StudioApp } from "@/components/StudioApp";
 import { DEFAULT_PREFERENCES } from "@/lib/constants";
+import type { Project } from "@/lib/types";
 import { createDefaultConfig, useStudioStore } from "@/store/studioStore";
 
 describe("Review pending-operation guards", () => {
@@ -160,5 +161,133 @@ describe("Review pending-operation guards", () => {
     });
     expect(useStudioStore.getState().busy).toBe(false);
     expect(useStudioStore.getState().revision).toBe(1);
+  });
+
+  it("normalizes serde-omitted project fields so switching Review -> Extract never crashes", () => {
+    const baseCfg = createDefaultConfig();
+    const sparseProject = {
+      schema: 1,
+      source_hash: "a".repeat(64),
+      config_hash: "b".repeat(64),
+      model_hash: "c".repeat(64),
+      config: {
+        ...baseCfg,
+        timeline: undefined,
+        rotation_deg: undefined,
+      },
+      media: {
+        width: 640,
+        height: 360,
+        duration_ms: 6000,
+        fps: 10,
+        codec: "mpeg4",
+        time_base_num: 1,
+        time_base_den: 10,
+        subtitle_streams: 0,
+        rotation: 0,
+      },
+      cues: [],
+      processed_ms: 6000,
+      active_appearances: undefined,
+      guides: undefined,
+      completed: true,
+      warnings: undefined,
+    } as unknown as Project;
+
+    act(() => {
+      useStudioStore.setState({ route: "Review", busy: false, previewBusy: false });
+      useStudioStore.getState().setProject(sparseProject);
+    });
+
+    const after = useStudioStore.getState();
+    expect(after.guides).toEqual([]);
+    expect(after.config.timeline).toEqual([]);
+    expect(after.config.rotation_deg).toBe(0);
+    expect(after.project?.active_appearances).toEqual([]);
+    expect(after.project?.warnings).toEqual([]);
+
+    render(<StudioApp />);
+    act(() => {
+      useStudioStore.getState().setRoute("Extract");
+    });
+    expect(document.querySelector("h1")?.textContent).toBe("Extract");
+  });
+
+  it("disables cue evidence and recognize buttons while previewBusy is true", () => {
+    const config = createDefaultConfig();
+    act(() => {
+      useStudioStore.setState({
+        route: "Review",
+        busy: false,
+        previewBusy: true,
+        source: {
+          token: "src-prev",
+          name: "en.mp4",
+          fingerprint: "e".repeat(64),
+          media: {
+            width: 640,
+            height: 360,
+            duration_ms: 6000,
+            fps: 10,
+            codec: "mpeg4",
+            time_base_num: 1,
+            time_base_den: 10,
+            subtitle_streams: 0,
+            rotation: 0,
+          },
+        },
+        project: {
+          schema: 1,
+          source_hash: "e".repeat(64),
+          config_hash: "f".repeat(64),
+          model_hash: "0".repeat(64),
+          config,
+          media: {
+            width: 640,
+            height: 360,
+            duration_ms: 6000,
+            fps: 10,
+            codec: "mpeg4",
+            time_base_num: 1,
+            time_base_den: 10,
+            subtitle_streams: 0,
+            rotation: 0,
+          },
+          cues: [
+            {
+              id: 1,
+              track: 0,
+              start_ms: 0,
+              end_ms: 1000,
+              text: "Hello",
+              raw_text: "Hello",
+              crop: "",
+              confidence: 0.99,
+              edited: false,
+              reviewed: false,
+            },
+          ],
+          processed_ms: 6000,
+          active_appearances: [],
+          guides: [],
+          completed: true,
+          warnings: [],
+        },
+      });
+    });
+
+    render(<StudioApp />);
+    const evidenceBtn = document.querySelector<HTMLButtonElement>(
+      "[data-testid=load-cue-evidence]",
+    );
+    const recognizeBtn = document.querySelector<HTMLButtonElement>("[data-testid=cue-recognize]");
+    expect(evidenceBtn?.disabled).toBe(true);
+    expect(recognizeBtn?.disabled).toBe(true);
+
+    act(() => {
+      useStudioStore.getState().setPreviewBusy(false);
+    });
+    expect(evidenceBtn?.disabled).toBe(false);
+    expect(recognizeBtn?.disabled).toBe(false);
   });
 });

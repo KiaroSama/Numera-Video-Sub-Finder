@@ -180,6 +180,33 @@ function capture(state: StudioState): Snapshot {
   };
 }
 
+export function normalizeConfig(cfg: Partial<ExtractConfig> | null | undefined): ExtractConfig {
+  const base = createDefaultConfig();
+  return {
+    ...base,
+    ...(cfg ?? {}),
+    regions: Array.isArray(cfg?.regions) && cfg.regions.length > 0 ? cfg.regions : base.regions,
+    exclusions: Array.isArray(cfg?.exclusions) ? cfg.exclusions : [],
+    timeline: Array.isArray(cfg?.timeline) ? cfg.timeline : [],
+    rotation_deg:
+      typeof cfg?.rotation_deg === "number" && Number.isFinite(cfg.rotation_deg)
+        ? cfg.rotation_deg
+        : 0,
+  };
+}
+
+export function normalizeProject(project: Project): Project {
+  const config = normalizeConfig(project.config);
+  return {
+    ...project,
+    config,
+    cues: Array.isArray(project.cues) ? project.cues : [],
+    active_appearances: Array.isArray(project.active_appearances) ? project.active_appearances : [],
+    guides: Array.isArray(project.guides) ? project.guides : [],
+    warnings: Array.isArray(project.warnings) ? project.warnings : [],
+  };
+}
+
 export const useStudioStore = create<StudioState>((set, get) => ({
   route: "Extract",
   tool: "select",
@@ -263,13 +290,25 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       config: destination ? { ...s.config, output: destination.name } : s.config,
     })),
   setProject: (project) =>
-    set((s) => ({
-      project,
-      config: project ? project.config : s.config,
-      guides: project ? project.guides : s.guides,
-      rawSource: project ? false : s.rawSource,
-      dirty: false,
-    })),
+    set((s) => {
+      if (!project) {
+        return {
+          project: null,
+          config: s.config,
+          guides: s.guides,
+          rawSource: s.rawSource,
+          dirty: false,
+        };
+      }
+      const normalized = normalizeProject(project);
+      return {
+        project: normalized,
+        config: normalized.config,
+        guides: normalized.guides,
+        rawSource: false,
+        dirty: false,
+      };
+    }),
   patchConfig: (patch, recordUndo = false) =>
     set((s) => ({
       undoStack: recordUndo ? [...s.undoStack.slice(-49), capture(s)] : s.undoStack,

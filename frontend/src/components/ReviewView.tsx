@@ -147,7 +147,8 @@ export function ReviewView() {
   };
 
   const loadEvidence = async () => {
-    if (!activeCue || !isTauriAvailable()) {
+    const st = useStudioStore.getState();
+    if (!activeCue || !isTauriAvailable() || st.busy || st.previewBusy) {
       return;
     }
     setLoadingEvidence(true);
@@ -355,7 +356,7 @@ export function ReviewView() {
           <button
             type="button"
             data-testid="cue-recognize"
-            disabled={!activeCue || !source || busy}
+            disabled={!activeCue || !source || busy || previewBusy}
             onClick={() => void runRecognize()}
             style={{ background: "var(--surface-2)", borderColor: "var(--strong-border)" }}
             className="flex items-center gap-1 rounded border px-3 py-1.5 text-xs disabled:opacity-40"
@@ -437,7 +438,7 @@ export function ReviewView() {
             <button
               type="button"
               data-testid="load-cue-evidence"
-              disabled={!activeCue || loadingEvidence}
+              disabled={!activeCue || loadingEvidence || busy || previewBusy}
               onClick={() => void loadEvidence()}
               style={{ background: "var(--surface-2)", borderColor: "var(--strong-border)" }}
               className="w-fit rounded border px-3 py-1.5 text-xs disabled:opacity-40"
