@@ -93,7 +93,7 @@ export function VideoStage({ onOpenVideo, onSeek }: VideoStageProps) {
       return;
     }
     const measure = () => {
-      setVpSize({ w: vp.clientWidth, h: vp.clientHeight });
+      setVpSize({ w: vp.offsetWidth, h: vp.offsetHeight });
     };
     measure();
     window.addEventListener("resize", measure);

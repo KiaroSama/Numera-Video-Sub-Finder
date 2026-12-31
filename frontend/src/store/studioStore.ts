@@ -85,6 +85,7 @@ interface StudioState {
   markOutMs: number | null;
   admitting: boolean;
   busy: boolean;
+  extracting: boolean;
   previewBusy: boolean;
   displayedTimeMs: number | null;
   frameDurationMs: number;
@@ -142,6 +143,7 @@ interface StudioState {
   resetTimelineClean: () => void;
   setAdmitting: (admitting: boolean) => void;
   setBusy: (busy: boolean) => void;
+  setExtracting: (extracting: boolean) => void;
   setPreviewBusy: (busy: boolean) => void;
   setDisplayedTimeMs: (ms: number | null) => void;
   setFrameDurationMs: (ms: number) => void;
@@ -209,6 +211,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   markOutMs: null,
   admitting: false,
   busy: false,
+  extracting: false,
   previewBusy: false,
   displayedTimeMs: null,
   frameDurationMs: 100,
@@ -365,6 +368,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     })),
   setAdmitting: (admitting) => set({ admitting }),
   setBusy: (busy) => set({ busy }),
+  setExtracting: (extracting) => set({ extracting }),
   setPreviewBusy: (previewBusy) => set({ previewBusy }),
   setDisplayedTimeMs: (displayedTimeMs) => set({ displayedTimeMs }),
   setFrameDurationMs: (frameDurationMs) => set({ frameDurationMs }),

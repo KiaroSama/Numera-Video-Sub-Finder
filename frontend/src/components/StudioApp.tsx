@@ -44,7 +44,7 @@ export function StudioApp() {
   const config = useStudioStore((s) => s.config);
   const focusMode = useStudioStore((s) => s.focusMode);
   const setFocusMode = useStudioStore((s) => s.setFocusMode);
-  const busy = useStudioStore((s) => s.busy);
+  const extracting = useStudioStore((s) => s.extracting);
   const activeToast = useStudioStore((s) => s.activeToast);
   const dismissToast = useStudioStore((s) => s.dismissToast);
   const appError = useStudioStore((s) => s.error);
@@ -169,9 +169,11 @@ export function StudioApp() {
         st.setDestination(out);
       }
       st.setBusy(true);
+      st.setExtracting(true);
       await api.startJob(st.source.token, out.token, st.config);
       st.pushNotice("Extraction started.", "info");
     } catch (error) {
+      st.setExtracting(false);
       st.setBusy(false);
       st.pushNotice(String(error), "error");
     }
@@ -306,9 +308,9 @@ export function StudioApp() {
     };
   }, [admitSource, loadPrefs, openModal, pushNotice]);
 
-  // Poll extraction worker status while busy and transition to Review on completion.
+  // Poll extraction worker status while extracting and transition to Review on completion.
   useEffect(() => {
-    if (!busy || !isTauriAvailable()) {
+    if (!extracting || !isTauriAvailable()) {
       return;
     }
     let cancelled = false;
@@ -330,6 +332,7 @@ export function StudioApp() {
           }
           st.setRawSource(false);
           st.setDirty(false);
+          st.setExtracting(false);
           st.setBusy(false);
           api
             .queueList()
@@ -342,6 +345,7 @@ export function StudioApp() {
           return;
         }
         if (status.state === "failed" || status.state === "cancelled") {
+          st.setExtracting(false);
           st.setBusy(false);
           st.setError(status.error ?? "Extraction stopped.");
           return;
@@ -362,7 +366,7 @@ export function StudioApp() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [busy, performSeek]);
+  }, [extracting, performSeek]);
 
   // Global keyboard shortcuts honoring modal isolation and physical key codes.
   useEffect(() => {
@@ -584,6 +588,7 @@ export function StudioApp() {
               onStarted={(src, out) => {
                 admitSource(src, out, false, true);
                 useStudioStore.getState().setBusy(true);
+                useStudioStore.getState().setExtracting(true);
               }}
             />
           )}

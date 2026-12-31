@@ -114,7 +114,7 @@ export function ReviewView() {
   }, [evidence]);
 
   const applyEdit = () => {
-    if (!project || !activeCue || busy) {
+    if (!project || !activeCue || useStudioStore.getState().busy) {
       return;
     }
     const text = draft ?? activeCue.text;
@@ -134,7 +134,7 @@ export function ReviewView() {
   };
 
   const markReviewed = () => {
-    if (!project || !activeCue || busy) {
+    if (!project || !activeCue || useStudioStore.getState().busy) {
       return;
     }
     const nextCues = project.cues.map((c) =>
@@ -165,7 +165,13 @@ export function ReviewView() {
   };
 
   const runRecognize = async () => {
-    if (!activeCue || !source || !project || !isTauriAvailable() || busy) {
+    if (
+      !activeCue ||
+      !source ||
+      !project ||
+      !isTauriAvailable() ||
+      useStudioStore.getState().busy
+    ) {
       return;
     }
     const region = project.config.regions[0] ?? { x: 0.08, y: 0.78, width: 0.84, height: 0.16 };
@@ -310,7 +316,7 @@ export function ReviewView() {
           rows={5}
           value={draft ?? activeCue?.text ?? ""}
           onChange={(e) => {
-            if (busy) {
+            if (useStudioStore.getState().busy) {
               return;
             }
             setDraft(e.target.value);
@@ -408,6 +414,9 @@ export function ReviewView() {
               type="button"
               data-testid="ocr-proposal-accept"
               onClick={() => {
+                if (useStudioStore.getState().busy) {
+                  return;
+                }
                 setDraft(proposal.text);
                 setDraftDirty(true);
                 setProposal(null);
