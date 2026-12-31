@@ -505,6 +505,9 @@ export function TimelineEditor({ onSeek }: TimelineEditorProps) {
           <div className="flex h-9 items-center border-b border-[var(--border)] px-2 font-medium text-[var(--text)]">
             OCR
           </div>
+          <div className="ocr-source-clip flex h-6 items-center truncate border-b border-[var(--border)] px-2 text-[9px] text-[var(--muted)]">
+            <span className="truncate">{source ? source.name : "No video"}</span>
+          </div>
           {lanes.map((l) => (
             <div
               key={l.id}

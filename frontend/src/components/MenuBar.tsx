@@ -40,6 +40,8 @@ export function MenuBar({
   const [activeIndex, setActiveIndex] = useState(0);
   const [menuLeft, setMenuLeft] = useState(0);
   const barRef = useRef<HTMLDivElement>(null);
+  const menuPanelRef = useRef<HTMLDivElement>(null);
+  const pendingFocusFirstRef = useRef(false);
 
   const pushPopover = useModalsStore((s) => s.pushPopover);
   const popPopover = useModalsStore((s) => s.popPopover);
@@ -65,6 +67,12 @@ export function MenuBar({
       return;
     }
     pushPopover();
+    if (pendingFocusFirstRef.current) {
+      pendingFocusFirstRef.current = false;
+      requestAnimationFrame(() => {
+        menuPanelRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+      });
+    }
     const onDown = (e: MouseEvent) => {
       if (barRef.current && !barRef.current.contains(e.target as Node)) {
         setOpenMenu(null);
@@ -72,7 +80,9 @@ export function MenuBar({
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        const triggerId = `menu-trigger-${openMenu}`;
         setOpenMenu(null);
+        requestAnimationFrame(() => document.getElementById(triggerId)?.focus());
       }
     };
     window.addEventListener("mousedown", onDown);
@@ -196,7 +206,15 @@ export function MenuBar({
       setActiveIndex(next);
       const id = MENU_ORDER[next]?.id;
       if (id) {
-        document.getElementById(`menu-trigger-${id}`)?.focus();
+        const btn = document.getElementById(`menu-trigger-${id}`);
+        if (openMenu && btn) {
+          const barRect = barRef.current?.getBoundingClientRect();
+          const btnRect = btn.getBoundingClientRect();
+          setMenuLeft(Math.max(0, btnRect.left - (barRect?.left ?? 0) + 4));
+          pendingFocusFirstRef.current = false;
+          setOpenMenu(id);
+        }
+        btn?.focus();
       }
     } else if (e.key === "ArrowLeft") {
       e.preventDefault();
@@ -204,7 +222,35 @@ export function MenuBar({
       setActiveIndex(next);
       const id = MENU_ORDER[next]?.id;
       if (id) {
-        document.getElementById(`menu-trigger-${id}`)?.focus();
+        const btn = document.getElementById(`menu-trigger-${id}`);
+        if (openMenu && btn) {
+          const barRect = barRef.current?.getBoundingClientRect();
+          const btnRect = btn.getBoundingClientRect();
+          setMenuLeft(Math.max(0, btnRect.left - (barRect?.left ?? 0) + 4));
+          pendingFocusFirstRef.current = false;
+          setOpenMenu(id);
+        }
+        btn?.focus();
+      }
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (openMenu && menuPanelRef.current) {
+        e.preventDefault();
+        const items = [
+          ...menuPanelRef.current.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"),
+        ];
+        if (items.length === 0) {
+          return;
+        }
+        const curIdx = items.indexOf(document.activeElement as HTMLButtonElement);
+        const nextIdx =
+          e.key === "ArrowUp"
+            ? curIdx <= 0
+              ? items.length - 1
+              : curIdx - 1
+            : curIdx < 0 || curIdx >= items.length - 1
+              ? 0
+              : curIdx + 1;
+        items[nextIdx]?.focus();
       }
     }
   };
@@ -229,7 +275,17 @@ export function MenuBar({
             tabIndex={activeIndex === idx ? 0 : -1}
             aria-haspopup="menu"
             aria-expanded={active}
-            onClick={(e) => openAt(id, e.currentTarget, idx)}
+            onClick={(e) => {
+              pendingFocusFirstRef.current = false;
+              openAt(id, e.currentTarget, idx);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                pendingFocusFirstRef.current = true;
+                openAt(id, e.currentTarget, idx);
+              }
+            }}
             onMouseEnter={(e) => {
               if (openMenu && openMenu !== id) {
                 openAt(id, e.currentTarget, idx);
@@ -248,7 +304,9 @@ export function MenuBar({
 
       {openMenu && (
         <div
+          ref={menuPanelRef}
           role="menu"
+          aria-labelledby={`menu-trigger-${openMenu}`}
           style={{
             left: `${menuLeft}px`,
             background: "var(--surface)",

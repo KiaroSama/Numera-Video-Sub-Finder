@@ -289,6 +289,14 @@ export function InspectorPanel({
                     <span className="font-semibold text-[var(--text-bright)]">R{i + 1}</span>
                     <span className="truncate text-[10px] text-[var(--muted)]">{timedLabel}</span>
                   </button>
+                  <input
+                    type="text"
+                    readOnly
+                    tabIndex={-1}
+                    aria-label={`Region ${i + 1} coordinates`}
+                    value={`${r.x.toFixed(4)}, ${r.y.toFixed(4)}, ${r.width.toFixed(4)}, ${r.height.toFixed(4)}`}
+                    className="region-coords sr-only"
+                  />
                   <button
                     type="button"
                     aria-label={`Remove region ${i + 1}`}
