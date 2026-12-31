@@ -246,7 +246,8 @@ fn preferences_and_updates_cover_roundtrip_clear_cache_and_guards() {
     .unwrap_err();
     assert!(err.contains("size"));
 
-    host.0.maintenance.cancel.store(true, Ordering::Release);
+    // receive_update checks both maintenance.cancel and model_cancel.
+    host.0.model_cancel.store(true, Ordering::Release);
     let err = updates::receive_update(
         &host,
         &artifact,
@@ -256,7 +257,7 @@ fn preferences_and_updates_cover_roundtrip_clear_cache_and_guards() {
     )
     .unwrap_err();
     assert!(err.to_lowercase().contains("cancel") || !err.is_empty());
-    host.0.maintenance.cancel.store(false, Ordering::Release);
+    host.0.model_cancel.store(false, Ordering::Release);
 
     let err = updates::receive_update(
         &host,
@@ -288,19 +289,38 @@ fn files_history_export_and_resume_helpers_cover_valid_and_tampered_paths() {
     let proj = project();
     let proj_path = host.0.paths.projects.join("alpha.nvsf");
     files::save_project_to(&proj, &proj_path, || Ok(true)).unwrap();
-    // Write a corrupt file alongside to ensure list_history skips invalid entries cleanly.
+    // Write a corrupt project file (listed by extension, rejected on open) and a non-project file (ignored).
     std::fs::write(host.0.paths.projects.join("corrupt.nvsf"), b"not-json").unwrap();
+    std::fs::write(host.0.paths.projects.join("ignored.txt"), b"hello").unwrap();
 
     let history =
         tauri::async_runtime::block_on(files::list_history(host.clone(), pfiles.clone())).unwrap();
-    assert_eq!(history.len(), 1);
+    assert_eq!(history.len(), 2);
+    let alpha = history
+        .iter()
+        .find(|entry| entry.name == "alpha.nvsf")
+        .expect("alpha.nvsf in history");
+    let corrupt = history
+        .iter()
+        .find(|entry| entry.name == "corrupt.nvsf")
+        .expect("corrupt.nvsf in history");
+
     let reopened = tauri::async_runtime::block_on(files::open_history(
         host.clone(),
         pfiles.clone(),
-        history[0].token.clone(),
+        alpha.token.clone(),
     ))
     .unwrap();
     assert_eq!(reopened.cues.len(), proj.cues.len());
+
+    assert!(
+        tauri::async_runtime::block_on(files::open_history(
+            host.clone(),
+            pfiles.clone(),
+            corrupt.token.clone(),
+        ))
+        .is_err()
+    );
 
     // Tampered file fails open_history integrity check.
     std::fs::write(&proj_path, b"{tampered").unwrap();
@@ -308,7 +328,7 @@ fn files_history_export_and_resume_helpers_cover_valid_and_tampered_paths() {
         tauri::async_runtime::block_on(files::open_history(
             host.clone(),
             pfiles.clone(),
-            history[0].token.clone(),
+            alpha.token.clone(),
         ))
         .is_err()
     );

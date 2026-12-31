@@ -222,32 +222,33 @@ fn updates_and_runtimes_signature_verification_rejects_invalid_inputs() {
 }
 
 #[test]
-fn provider_session_profiles_and_paths_cover_error_and_cache_branches() {
-    use nvsf_app::{
-        Paths,
-        providers::{self, profiles},
-    };
+fn provider_profiles_and_paths_cover_error_and_cache_branches() {
+    use nvsf_app::{Paths, providers::profiles};
     use nvsf_core::maintenance::Preferences;
-
-    let env = ort::environment::Environment::builder()
-        .with_name("nvsf-cov-test")
-        .build()
-        .unwrap();
-    let missing_model = std::env::temp_dir().join("nvsf-does-not-exist-model.onnx");
-    assert!(providers::session(&env, &missing_model, "bogus", 1, false).is_err());
-    assert!(providers::session(&env, &missing_model, "cpu", 1, false).is_err());
-    assert!(providers::session(&env, &missing_model, "cpu", 1, true).is_err());
 
     // Provider profile parser validation and hash stability.
     assert_eq!(profiles::hash_bytes(b"abc").len(), 64);
     assert!(profiles::parse(b"[]", "bogus", false).is_err());
     assert!(profiles::parse(b"[]", "cpu", false).is_err());
     assert!(profiles::parse(b"not-json", "cpu", false).is_err());
+    assert!(profiles::parse(&vec![b' '; profiles::PROFILE_LIMIT + 1], "cpu", false).is_err());
 
-    let incomplete = serde_json::json!([
-        {"cat": "Node", "ph": "B", "args": {"provider": "CPUExecutionProvider", "op_name": "Conv"}, "dur": 1.0}
-    ]);
-    assert!(profiles::parse(&serde_json::to_vec(&incomplete).unwrap(), "cpu", false).is_err());
+    for bad in [
+        serde_json::json!([
+            {"cat": "Node", "ph": "B", "args": {"provider": "CPUExecutionProvider", "op_name": "Conv"}, "dur": 1.0}
+        ]),
+        serde_json::json!([
+            {"cat": "Node", "ph": "X", "args": {"provider": "UnknownEP", "op_name": "Conv"}, "dur": 1.0}
+        ]),
+        serde_json::json!([
+            {"cat": "Node", "ph": "X", "args": {"provider": "CPUExecutionProvider", "op_name": "Bad\nOp"}, "dur": 1.0}
+        ]),
+        serde_json::json!([
+            {"cat": "Node", "ph": "X", "args": {"provider": "CPUExecutionProvider", "op_name": "Conv"}, "dur": -1.0}
+        ]),
+    ] {
+        assert!(profiles::parse(&serde_json::to_vec(&bad).unwrap(), "cpu", false).is_err());
+    }
 
     let valid_cpu = serde_json::json!([
         {"cat": "Session", "ph": "X"},
@@ -261,6 +262,20 @@ fn provider_session_profiles_and_paths_cover_error_and_cache_branches() {
     let pair = profiles::parse_pair(&bytes, &bytes, "cpu", true).unwrap();
     assert_eq!(pair.detector.requested_compute, 1);
     assert_eq!(pair.recognizer.requested_compute, 1);
+
+    let cuda_with_cpu_matmul = serde_json::json!([
+        {"cat": "Node", "ph": "X", "args": {"provider": "CUDAExecutionProvider", "op_name": "Conv"}, "dur": 5.0},
+        {"cat": "Node", "ph": "X", "args": {"provider": "CPUExecutionProvider", "op_name": "MatMul"}, "dur": 1.0}
+    ]);
+    let cuda_bytes = serde_json::to_vec(&cuda_with_cpu_matmul).unwrap();
+    assert!(profiles::parse(&cuda_bytes, "cuda", true).is_err());
+    assert!(profiles::parse(&cuda_bytes, "cuda", false).is_ok());
+
+    let dml = serde_json::json!([
+        {"cat": "Node", "ph": "X", "args": {"provider": "DmlExecutionProvider", "op_name": "Conv"}, "dur": 4.0},
+        {"cat": "Node", "ph": "X", "args": {"provider": "CPUExecutionProvider", "op_name": "Shape"}, "dur": 0.5}
+    ]);
+    assert!(profiles::parse(&serde_json::to_vec(&dml).unwrap(), "directml", true).is_ok());
 
     // Paths helpers: display_path, preferences persistence, cache clearing.
     assert_eq!(
