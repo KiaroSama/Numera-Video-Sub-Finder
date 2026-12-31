@@ -220,3 +220,76 @@ fn updates_and_runtimes_signature_verification_rejects_invalid_inputs() {
     assert!(!diags.is_empty());
     let _ = runtimes::managed(&paths);
 }
+
+#[test]
+fn provider_session_profiles_and_paths_cover_error_and_cache_branches() {
+    use nvsf_app::{
+        Paths,
+        providers::{self, profiles},
+    };
+    use nvsf_core::maintenance::Preferences;
+
+    let env = ort::environment::Environment::builder()
+        .with_name("nvsf-cov-test")
+        .build()
+        .unwrap();
+    let missing_model = std::env::temp_dir().join("nvsf-does-not-exist-model.onnx");
+    assert!(providers::session(&env, &missing_model, "bogus", 1, false).is_err());
+    assert!(providers::session(&env, &missing_model, "cpu", 1, false).is_err());
+    assert!(providers::session(&env, &missing_model, "cpu", 1, true).is_err());
+
+    // Provider profile parser validation and hash stability.
+    assert_eq!(profiles::hash_bytes(b"abc").len(), 64);
+    assert!(profiles::parse(b"[]", "bogus", false).is_err());
+    assert!(profiles::parse(b"[]", "cpu", false).is_err());
+    assert!(profiles::parse(b"not-json", "cpu", false).is_err());
+
+    let incomplete = serde_json::json!([
+        {"cat": "Node", "ph": "B", "args": {"provider": "CPUExecutionProvider", "op_name": "Conv"}, "dur": 1.0}
+    ]);
+    assert!(profiles::parse(&serde_json::to_vec(&incomplete).unwrap(), "cpu", false).is_err());
+
+    let valid_cpu = serde_json::json!([
+        {"cat": "Session", "ph": "X"},
+        {"cat": "Node", "ph": "X", "args": {"provider": "CPUExecutionProvider", "op_name": "MemcpyFromHost"}, "dur": 2.0},
+        {"cat": "Node", "ph": "X", "args": {"provider": "CPUExecutionProvider", "op_name": "Conv"}, "dur": 10.5}
+    ]);
+    let bytes = serde_json::to_vec(&valid_cpu).unwrap();
+    let parsed = profiles::parse(&bytes, "cpu", true).unwrap();
+    assert_eq!(parsed.requested_compute, 1);
+    assert_eq!(parsed.transfer_events, 1);
+    let pair = profiles::parse_pair(&bytes, &bytes, "cpu", true).unwrap();
+    assert_eq!(pair.detector.requested_compute, 1);
+    assert_eq!(pair.recognizer.requested_compute, 1);
+
+    // Paths helpers: display_path, preferences persistence, cache clearing.
+    assert_eq!(
+        nvsf_app::paths::display_path(std::path::Path::new(r"\\?\C:\foo\bar.mp4")),
+        r"C:\foo\bar.mp4"
+    );
+    assert_eq!(
+        nvsf_app::paths::display_path(std::path::Path::new(r"\\?\UNC\server\share\a.mp4")),
+        r"\\server\share\a.mp4"
+    );
+    assert_eq!(
+        nvsf_app::paths::display_path(std::path::Path::new("/tmp/video.mp4")),
+        "/tmp/video.mp4"
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut paths = Paths::new(Some(dir.path())).unwrap();
+    let mut prefs = Preferences::default();
+    let custom_cache = dir.path().join("custom-cache");
+    let custom_temp = dir.path().join("custom-temp");
+    prefs.cache_dir = Some(custom_cache.to_string_lossy().into());
+    prefs.temp_dir = Some(custom_temp.to_string_lossy().into());
+    paths.save_preferences(&prefs).unwrap();
+    std::fs::write(paths.cache.join("a.bin"), b"hello").unwrap();
+    std::fs::write(paths.temp.join("b.bin"), b"world!").unwrap();
+    let stats = paths.cache_stats();
+    assert_eq!(stats.files, 2);
+    assert_eq!(stats.bytes, 11);
+    let cleared = paths.clear_cache().unwrap();
+    assert_eq!(cleared.files, 2);
+    assert_eq!(paths.cache_stats().files, 0);
+}

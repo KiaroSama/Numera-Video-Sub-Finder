@@ -137,3 +137,47 @@ fn tensors_preserve_bgr_channel_order_and_zero_normalized_padding() {
     assert!((tensor[[0, 2, 959, 959]] - 2.64).abs() < 0.001);
     assert_eq!(tiny.get_pixel(0, 0).0, [255, 0, 0]);
 }
+
+#[test]
+fn rotate_image_covers_right_angles_and_bilinear_angles() {
+    let img = RgbImage::from_fn(6, 4, |x, y| {
+        if x < 3 && y < 2 {
+            Rgb([255, 0, 0])
+        } else if x >= 3 && y < 2 {
+            Rgb([0, 255, 0])
+        } else if x < 3 {
+            Rgb([0, 0, 255])
+        } else {
+            Rgb([255, 255, 0])
+        }
+    });
+
+    for deg in [0.0, 360.0, -0.01, 0.01] {
+        assert_eq!(rotate_image(&img, deg), img);
+    }
+
+    let r90 = rotate_image(&img, 90.0);
+    assert_eq!(r90.dimensions(), (4, 6));
+    assert_eq!(r90, rotate_image(&img, -270.0));
+    assert_eq!(r90.get_pixel(3, 0).0, [255, 0, 0]);
+
+    let r180 = rotate_image(&img, 180.0);
+    assert_eq!(r180.dimensions(), (6, 4));
+    assert_eq!(r180, rotate_image(&img, -180.0));
+    assert_eq!(r180.get_pixel(5, 3).0, [255, 0, 0]);
+
+    let r270 = rotate_image(&img, 270.0);
+    assert_eq!(r270.dimensions(), (4, 6));
+    assert_eq!(r270, rotate_image(&img, -90.0));
+    assert_eq!(r270.get_pixel(0, 5).0, [255, 0, 0]);
+
+    let solid = RgbImage::from_pixel(12, 8, Rgb([100, 150, 200]));
+    for angle in [15.0, -37.5, 45.0] {
+        let rot = rotate_image(&solid, angle);
+        assert!(rot.width() > solid.width() || rot.height() > solid.height());
+        let center = rot.get_pixel(rot.width() / 2, rot.height() / 2).0;
+        assert_eq!(center, [100, 150, 200]);
+        // Far corner falls outside the source bounds and remains zero-padded.
+        assert_eq!(rot.get_pixel(0, 0).0, [0, 0, 0]);
+    }
+}

@@ -18,6 +18,8 @@ mod close;
 mod command_tests;
 #[cfg(test)]
 mod coverage_tests;
+#[cfg(test)]
+mod coverage_tests_v2;
 mod drop;
 #[cfg(feature = "e2e")]
 mod e2e;

@@ -41,6 +41,21 @@ fn rail(driver: &Driver) -> Result<Value> {
     }
     driver.script("document.querySelector('#canvas-tools-resize').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));return true;")?;
     driver.wait(&format!("const t=document.querySelector('#canvas-tools');return Math.abs(t.getBoundingClientRect().width-{before})<1&&![...t.querySelectorAll('.tool-label')].some(l=>l.getClientRects().length&&getComputedStyle(l).visibility==='visible');"),5)?;
+    // Wait until ResizeObserver settles `.frame` width across two checks so zoom() sees a stable baseline.
+    let mut prev_frame_w = driver
+        .script("return document.querySelector('.frame')?.getBoundingClientRect().width ?? 0;")?;
+    for _ in 0..8 {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let next_frame_w = driver.script(
+            "return document.querySelector('.frame')?.getBoundingClientRect().width ?? 0;",
+        )?;
+        if (next_frame_w.as_f64().unwrap_or(-1.0) - prev_frame_w.as_f64().unwrap_or(-2.0)).abs()
+            < 0.5
+        {
+            break;
+        }
+        prev_frame_w = next_frame_w;
+    }
     Ok(
         json!({"before":before,"expanded":expanded,"separation":separation,"restored":driver.script(width)?}),
     )

@@ -279,6 +279,7 @@ mod tests {
 
     #[test]
     fn computes_padded_bounds_cleanly() {
+        assert!(bounds_of_rects(&[], false).is_none());
         let rects = vec![
             Rect::new(0.2, 0.84, 0.6, 0.06).unwrap(),
             Rect::new(0.25, 0.88, 0.5, 0.06).unwrap(),
@@ -286,5 +287,90 @@ mod tests {
         let b = bounds_of_rects(&rects, false).unwrap();
         assert!(b.x < 0.2 && b.y < 0.84);
         assert!(b.x + b.width > 0.8 && b.y + b.height > 0.94);
+
+        let v = bounds_of_rects(&rects, true).unwrap();
+        assert!(v.y < b.y);
+    }
+
+    #[test]
+    fn build_intervals_handles_empty_and_long_silent_edges() {
+        assert!(build_intervals(&BTreeSet::new(), &[0, 5_000], 10_000, MERGE_GAP_MS).is_empty());
+        assert!(build_intervals(&[0].into_iter().collect(), &[], 10_000, MERGE_GAP_MS).is_empty());
+
+        let times = [5_000, 10_000, 15_000];
+        let active: BTreeSet<usize> = [0, 2].into_iter().collect();
+        let intervals = build_intervals(&active, &times, 25_000, 1_000);
+        assert_eq!(intervals.len(), 2);
+        assert_eq!(intervals[0].0, 5_000 - BOUNDARY_PAD_MS);
+        assert_eq!(intervals[1].1, 15_000 + BOUNDARY_PAD_MS);
+    }
+
+    #[test]
+    fn segment_bands_covers_short_full_empty_split_and_max_region_merge() {
+        use crate::region_suggest_bands::Band;
+        let rect = Rect::new(0.1, 0.8, 0.8, 0.1).unwrap();
+        let full_band = |moments: BTreeSet<usize>| Band {
+            bounds: rect,
+            vertical: false,
+            moments,
+            sigs: Vec::new(),
+            rects: vec![rect],
+            items: Vec::new(),
+            verify_samples: Vec::new(),
+        };
+
+        assert!(segment_bands(&[], &[0, 1_000, 2_000, 3_000], 4_000, false).is_err());
+
+        let b_all = full_band((0..6).collect());
+        let times6 = [0, 10_000, 20_000, 30_000, 40_000, 50_000];
+        let short = segment_bands(&[(1.0, &b_all, rect)], &times6, 60_000, true).unwrap();
+        assert_eq!(short.len(), 1);
+        assert_eq!(short[0].start_ms, None);
+
+        let few =
+            segment_bands(&[(1.0, &b_all, rect)], &[0, 5_000, 10_000], 15_000, false).unwrap();
+        assert_eq!(few.len(), 1);
+        assert_eq!(few[0].start_ms, None);
+
+        let untimed_full = segment_bands(&[(1.0, &b_all, rect)], &times6, 60_000, false).unwrap();
+        assert_eq!(untimed_full.len(), 1);
+        assert_eq!(untimed_full[0].start_ms, None);
+
+        let b_empty = full_band(BTreeSet::new());
+        assert!(segment_bands(&[(1.0, &b_empty, rect)], &times6, 60_000, false).is_err());
+
+        // Single merged interval covering almost the entire clip stays untimed.
+        let times_edge = [500, 2_000, 4_000, 6_000, 8_000, 9_500];
+        let b_mid = full_band([1, 2, 3, 4].into_iter().collect());
+        let near_full = segment_bands(&[(1.0, &b_mid, rect)], &times_edge, 10_000, false).unwrap();
+        assert_eq!(near_full.len(), 1);
+        assert_eq!(near_full[0].start_ms, None);
+
+        // Two separated active runs yield two timed rects.
+        let times_split = [0, 10_000, 20_000, 30_000, 40_000, 50_000, 60_000, 70_000];
+        let b_split = full_band([1, 2, 5, 6].into_iter().collect());
+        let split = segment_bands(&[(1.0, &b_split, rect)], &times_split, 80_000, false).unwrap();
+        assert_eq!(split.len(), 2);
+        assert!(split[0].start_ms.is_some() && split[0].end_ms.is_some());
+
+        // Exceeding MAX_REGIONS triggers the closest-pair merge loop.
+        let many_len = (MAX_REGIONS + 6) * 2;
+        let many_times: Vec<u64> = (0..many_len as u64).map(|i| i * 20_000).collect();
+        let many_active: BTreeSet<usize> = (0..many_len).filter(|i| i % 2 == 1).collect();
+        let b_many = full_band(many_active);
+        let merged = segment_bands(
+            &[(1.0, &b_many, rect)],
+            &many_times,
+            many_len as u64 * 20_000,
+            false,
+        )
+        .unwrap();
+        assert!(merged.len() <= MAX_REGIONS);
+
+        // find_closest_pair skips regions on different vertical bands.
+        let top = Rect::new(0.1, 0.1, 0.8, 0.1).unwrap();
+        assert!(find_closest_pair(&[top, rect]).is_none());
+        assert!(has_silent_run(&[0, 1, 4].into_iter().collect(), 5, 2));
+        assert!(!has_silent_run(&[0, 2, 4].into_iter().collect(), 5, 2));
     }
 }
