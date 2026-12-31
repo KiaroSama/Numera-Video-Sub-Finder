@@ -16,7 +16,7 @@ const NAV_ITEMS: ReadonlyArray<{ route: AppRoute; label: string; icon: React.Rea
 
 const DEFAULT_WIDTH = 168;
 const MIN_WIDTH = 128;
-const MAX_WIDTH = 280;
+const MAX_WIDTH = 260;
 
 export function SidebarNav() {
   const route = useStudioStore((s) => s.route);

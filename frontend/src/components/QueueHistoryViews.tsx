@@ -77,7 +77,7 @@ export function QueueView({ onStarted }: QueueViewProps) {
             >
               <div className="min-w-0 flex-1">
                 <div className="truncate font-semibold text-[var(--text-bright)]">
-                  {item.input_name}
+                  <strong>{item.name}</strong>
                 </div>
                 <div className="mt-0.5 text-[11px] text-[var(--muted)]">
                   {item.output_name} · {item.language} · {item.state}
@@ -87,9 +87,10 @@ export function QueueView({ onStarted }: QueueViewProps) {
                 <button
                   type="button"
                   data-testid="queue-start"
+                  disabled={item.state === "running" || item.needs_regrant}
                   onClick={() => void start(item.id)}
                   style={{ background: "var(--studio)", color: "var(--on-accent)" }}
-                  className="flex items-center gap-1 rounded px-2.5 py-1 text-[11px] font-medium"
+                  className="flex items-center gap-1 rounded px-2.5 py-1 text-[11px] font-medium disabled:opacity-40"
                 >
                   <Play className="h-3 w-3 fill-current" />
                   <span>Start</span>

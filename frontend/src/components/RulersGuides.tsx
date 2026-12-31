@@ -32,14 +32,15 @@ export function RulersGuides({ frameBoxRef }: RulersGuidesProps) {
       if (!box || box.width < 1 || box.height < 1) {
         return;
       }
-      const cur = guides[idx];
+      const current = useStudioStore.getState().guides;
+      const cur = current[idx];
       if (!cur) {
         return;
       }
       const pos = cur.horizontal
         ? Math.max(0, Math.min(1, (e.clientY - box.top) / box.height))
         : Math.max(0, Math.min(1, (e.clientX - box.left) / box.width));
-      const next = [...guides];
+      const next = [...current];
       next[idx] = { ...cur, position: pos };
       setGuides(next, false);
     };
@@ -56,11 +57,12 @@ export function RulersGuides({ frameBoxRef }: RulersGuidesProps) {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
     };
-  }, [frameBoxRef, guides, setGuides]);
+  }, [frameBoxRef, setGuides]);
 
   const spawnGuide = (horizontal: boolean) => {
-    const nextIdx = guides.length;
-    setGuides([...guides, { horizontal, position: 0.5 }], true);
+    const current = useStudioStore.getState().guides;
+    const nextIdx = current.length;
+    setGuides([...current, { horizontal, position: 0.5 }], true);
     dragIdxRef.current = nextIdx;
   };
 

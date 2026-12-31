@@ -13,6 +13,7 @@ interface E2eFixtureControlsProps {
  */
 export function E2eFixtureControls({ onAdmitSource }: E2eFixtureControlsProps) {
   const busy = useStudioStore((s) => s.busy);
+  const admitting = useStudioStore((s) => s.admitting);
   const previewBusy = useStudioStore((s) => s.previewBusy);
   const project = useStudioStore((s) => s.project);
   const destination = useStudioStore((s) => s.destination);
@@ -22,14 +23,22 @@ export function E2eFixtureControls({ onAdmitSource }: E2eFixtureControlsProps) {
   const setBusy = useStudioStore((s) => s.setBusy);
 
   const admitFixture = async (fixture: string, output: string, raw: boolean) => {
-    if (!isTauriAvailable() || busy) {
+    const st = useStudioStore.getState();
+    if (!isTauriAvailable() || st.busy || st.admitting) {
       return;
     }
+    // Synchronously invalidate the previous frame so E2E readiness waits wait for the new source.
+    st.setAdmitting(true);
+    st.setPreviewBusy(true);
+    st.setFrame(null, 0, 0);
     try {
       const grant = await api.e2eFixture(fixture, output);
       onAdmitSource(grant.source, grant.output, raw);
     } catch (error) {
-      useStudioStore.getState().setError(String(error));
+      const cur = useStudioStore.getState();
+      cur.setAdmitting(false);
+      cur.setPreviewBusy(false);
+      cur.setError(String(error));
     }
   };
 
@@ -52,13 +61,13 @@ export function E2eFixtureControls({ onAdmitSource }: E2eFixtureControlsProps) {
   };
 
   return (
-    <section className="panel e2e-controls">
+    <section className="panel e2e-controls flex-nowrap overflow-hidden py-0.5">
       <h2>CI fixture admission (test artifact only)</h2>
       <button
         id="e2e-load"
         type="button"
         data-testid="e2e-load-fixture"
-        disabled={busy}
+        disabled={busy || admitting}
         onClick={() => void admitFixture("en.mp4", "ui-en.srt", false)}
       >
         Admit English CI fixture
@@ -66,7 +75,7 @@ export function E2eFixtureControls({ onAdmitSource }: E2eFixtureControlsProps) {
       <button
         type="button"
         data-testid="e2e-load-contrast"
-        disabled={busy}
+        disabled={busy || admitting}
         onClick={() => void admitFixture("source-a.mp4", "ui-source-a.srt", false)}
       >
         Admit contrast fixture
@@ -75,7 +84,7 @@ export function E2eFixtureControls({ onAdmitSource }: E2eFixtureControlsProps) {
         hidden
         type="button"
         data-testid="e2e-load-raw-contrast"
-        disabled={busy}
+        disabled={busy || admitting}
         onClick={() => void admitFixture("source-a.mp4", "ui-source-a.srt", true)}
       >
         Admit raw contrast fixture
@@ -83,7 +92,7 @@ export function E2eFixtureControls({ onAdmitSource }: E2eFixtureControlsProps) {
       <button
         type="button"
         data-testid="e2e-load-queue-fixture"
-        disabled={busy}
+        disabled={busy || admitting}
         onClick={() => void admitFixture("en.mp4", "ui-queue-b.srt", false)}
       >
         Admit queue source B
@@ -91,7 +100,7 @@ export function E2eFixtureControls({ onAdmitSource }: E2eFixtureControlsProps) {
       <button
         type="button"
         data-testid="e2e-save-edits"
-        disabled={busy || previewBusy || !project || draftDirty}
+        disabled={busy || admitting || previewBusy || !project || draftDirty}
         onClick={() => void saveEdits()}
       >
         Save edited SRT to CI fixture destination

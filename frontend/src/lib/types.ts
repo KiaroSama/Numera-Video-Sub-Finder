@@ -142,13 +142,15 @@ export interface JobStatus {
 
 export interface QueueEntry {
   id: string;
-  input_name: string;
+  name: string;
   output_name: string;
   language: string;
+  device: string;
+  quality: string;
   state: string;
-  progress: number;
-  error: string | null;
   needs_regrant: boolean;
+  resumable: boolean;
+  error: string | null;
 }
 
 export interface HistoryEntry {

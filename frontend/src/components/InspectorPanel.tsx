@@ -4,6 +4,7 @@ import { ListPlus, Play, Plus, Sparkles, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api, isTauriAvailable } from "@/lib/ipc";
 import { LANGUAGES } from "@/lib/languages";
+import { useNativeInput } from "@/lib/nativeInput";
 import { formatTimecode, maskDigitsToTimecode, parseTimecode } from "@/lib/timecode";
 import type { DevicePreset, ExportMode, QualityPreset } from "@/lib/types";
 import { useStudioStore } from "@/store/studioStore";
@@ -44,10 +45,13 @@ export function InspectorPanel({
   const config = useStudioStore((s) => s.config);
   const patchConfig = useStudioStore((s) => s.patchConfig);
   const setRegions = useStudioStore((s) => s.setRegions);
+  const setExclusions = useStudioStore((s) => s.setExclusions);
+  const setMarkInMs = useStudioStore((s) => s.setMarkInMs);
+  const setMarkOutMs = useStudioStore((s) => s.setMarkOutMs);
   const selected = useStudioStore((s) => s.selected);
   const setSelected = useStudioStore((s) => s.setSelected);
-  const currentTimeMs = useStudioStore((s) => s.currentTimeMs);
   const suggesting = useStudioStore((s) => s.suggesting);
+  const admitting = useStudioStore((s) => s.admitting);
   const busy = useStudioStore((s) => s.busy);
   const job = useStudioStore((s) => s.job);
   const drawExclusion = useStudioStore((s) => s.drawExclusion);
@@ -59,8 +63,8 @@ export function InspectorPanel({
   const [exportMode, setExportMode] = useState<ExportMode>("combined");
   const [rangeStartDraft, setRangeStartDraft] = useState("");
   const [rangeEndDraft, setRangeEndDraft] = useState("");
-  const [width, setWidth] = useState(290);
-  const [maxWidth, setMaxWidth] = useState(460);
+  const [width, setWidth] = useState(284);
+  const [maxWidth, setMaxWidth] = useState(444);
   const [baselineToken, setBaselineToken] = useState<string | null>(null);
   const [baselineFlags, setBaselineFlags] = useState({
     gpu_required: false,
@@ -79,14 +83,45 @@ export function InspectorPanel({
 
   useEffect(() => {
     const syncBounds = () => {
-      const nextMax = Math.max(260, Math.min(520, Math.floor(window.innerWidth * 0.42)));
-      setMaxWidth(nextMax);
-      setWidth((w) => Math.max(220, Math.min(nextMax, w)));
+      const rawMax = Math.max(252, Math.min(520, Math.floor(window.innerWidth * 0.42)));
+      const snappedMax = 220 + Math.max(32, Math.floor((rawMax - 220) / 16) * 16);
+      setMaxWidth(snappedMax);
+      setWidth((w) => {
+        const clamped = Math.max(220, Math.min(snappedMax, w));
+        return 220 + Math.round((clamped - 220) / 16) * 16;
+      });
     };
     syncBounds();
     window.addEventListener("resize", syncBounds);
     return () => window.removeEventListener("resize", syncBounds);
   }, []);
+
+  const rangeStartNativeRef = useNativeInput<HTMLInputElement>(
+    (val) => {
+      const parsed = parseTimecode(val);
+      if (parsed !== null) {
+        patchConfig({ start_ms: parsed }, false);
+        setRangeStartDraft("");
+      }
+    },
+    { events: ["change"] },
+  );
+
+  const rangeEndNativeRef = useNativeInput<HTMLInputElement>(
+    (val) => {
+      if (!val.trim()) {
+        patchConfig({ end_ms: null }, false);
+        setRangeEndDraft("");
+        return;
+      }
+      const parsed = parseTimecode(val);
+      if (parsed !== null) {
+        patchConfig({ end_ms: parsed }, false);
+        setRangeEndDraft("");
+      }
+    },
+    { events: ["change"] },
+  );
 
   const langOptions = useMemo(
     () =>
@@ -191,7 +226,7 @@ export function InspectorPanel({
         aria-label="Extraction settings"
         style={{
           width: `${width}px`,
-          background: "var(--sidebar)",
+          background: "var(--surface)",
           borderColor: "var(--border)",
         }}
         className="panel flex shrink-0 flex-col gap-3 overflow-y-auto border-l p-3 text-xs"
@@ -315,6 +350,43 @@ export function InspectorPanel({
             })}
           </div>
 
+          {config.exclusions.length > 0 && (
+            <div className="flex flex-col gap-1 pt-1">
+              <span className="text-[10px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+                Exclusions ({config.exclusions.length})
+              </span>
+              {config.exclusions.map((_, i) => (
+                <div
+                  key={`ex-row-${i}`}
+                  style={{ background: "var(--surface)", borderColor: "var(--border)" }}
+                  className="flex items-center justify-between rounded border px-2 py-1 text-[10px]"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setSelected({ kind: "exclusion", index: i })}
+                    className="flex-1 text-left text-[var(--text)]"
+                  >
+                    Exclusion {i + 1}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Remove exclusion ${i + 1}`}
+                    onClick={() => {
+                      setExclusions(
+                        config.exclusions.filter((__, idx) => idx !== i),
+                        true,
+                      );
+                      setSelected(null);
+                    }}
+                    className="text-[var(--muted)] hover:text-red-400"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
           {selectedRegion && (
             <div
               style={{ background: "var(--surface)", borderColor: "var(--border)" }}
@@ -365,14 +437,15 @@ export function InspectorPanel({
                 <button
                   id="set-start"
                   type="button"
-                  onClick={() => patchConfig({ start_ms: currentTimeMs }, false)}
+                  onClick={() => setMarkInMs(useStudioStore.getState().currentTimeMs)}
                   className="text-[10px] font-medium text-[var(--studio-text)] hover:underline"
                 >
-                  Use CTI
+                  Mark In
                 </button>
               </div>
               <input
                 id="range-start"
+                ref={rangeStartNativeRef}
                 type="text"
                 value={rangeStartDraft || formatTimecode(config.start_ms)}
                 onFocus={() => setRangeStartDraft(formatTimecode(config.start_ms))}
@@ -400,14 +473,15 @@ export function InspectorPanel({
                 <button
                   id="set-end"
                   type="button"
-                  onClick={() => patchConfig({ end_ms: currentTimeMs }, false)}
+                  onClick={() => setMarkOutMs(useStudioStore.getState().currentTimeMs)}
                   className="text-[10px] font-medium text-[var(--studio-text)] hover:underline"
                 >
-                  Use CTI
+                  Mark Out
                 </button>
               </div>
               <input
                 id="range-end"
+                ref={rangeEndNativeRef}
                 type="text"
                 placeholder="End of video"
                 value={
@@ -523,7 +597,7 @@ export function InspectorPanel({
             <button
               id="extract-start"
               type="button"
-              disabled={!source || busy}
+              disabled={!source || busy || admitting}
               onClick={onStartExtract}
               style={{ background: "var(--studio)", color: "var(--on-accent)" }}
               className="flex h-9 flex-1 items-center justify-center gap-1.5 rounded-md text-xs font-semibold shadow transition-transform hover:brightness-110 active:scale-[0.98] disabled:opacity-40"

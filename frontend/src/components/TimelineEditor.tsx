@@ -55,10 +55,6 @@ interface TimelineEditorProps {
 export function TimelineEditor({ onSeek }: TimelineEditorProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const trackAreaRef = useRef<HTMLDivElement>(null);
-  const zoomRef = useRef<HTMLInputElement>(null);
-  const startRef = useRef<HTMLInputElement>(null);
-  const endRef = useRef<HTMLInputElement>(null);
-  const selectionRef = useRef<HTMLSelectElement>(null);
 
   const source = useStudioStore((s) => s.source);
   const config = useStudioStore((s) => s.config);
@@ -68,6 +64,10 @@ export function TimelineEditor({ onSeek }: TimelineEditorProps) {
   const tool = useStudioStore((s) => s.tool);
   const setTool = useStudioStore((s) => s.setTool);
   const setTimeline = useStudioStore((s) => s.setTimeline);
+  const commitSnapshot = useStudioStore((s) => s.commitSnapshot);
+  const resetTimelineClean = useStudioStore((s) => s.resetTimelineClean);
+  const setMarkInMs = useStudioStore((s) => s.setMarkInMs);
+  const setMarkOutMs = useStudioStore((s) => s.setMarkOutMs);
   const selectedSegment = useStudioStore((s) => s.selectedSegment);
   const setSelectedSegment = useStudioStore((s) => s.setSelectedSegment);
   const selected = useStudioStore((s) => s.selected);
@@ -82,6 +82,7 @@ export function TimelineEditor({ onSeek }: TimelineEditorProps) {
   const [zoomSlider, setZoomSlider] = useState(0);
   const [rangeError, setRangeError] = useState<string | null>(null);
   const dragBackupRef = useRef<Array<TimelineSegment> | null>(null);
+  const dragMutatedRef = useRef(false);
 
   const durationMs = Math.max(1000, source?.media.duration_ms ?? 60_000);
   const activeZoom = 1 + (zoomSlider / 1000) * 15;
@@ -101,45 +102,68 @@ export function TimelineEditor({ onSeek }: TimelineEditorProps) {
     return Array.from({ length: tickCount + 1 }, (_, i) => Math.round(i * step));
   }, [durationMs, tickCount]);
 
-  useNativeInput(zoomRef, (val) => {
+  const zoomRef = useNativeInput<HTMLInputElement>((val) => {
     const n = Math.max(0, Math.min(1000, Number(val) || 0));
     setZoomSlider(n);
     setTimelineZoom(1 + (n / 1000) * 15);
   });
 
-  const validateAndApplyBound = (field: "start_ms" | "end_ms", raw: string) => {
-    if (activeSegIdx === null || !activeSeg) {
+  const validateAndApplyBound = (
+    field: "start_ms" | "end_ms",
+    raw: string,
+    el?: HTMLInputElement | null,
+  ) => {
+    const st = useStudioStore.getState();
+    const timeline = st.config.timeline;
+    const idx =
+      selectedSegment !== null && selectedSegment < timeline.length
+        ? selectedSegment
+        : timeline.length > 0
+          ? 0
+          : null;
+    const seg = idx !== null ? timeline[idx] : null;
+    if (idx === null || !seg) {
       return;
     }
     const ms = parseTimecode(raw) ?? (/^\d+$/.test(raw.trim()) ? Number(raw.trim()) : null);
     if (ms === null || !Number.isFinite(ms)) {
+      if (el) {
+        el.value = formatTimecode(seg[field]);
+      }
       return;
     }
-    const candidate: TimelineSegment = { ...activeSeg, [field]: ms };
-    const overlaps = config.timeline.some(
-      (s, i) =>
-        i !== activeSegIdx && candidate.start_ms < s.end_ms && candidate.end_ms > s.start_ms,
+    const candidate: TimelineSegment = { ...seg, [field]: ms };
+    const overlaps = timeline.some(
+      (s, i) => i !== idx && candidate.start_ms < s.end_ms && candidate.end_ms > s.start_ms,
     );
     if (candidate.start_ms >= candidate.end_ms || overlaps) {
       const msg = "Timeline segment bounds cannot overlap another segment.";
+      if (el) {
+        el.value = formatTimecode(seg[field]);
+      }
       setRangeError(msg);
       setError(msg);
       return;
     }
     setRangeError(null);
     setError(null);
-    const next = [...config.timeline];
-    next[activeSegIdx] = candidate;
+    const next = [...timeline];
+    next[idx] = candidate;
     setTimeline(next, true);
   };
 
-  useNativeInput(startRef, (val) => validateAndApplyBound("start_ms", val));
-  useNativeInput(endRef, (val) => validateAndApplyBound("end_ms", val));
-  useNativeInput(selectionRef, (val) => {
+  const startRef = useNativeInput<HTMLInputElement>((val, el) =>
+    validateAndApplyBound("start_ms", val, el),
+  );
+  const endRef = useNativeInput<HTMLInputElement>((val, el) =>
+    validateAndApplyBound("end_ms", val, el),
+  );
+  const selectionRef = useNativeInput<HTMLSelectElement>((val) => {
     const idx = Number(val);
-    if (Number.isInteger(idx) && idx >= 0 && idx < config.timeline.length) {
+    const timeline = useStudioStore.getState().config.timeline;
+    if (Number.isInteger(idx) && idx >= 0 && idx < timeline.length) {
       setSelectedSegment(idx);
-      const seg = config.timeline[idx];
+      const seg = timeline[idx];
       if (seg) {
         onSeek(seg.start_ms, 0);
       }
@@ -157,17 +181,19 @@ export function TimelineEditor({ onSeek }: TimelineEditorProps) {
   };
 
   const addSegment = () => {
-    const start = Math.max(0, Math.min(durationMs - 100, config.start_ms));
-    const end =
-      config.end_ms !== null && config.end_ms > start
-        ? Math.min(durationMs, config.end_ms)
-        : durationMs;
+    const st = useStudioStore.getState();
+    const rawStart = st.markInMs ?? st.config.start_ms;
+    const start = Math.max(0, Math.min(durationMs - 100, rawStart));
+    const rawEnd = st.markOutMs ?? st.config.end_ms;
+    const end = rawEnd !== null && rawEnd > start ? Math.min(durationMs, rawEnd) : durationMs;
     const next: Array<TimelineSegment> = [
-      ...config.timeline,
+      ...st.config.timeline,
       { start_ms: start, end_ms: end, enabled: true, invert: false },
     ];
     setTimeline(next, true);
     setSelectedSegment(next.length - 1);
+    setMarkInMs(null);
+    setMarkOutMs(null);
   };
 
   const splitAt = (ms: number) => {
@@ -205,6 +231,7 @@ export function TimelineEditor({ onSeek }: TimelineEditorProps) {
       return;
     }
     dragBackupRef.current = config.timeline.map((s) => ({ ...s }));
+    dragMutatedRef.current = false;
     setDragging(true);
     setSelectedSegment(idx);
     const startX = e.clientX;
@@ -239,18 +266,27 @@ export function TimelineEditor({ onSeek }: TimelineEditorProps) {
         const shifted = Math.max(0, Math.min(durationMs - len, origSeg.start_ms + deltaMs));
         seg = { ...origSeg, start_ms: shifted, end_ms: shifted + len };
       }
+      if (seg.start_ms !== origSeg.start_ms || seg.end_ms !== origSeg.end_ms) {
+        dragMutatedRef.current = true;
+      }
       next[idx] = seg;
       setTimeline(next, false);
     };
     const cleanup = () => {
       setDragging(false);
       dragBackupRef.current = null;
+      dragMutatedRef.current = false;
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
       window.removeEventListener("keydown", onKey);
     };
     const onUp = () => {
+      const backup = dragBackupRef.current;
+      const mutated = dragMutatedRef.current;
       cleanup();
+      if (!cancelled && mutated && backup) {
+        commitSnapshot({ timeline: backup });
+      }
     };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
@@ -267,12 +303,12 @@ export function TimelineEditor({ onSeek }: TimelineEditorProps) {
         background: "var(--tl-bg)",
         borderColor: "var(--border)",
       }}
-      className={`flex h-48 shrink-0 flex-col border-t text-xs ${dragging ? "dragging" : ""}`}
+      className={`flex h-44 min-w-0 shrink-0 flex-col overflow-hidden border-t text-xs ${dragging ? "dragging" : ""}`}
     >
       {/* Compact toolbar */}
       <div
         style={{ background: "var(--chrome)", borderColor: "var(--border)" }}
-        className="flex h-8 shrink-0 items-center justify-between gap-2 border-b px-2"
+        className="flex h-7 min-w-0 shrink-0 items-center justify-between gap-2 overflow-hidden border-b px-2"
       >
         <div className="flex items-center gap-1">
           <button
@@ -341,118 +377,17 @@ export function TimelineEditor({ onSeek }: TimelineEditorProps) {
             type="button"
             aria-label="Reset timeline"
             onClick={() => {
-              setTimeline([], false);
-              setSelectedSegment(null);
+              resetTimelineClean();
               setRangeError(null);
               setError(null);
-              if (useStudioStore.getState().undoStack.length === 0) {
-                useStudioStore.getState().setDirty(false);
-              }
             }}
             className="rounded p-1 text-[var(--muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text-bright)]"
           >
             <RotateCcw className="h-3.5 w-3.5" />
           </button>
-          {activeSeg && (
-            <>
-              <select
-                id="timeline-selection"
-                ref={selectionRef}
-                value={String(activeSegIdx ?? 0)}
-                onChange={(e) => setSelectedSegment(Number(e.target.value))}
-                style={{
-                  background: "var(--input)",
-                  borderColor: "var(--border)",
-                  color: "var(--text)",
-                }}
-                className="h-6 rounded border px-1 text-[10px]"
-              >
-                {config.timeline.map((_, i) => (
-                  <option key={i} value={String(i)}>
-                    Seg {i + 1}
-                  </option>
-                ))}
-              </select>
-              <input
-                id="timeline-start"
-                ref={startRef}
-                type="text"
-                value={formatTimecode(activeSeg.start_ms)}
-                onChange={(e) => validateAndApplyBound("start_ms", e.target.value)}
-                style={{
-                  background: "var(--input)",
-                  borderColor: "var(--border)",
-                  color: "var(--text)",
-                }}
-                className="num-tabular h-6 w-[86px] rounded border px-1 text-[10px]"
-              />
-              <input
-                id="timeline-end"
-                ref={endRef}
-                type="text"
-                value={formatTimecode(activeSeg.end_ms)}
-                onChange={(e) => validateAndApplyBound("end_ms", e.target.value)}
-                style={{
-                  background: "var(--input)",
-                  borderColor: "var(--border)",
-                  color: "var(--text)",
-                }}
-                className="num-tabular h-6 w-[86px] rounded border px-1 text-[10px]"
-              />
-              <label className="flex items-center gap-1 text-[10px]">
-                <input
-                  id="timeline-enabled"
-                  type="checkbox"
-                  checked={activeSeg.enabled}
-                  onChange={(e) => {
-                    if (activeSegIdx === null) {
-                      return;
-                    }
-                    const next = [...config.timeline];
-                    next[activeSegIdx] = { ...activeSeg, enabled: e.target.checked };
-                    setTimeline(next, true);
-                  }}
-                />
-                <span>On</span>
-              </label>
-              <label className="flex items-center gap-1 text-[10px]">
-                <input
-                  id="timeline-invert"
-                  type="checkbox"
-                  checked={activeSeg.invert}
-                  onChange={(e) => {
-                    if (activeSegIdx === null) {
-                      return;
-                    }
-                    const next = [...config.timeline];
-                    next[activeSegIdx] = { ...activeSeg, invert: e.target.checked };
-                    setTimeline(next, true);
-                  }}
-                />
-                <span>Invert</span>
-              </label>
-              <button
-                type="button"
-                aria-label="Delete selected segment"
-                onClick={() => {
-                  if (activeSegIdx === null) {
-                    return;
-                  }
-                  setTimeline(
-                    config.timeline.filter((_, i) => i !== activeSegIdx),
-                    true,
-                  );
-                  setSelectedSegment(null);
-                }}
-                className="rounded p-1 text-[var(--muted)] hover:text-red-400"
-              >
-                <Trash2 className="h-3 w-3" />
-              </button>
-            </>
-          )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           <span className="tl-timecode num-tabular text-[11px] font-medium text-[var(--text-bright)]">
             {formatTimecode(currentTimeMs)}
           </span>
@@ -487,6 +422,124 @@ export function TimelineEditor({ onSeek }: TimelineEditorProps) {
             {activeZoom.toFixed(2)}×
           </button>
         </div>
+      </div>
+
+      {/* Always-mounted segment inspector row so selectors stay bound even when empty */}
+      <div
+        style={{ background: "var(--chrome)", borderColor: "var(--border)" }}
+        className="flex h-7 min-w-0 shrink-0 items-center gap-1.5 overflow-hidden border-b px-2"
+      >
+        <select
+          id="timeline-selection"
+          ref={selectionRef}
+          aria-label="Selected timeline segment"
+          disabled={!activeSeg}
+          value={activeSegIdx !== null ? String(activeSegIdx) : ""}
+          onChange={(e) => {
+            const idx = Number(e.target.value);
+            if (Number.isInteger(idx)) {
+              setSelectedSegment(idx);
+            }
+          }}
+          style={{
+            background: "var(--input)",
+            borderColor: "var(--border)",
+            color: "var(--text)",
+          }}
+          className="h-5 rounded border px-1 text-[10px] disabled:opacity-45"
+        >
+          {config.timeline.length === 0 ? (
+            <option value="">No seg</option>
+          ) : (
+            config.timeline.map((_, i) => (
+              <option key={i} value={String(i)}>
+                Seg {i + 1}
+              </option>
+            ))
+          )}
+        </select>
+        <input
+          id="timeline-start"
+          ref={startRef}
+          type="text"
+          aria-label="Segment start"
+          disabled={!activeSeg}
+          value={activeSeg ? formatTimecode(activeSeg.start_ms) : ""}
+          onChange={(e) => validateAndApplyBound("start_ms", e.target.value, e.currentTarget)}
+          style={{
+            background: "var(--input)",
+            borderColor: "var(--border)",
+            color: "var(--text)",
+          }}
+          className="num-tabular h-5 w-[84px] rounded border px-1 text-[10px] disabled:opacity-45"
+        />
+        <input
+          id="timeline-end"
+          ref={endRef}
+          type="text"
+          aria-label="Segment end"
+          disabled={!activeSeg}
+          value={activeSeg ? formatTimecode(activeSeg.end_ms) : ""}
+          onChange={(e) => validateAndApplyBound("end_ms", e.target.value, e.currentTarget)}
+          style={{
+            background: "var(--input)",
+            borderColor: "var(--border)",
+            color: "var(--text)",
+          }}
+          className="num-tabular h-5 w-[84px] rounded border px-1 text-[10px] disabled:opacity-45"
+        />
+        <label className="flex shrink-0 items-center gap-1 text-[10px]">
+          <input
+            id="timeline-enabled"
+            type="checkbox"
+            disabled={!activeSeg}
+            checked={activeSeg?.enabled ?? false}
+            onChange={(e) => {
+              if (activeSegIdx === null || !activeSeg) {
+                return;
+              }
+              const next = [...config.timeline];
+              next[activeSegIdx] = { ...activeSeg, enabled: e.target.checked };
+              setTimeline(next, true);
+            }}
+          />
+          <span>On</span>
+        </label>
+        <label className="flex shrink-0 items-center gap-1 text-[10px]">
+          <input
+            id="timeline-invert"
+            type="checkbox"
+            disabled={!activeSeg}
+            checked={activeSeg?.invert ?? false}
+            onChange={(e) => {
+              if (activeSegIdx === null || !activeSeg) {
+                return;
+              }
+              const next = [...config.timeline];
+              next[activeSegIdx] = { ...activeSeg, invert: e.target.checked };
+              setTimeline(next, true);
+            }}
+          />
+          <span>Invert</span>
+        </label>
+        <button
+          type="button"
+          aria-label="Delete selected segment"
+          disabled={!activeSeg}
+          onClick={() => {
+            if (activeSegIdx === null) {
+              return;
+            }
+            setTimeline(
+              config.timeline.filter((_, i) => i !== activeSegIdx),
+              true,
+            );
+            setSelectedSegment(null);
+          }}
+          className="rounded p-0.5 text-[var(--muted)] hover:text-red-400 disabled:opacity-35"
+        >
+          <Trash2 className="h-3 w-3" />
+        </button>
       </div>
 
       {rangeError && (

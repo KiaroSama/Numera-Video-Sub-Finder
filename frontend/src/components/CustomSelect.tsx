@@ -48,12 +48,15 @@ export function CustomSelect({
   const [query, setQuery] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const nativeSelectRef = useRef<HTMLSelectElement>(null);
   const pushPopover = useModalsStore((s) => s.pushPopover);
   const popPopover = useModalsStore((s) => s.popPopover);
 
-  useNativeInput(searchRef, (val) => setQuery(val));
-  useNativeInput(nativeSelectRef, (val) => {
+  const searchNativeRef = useNativeInput<HTMLInputElement>((val) => setQuery(val), {
+    onNode: (node) => {
+      searchRef.current = node;
+    },
+  });
+  const selectNativeRef = useNativeInput<HTMLSelectElement>((val) => {
     if (options.some((o) => o.value === val)) {
       onChange(val);
     }
@@ -110,7 +113,7 @@ export function CustomSelect({
       {!searchable && id && (
         <select
           id={id}
-          ref={nativeSelectRef}
+          ref={selectNativeRef}
           aria-label={ariaLabel ?? id}
           value={value}
           onChange={(e) => onChange(e.target.value)}
@@ -161,7 +164,7 @@ export function CustomSelect({
               <Search className="h-3.5 w-3.5 shrink-0 opacity-60" />
               <input
                 id={searchId}
-                ref={searchRef}
+                ref={searchNativeRef}
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
@@ -247,12 +250,11 @@ export function ZoomControl({
   const [draft, setDraft] = useState("");
   const [open, setOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const selectRef = useRef<HTMLSelectElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const pushPopover = useModalsStore((s) => s.pushPopover);
   const popPopover = useModalsStore((s) => s.popPopover);
 
-  useNativeInput(selectRef, (val) => onSelect(val));
+  const selectNativeRef = useNativeInput<HTMLSelectElement>((val) => onSelect(val));
 
   useEffect(() => {
     if (!open) {
@@ -314,7 +316,7 @@ export function ZoomControl({
     <div ref={rootRef} className="relative flex items-center">
       <select
         id={id}
-        ref={selectRef}
+        ref={selectNativeRef}
         aria-label="Preview zoom"
         value={selectValue}
         onChange={(e) => onSelect(e.target.value)}

@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, Copy, ExternalLink, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { APP_VERSION, DONATE_WALLETS, KEYBOARD_SHORTCUTS, REPOSITORY_URL } from "@/lib/constants";
 import { api, isTauriAvailable } from "@/lib/ipc";
 import { useModalsStore } from "@/store/modalsStore";
@@ -52,14 +52,41 @@ function NativeDialog({
     }
   }, [open]);
 
-  const handleClose = () => {
+  const handleCloseRef = useRef<() => void>(() => {});
+
+  const handleClose = useCallback(() => {
+    const dialog = ref.current;
+    if (dialog?.open) {
+      if (typeof dialog.close === "function") {
+        dialog.close();
+      } else {
+        dialog.removeAttribute("open");
+      }
+    }
     onClose();
     if (restoreFocusId) {
       requestAnimationFrame(() => {
         document.getElementById(restoreFocusId)?.focus();
       });
     }
-  };
+  }, [onClose, restoreFocusId]);
+
+  useEffect(() => {
+    handleCloseRef.current = handleClose;
+  }, [handleClose]);
+
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) {
+      return;
+    }
+    const onNativeCancel = (e: Event) => {
+      e.preventDefault();
+      handleCloseRef.current();
+    };
+    dialog.addEventListener("cancel", onNativeCancel);
+    return () => dialog.removeEventListener("cancel", onNativeCancel);
+  }, []);
 
   return (
     <dialog
@@ -68,10 +95,6 @@ function NativeDialog({
       role="dialog"
       aria-modal="true"
       aria-labelledby={`${id}-title`}
-      onCancel={(e) => {
-        e.preventDefault();
-        handleClose();
-      }}
       className="w-[min(680px,94vw)]"
     >
       <div className="flex max-h-[85vh] flex-col">
@@ -424,13 +447,23 @@ export function DonateAboutModals() {
         id="close-modal"
         open={activeModal === "close"}
         title="Unsaved changes"
-        onClose={closeModal}
+        onClose={() => {
+          if (isTauriAvailable()) {
+            api.confirmClose("cancel", null, null).catch(() => {});
+          }
+          closeModal();
+        }}
         footer={
           <>
             <button
               id="close-cancel"
               type="button"
-              onClick={closeModal}
+              onClick={() => {
+                if (isTauriAvailable()) {
+                  api.confirmClose("cancel", null, null).catch(() => {});
+                }
+                closeModal();
+              }}
               style={{ borderColor: "var(--strong-border)" }}
               className="rounded border px-3 py-1.5 text-xs"
             >

@@ -56,9 +56,7 @@ export function TransportBar({ onSeek, onTogglePlay, onStop, onManualSeek }: Tra
   const [timeDraft, setTimeDraft] = useState("");
   const [hoverMs, setHoverMs] = useState<number | null>(null);
   const speedRef = useRef<HTMLDivElement>(null);
-  const speedSliderRef = useRef<HTMLInputElement>(null);
   const timeInputRef = useRef<HTMLInputElement>(null);
-  const scrubRef = useRef<HTMLInputElement>(null);
 
   const durationMs = source?.media.duration_ms ?? 0;
   const maxSeekMs = Math.max(0, durationMs > 0 ? durationMs - 1 : 0);
@@ -75,14 +73,14 @@ export function TransportBar({ onSeek, onTogglePlay, onStop, onManualSeek }: Tra
       ? Math.min(100, (config.end_ms / maxSeekMs) * 100)
       : 100;
 
-  useNativeInput(scrubRef, (val) => {
+  const scrubRef = useNativeInput<HTMLInputElement>((val) => {
     const parsed = Number(val);
     if (Number.isFinite(parsed)) {
       onManualSeek(Math.max(0, Math.min(maxSeekMs || parsed, parsed)));
     }
   });
 
-  useNativeInput(speedSliderRef, (val) => {
+  const speedSliderRef = useNativeInput<HTMLInputElement>((val) => {
     const parsed = Number(val);
     if (Number.isFinite(parsed)) {
       setPlaybackRate(Math.max(0.1, Math.min(10, parsed)));
@@ -199,7 +197,7 @@ export function TransportBar({ onSeek, onTogglePlay, onStop, onManualSeek }: Tra
 
       <div className="flex h-10 items-center justify-between gap-3 px-3 pb-1">
         {/* Left: Timecode display with clean unslashed tabular lining numerals (#37) */}
-        <div className="flex min-w-[205px] items-center gap-1.5">
+        <div className="flex min-w-0 shrink items-center gap-1.5">
           {editingTime ? (
             <input
               ref={timeInputRef}
@@ -355,7 +353,7 @@ export function TransportBar({ onSeek, onTogglePlay, onStop, onManualSeek }: Tra
         </div>
 
         {/* Right: Audio, Speed, and Double-click Editable Preview Zoom (#33) */}
-        <div className="flex min-w-[205px] items-center justify-end gap-1.5">
+        <div className="flex min-w-0 shrink items-center justify-end gap-1.5">
           <button
             type="button"
             aria-label="Pan preview right"
@@ -488,7 +486,7 @@ export function TransportBar({ onSeek, onTogglePlay, onStop, onManualSeek }: Tra
               } else {
                 const n = Number(val);
                 if (Number.isFinite(n) && n > 0) {
-                  setPreviewZoom(n >= 10 ? n / 100 : n);
+                  setPreviewZoom(n / 100);
                 }
               }
             }}

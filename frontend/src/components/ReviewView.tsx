@@ -1,12 +1,16 @@
 "use client";
 
 import { Check, Sparkles } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api, isTauriAvailable } from "@/lib/ipc";
 import { useNativeInput } from "@/lib/nativeInput";
 import { formatTimecode } from "@/lib/timecode";
 import type { ExportMode } from "@/lib/types";
 import { useStudioStore } from "@/store/studioStore";
+
+function safeBlobUrl(url: string | undefined): string | undefined {
+  return url && url.startsWith("blob:") ? url : undefined;
+}
 
 function decodeEvidenceBytes(
   buf: ArrayBuffer,
@@ -39,6 +43,7 @@ export function ReviewView() {
   const project = useStudioStore((s) => s.project);
   const setProject = useStudioStore((s) => s.setProject);
   const source = useStudioStore((s) => s.source);
+  const frameUrl = useStudioStore((s) => s.frameUrl);
   const busy = useStudioStore((s) => s.busy);
   const previewBusy = useStudioStore((s) => s.previewBusy);
   const setBusy = useStudioStore((s) => s.setBusy);
@@ -48,8 +53,9 @@ export function ReviewView() {
   const pushNotice = useStudioStore((s) => s.pushNotice);
 
   const [selectedCueId, setSelectedCueId] = useState<number | null>(null);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "edited" | "unreviewed">("all");
   const [exportMode, setExportMode] = useState<ExportMode>("combined");
   const [proposal, setProposal] = useState<{ cueId: number; text: string } | null>(null);
   const [evidence, setEvidence] = useState<{ originalUrl: string; candidateUrl: string } | null>(
@@ -57,25 +63,35 @@ export function ReviewView() {
   );
   const [loadingEvidence, setLoadingEvidence] = useState(false);
 
-  const searchRef = useRef<HTMLInputElement>(null);
-  const textRef = useRef<HTMLTextAreaElement>(null);
-
   const cues = useMemo(() => project?.cues ?? [], [project]);
   const filteredCues = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) {
-      return cues;
-    }
-    return cues.filter((c) => c.text.toLowerCase().includes(q) || String(c.id).includes(q));
-  }, [cues, search]);
+    return cues.filter((c) => {
+      if (statusFilter === "edited" && !c.edited) {
+        return false;
+      }
+      if (statusFilter === "unreviewed" && c.reviewed) {
+        return false;
+      }
+      if (!q) {
+        return true;
+      }
+      return c.text.toLowerCase().includes(q) || String(c.id).includes(q);
+    });
+  }, [cues, search, statusFilter]);
 
   const activeCue = useMemo(
     () => filteredCues.find((c) => c.id === selectedCueId) ?? filteredCues[0] ?? null,
     [filteredCues, selectedCueId],
   );
 
-  useNativeInput(searchRef, (val) => setSearch(val));
-  useNativeInput(textRef, (val) => {
+  const searchRef = useNativeInput<HTMLInputElement>((val) => setSearch(val));
+  const filterRef = useNativeInput<HTMLSelectElement>((val) => {
+    if (val === "all" || val === "edited" || val === "unreviewed") {
+      setStatusFilter(val);
+    }
+  });
+  const textRef = useNativeInput<HTMLTextAreaElement>((val) => {
     if (useStudioStore.getState().busy) {
       return;
     }
@@ -101,7 +117,7 @@ export function ReviewView() {
     if (!project || !activeCue || busy) {
       return;
     }
-    const text = draft || activeCue.text;
+    const text = draft ?? activeCue.text;
     if (!text.trim()) {
       return;
     }
@@ -109,6 +125,7 @@ export function ReviewView() {
       c.id === activeCue.id ? { ...c, text, edited: true, reviewed: true } : c,
     );
     setProject({ ...project, cues: nextCues });
+    setDraft(null);
     setDirty(true);
     setDraftDirty(false);
     bumpRevision();
@@ -172,12 +189,11 @@ export function ReviewView() {
 
   return (
     <div className="flex min-h-0 flex-1 overflow-hidden">
-      <div className="preview-shell sr-only" aria-busy={previewBusy ? "true" : "false"} />
       <div
         style={{ background: "var(--sidebar)", borderColor: "var(--border)" }}
         className="flex w-[340px] shrink-0 flex-col border-r p-3"
       >
-        <div className="review-toolbar mb-2 flex items-center gap-2">
+        <div className="review-toolbar mb-2 flex items-center gap-1.5">
           <input
             ref={searchRef}
             type="search"
@@ -189,8 +205,29 @@ export function ReviewView() {
               borderColor: "var(--strong-border)",
               color: "var(--text)",
             }}
-            className="h-7 flex-1 rounded border px-2 text-xs outline-none"
+            className="h-7 min-w-0 flex-1 rounded border px-2 text-xs outline-none"
           />
+          <select
+            ref={filterRef}
+            aria-label="Filter cues"
+            value={statusFilter}
+            onChange={(e) => {
+              const v = e.target.value;
+              if (v === "all" || v === "edited" || v === "unreviewed") {
+                setStatusFilter(v);
+              }
+            }}
+            style={{
+              background: "var(--input)",
+              borderColor: "var(--strong-border)",
+              color: "var(--text)",
+            }}
+            className="h-7 rounded border px-1 text-[11px]"
+          >
+            <option value="all">All</option>
+            <option value="edited">Edited</option>
+            <option value="unreviewed">Unreviewed</option>
+          </select>
           <span className="muted num-tabular shrink-0 text-[11px] text-[var(--muted)]">
             {filteredCues.length} matches
           </span>
@@ -214,7 +251,7 @@ export function ReviewView() {
                     aria-pressed={sel}
                     onClick={() => {
                       setSelectedCueId(cue.id);
-                      setDraft(cue.text);
+                      setDraft(null);
                       setDraftDirty(false);
                     }}
                     style={{
@@ -247,6 +284,22 @@ export function ReviewView() {
       </div>
 
       <div className="flex min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-5">
+        <div
+          aria-busy={previewBusy ? "true" : "false"}
+          style={{ background: "var(--pasteboard)", borderColor: "var(--border)" }}
+          className="preview-shell flex max-h-44 min-h-[84px] items-center justify-center overflow-hidden rounded-md border"
+        >
+          {frameUrl ? (
+            <img
+              src={frameUrl}
+              alt="Video preview frame"
+              style={{ filter: "none", opacity: 1 }}
+              className="source-frame max-h-44 max-w-full object-contain"
+            />
+          ) : (
+            <span className="text-[11px] text-[var(--muted)]">No preview frame loaded</span>
+          )}
+        </div>
         <label htmlFor="cue-text" className="text-xs font-semibold text-[var(--text-bright)]">
           Edit selected subtitle
         </label>
@@ -255,7 +308,7 @@ export function ReviewView() {
           ref={textRef}
           dir="auto"
           rows={5}
-          value={draft || activeCue?.text || ""}
+          value={draft ?? activeCue?.text ?? ""}
           onChange={(e) => {
             if (busy) {
               return;
@@ -387,7 +440,7 @@ export function ReviewView() {
                 <div>
                   <div className="mb-1 text-[11px] text-[var(--muted)]">Original crop</div>
                   <img
-                    src={evidence.originalUrl}
+                    src={safeBlobUrl(evidence.originalUrl)}
                     alt="Original subtitle crop"
                     style={{ filter: "none" }}
                     className="original-crop max-w-full rounded border border-[var(--border)]"
@@ -396,7 +449,7 @@ export function ReviewView() {
                 <div className="candidate-crop">
                   <div className="mb-1 text-[11px] text-[var(--muted)]">Selected frame crop</div>
                   <img
-                    src={evidence.candidateUrl}
+                    src={safeBlobUrl(evidence.candidateUrl)}
                     alt="Candidate subtitle crop"
                     style={{ filter: "none" }}
                     className="max-w-full rounded border border-[var(--border)]"

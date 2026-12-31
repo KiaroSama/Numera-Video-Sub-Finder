@@ -8,6 +8,7 @@ import type { Rect } from "@/lib/types";
 import { surfaceBgHex, usePreferencesStore } from "@/store/preferencesStore";
 import { useStudioStore } from "@/store/studioStore";
 import { RulersGuides } from "./RulersGuides";
+import { RoiOverlay } from "./RoiOverlay";
 
 interface DragState {
   mode: "move" | "resize" | "draw" | "pan" | "rotate" | "zoom-scrub";
@@ -59,6 +60,7 @@ export function VideoStage({ onOpenVideo, onSeek }: VideoStageProps) {
   const setSelected = useStudioStore((s) => s.setSelected);
   const setRegions = useStudioStore((s) => s.setRegions);
   const setExclusions = useStudioStore((s) => s.setExclusions);
+  const commitSnapshot = useStudioStore((s) => s.commitSnapshot);
   const patchConfig = useStudioStore((s) => s.patchConfig);
   const currentTimeMs = useStudioStore((s) => s.currentTimeMs);
   const displayedTimeMs = useStudioStore((s) => s.displayedTimeMs);
@@ -81,6 +83,34 @@ export function VideoStage({ onOpenVideo, onSeek }: VideoStageProps) {
   const [stagePadTop, setStagePadTop] = useState(0);
   const [draftRect, setDraftRect] = useState<Rect | null>(null);
   const [zoomHud, setZoomHud] = useState<number | null>(null);
+  const [vpSize, setVpSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+  const dragBeforeRef = useRef<{ regions: Array<Rect>; exclusions: Array<Rect> } | null>(null);
+  const dragMutatedRef = useRef(false);
+
+  useEffect(() => {
+    const vp = viewportRef.current;
+    if (!vp) {
+      return;
+    }
+    const measure = () => {
+      setVpSize({ w: vp.clientWidth, h: vp.clientHeight });
+    };
+    measure();
+    if (typeof ResizeObserver === "function") {
+      const ro = new ResizeObserver(measure);
+      ro.observe(vp);
+      return () => ro.disconnect();
+    }
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, []);
+
+  useEffect(() => {
+    if (previewZoom === "fit" && viewportRef.current) {
+      viewportRef.current.scrollLeft = 0;
+      viewportRef.current.scrollTop = 0;
+    }
+  }, [previewZoom]);
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
@@ -368,6 +398,7 @@ export function VideoStage({ onOpenVideo, onSeek }: VideoStageProps) {
       }
 
       const st = useStudioStore.getState();
+      dragMutatedRef.current = true;
       if (d.isExclusion) {
         const list = [...st.config.exclusions];
         list[d.index] = r;
@@ -387,6 +418,17 @@ export function VideoStage({ onOpenVideo, onSeek }: VideoStageProps) {
       }
       if (d.mode === "zoom-scrub") {
         setZoomHud(null);
+        return;
+      }
+      if ((d.mode === "move" || d.mode === "resize") && dragBeforeRef.current) {
+        const before = dragBeforeRef.current;
+        dragBeforeRef.current = null;
+        if (dragMutatedRef.current) {
+          dragMutatedRef.current = false;
+          commitSnapshot(
+            d.isExclusion ? { exclusions: before.exclusions } : { regions: before.regions },
+          );
+        }
         return;
       }
       if (d.mode === "draw" && d.origRect) {
@@ -420,6 +462,7 @@ export function VideoStage({ onOpenVideo, onSeek }: VideoStageProps) {
       window.removeEventListener("mouseup", onUp);
     };
   }, [
+    commitSnapshot,
     hGuides,
     vGuides,
     prefs.snap_to_guides,
@@ -446,6 +489,11 @@ export function VideoStage({ onOpenVideo, onSeek }: VideoStageProps) {
       : frameWidth > 0 && frameHeight > 0
         ? frameWidth / frameHeight
         : 16 / 9;
+  const fitW =
+    vpSize.w > 0 && vpSize.h > 0 ? Math.floor(Math.min(vpSize.w, vpSize.h * mediaAspect)) : 0;
+  const fitH = fitW > 0 ? Math.floor(fitW / mediaAspect) : 0;
+  const frameWidthCss = fitW > 0 ? `${(fitW * zoomPct) / 100}px` : `${zoomPct}%`;
+  const frameHeightCss = fitH > 0 ? `${(fitH * zoomPct) / 100}px` : undefined;
 
   const onTopResizerKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.key === "Home") {
@@ -464,7 +512,7 @@ export function VideoStage({ onOpenVideo, onSeek }: VideoStageProps) {
   };
 
   return (
-    <div className="source-panel flex min-h-0 flex-1 flex-col overflow-hidden">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       {/* Slim video metadata bar */}
       <div
         style={{ background: "var(--bg)", borderColor: "var(--border)" }}
@@ -535,7 +583,7 @@ export function VideoStage({ onOpenVideo, onSeek }: VideoStageProps) {
               }
             }}
             style={{ cursor: cursorClass }}
-            className={`preview-viewport relative flex min-h-0 flex-1 items-center justify-center overflow-auto ${
+            className={`preview-viewport relative flex min-h-0 flex-1 overflow-auto ${
               rulersVisible ? "ml-5 mt-5" : ""
             }`}
           >
@@ -567,9 +615,9 @@ export function VideoStage({ onOpenVideo, onSeek }: VideoStageProps) {
                   {
                     "--zoom-width": `${zoomPct}%`,
                     "--frame-ratio": String(mediaAspect),
-                    width: `${zoomPct}%`,
-                    maxWidth: zoomPct <= 100 ? "100%" : "none",
-                    maxHeight: zoomPct <= 100 ? "100%" : "none",
+                    width: frameWidthCss,
+                    height: frameHeightCss,
+                    margin: "auto",
                     aspectRatio: String(mediaAspect),
                     transform:
                       config.rotation_deg !== 0 ? `rotate(${config.rotation_deg}deg)` : undefined,
@@ -587,136 +635,32 @@ export function VideoStage({ onOpenVideo, onSeek }: VideoStageProps) {
                   />
                 )}
 
-                {draftRect && (
-                  <div
-                    style={{
-                      left: `${draftRect.x * 100}%`,
-                      top: `${draftRect.y * 100}%`,
-                      width: `${draftRect.width * 100}%`,
-                      height: `${draftRect.height * 100}%`,
-                      borderColor: drawExclusion ? "#f59e0b" : "var(--studio)",
-                    }}
-                    className="roi-draft pointer-events-none absolute border-2 border-dashed bg-white/10"
-                  />
-                )}
-
-                {/* Active timed regions */}
-                {activeRegions.map(({ rect, index }) => {
-                  const isSel = selected?.kind === "region" && selected.index === index;
-                  return (
-                    <div
-                      key={`roi-${index}`}
-                      onMouseDown={(e) => {
-                        if (tool !== "select") {
-                          return;
-                        }
-                        e.stopPropagation();
-                        setSelected({ kind: "region", index });
-                        dragRef.current = {
-                          mode: "move",
-                          index,
-                          handle: "",
-                          isExclusion: false,
-                          startX: e.clientX,
-                          startY: e.clientY,
-                          origRect: rect,
-                        };
-                      }}
-                      style={{
-                        left: `${rect.x * 100}%`,
-                        top: `${rect.y * 100}%`,
-                        width: `${rect.width * 100}%`,
-                        height: `${rect.height * 100}%`,
-                        borderColor: isSel ? "var(--studio)" : "var(--roi)",
-                        background: isSel
-                          ? "color-mix(in srgb, var(--studio) 14%, transparent)"
-                          : "color-mix(in srgb, var(--roi) 10%, transparent)",
-                      }}
-                      className={`roi absolute border-2 ${isSel ? "selected" : ""}`}
-                    >
-                      <button
-                        type="button"
-                        aria-label={`Select region ${index + 1}`}
-                        aria-pressed={isSel}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelected({ kind: "region", index });
-                        }}
-                        style={{
-                          background: isSel ? "var(--studio)" : "var(--roi)",
-                          color: "#fff",
-                        }}
-                        className="roi-pick num-tabular absolute -top-5 left-0 rounded-t px-1.5 py-0.5 text-[10px] font-semibold leading-none"
-                      >
-                        R{index + 1}
-                      </button>
-
-                      {isSel && (
-                        <>
-                          <span className="roi-guide pointer-events-none absolute -top-96 bottom-full left-0 w-px bg-[var(--guide-color)]/50" />
-                          <span className="roi-guide pointer-events-none absolute -top-96 bottom-full right-0 w-px bg-[var(--guide-color)]/50" />
-                          <span className="roi-guide pointer-events-none absolute -left-96 right-full top-0 h-px bg-[var(--guide-color)]/50" />
-                          <span className="roi-guide pointer-events-none absolute -left-96 right-full bottom-0 h-px bg-[var(--guide-color)]/50" />
-                          {["nw", "ne", "sw", "se", "n", "s", "e", "w"].map((h) => (
-                            <div
-                              key={h}
-                              data-handle={h}
-                              onMouseDown={(e) => {
-                                e.stopPropagation();
-                                dragRef.current = {
-                                  mode: "resize",
-                                  index,
-                                  handle: h,
-                                  isExclusion: false,
-                                  startX: e.clientX,
-                                  startY: e.clientY,
-                                  origRect: rect,
-                                };
-                              }}
-                              style={{
-                                borderColor: "var(--studio)",
-                                left: h.includes("w")
-                                  ? -4
-                                  : h.includes("e")
-                                    ? "calc(100% - 4px)"
-                                    : "calc(50% - 4px)",
-                                top: h.includes("n")
-                                  ? -4
-                                  : h.includes("s")
-                                    ? "calc(100% - 4px)"
-                                    : "calc(50% - 4px)",
-                              }}
-                              className="roi-handle absolute h-2 w-2 rounded-sm border bg-white"
-                            />
-                          ))}
-                        </>
-                      )}
-                    </div>
-                  );
-                })}
-
-                {/* Exclusions */}
-                {config.exclusions.map((rect, index) => {
-                  const isSel = selected?.kind === "exclusion" && selected.index === index;
-                  return (
-                    <div
-                      key={`ex-${index}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setSelected({ kind: "exclusion", index });
-                      }}
-                      style={{
-                        left: `${rect.x * 100}%`,
-                        top: `${rect.y * 100}%`,
-                        width: `${rect.width * 100}%`,
-                        height: `${rect.height * 100}%`,
-                        borderColor: "#f59e0b",
-                        background: "rgba(245, 158, 11, 0.16)",
-                      }}
-                      className={`roi excluded absolute border-2 border-dashed ${isSel ? "selected" : ""}`}
-                    />
-                  );
-                })}
+                <RoiOverlay
+                  activeRegions={activeRegions}
+                  exclusions={config.exclusions}
+                  selected={selected}
+                  draftRect={draftRect}
+                  drawExclusion={drawExclusion}
+                  tool={tool}
+                  onSelect={setSelected}
+                  onBeginDrag={(e, mode, index, handle, rect) => {
+                    const st = useStudioStore.getState();
+                    dragBeforeRef.current = {
+                      regions: st.config.regions.map((item) => ({ ...item })),
+                      exclusions: st.config.exclusions.map((item) => ({ ...item })),
+                    };
+                    dragMutatedRef.current = false;
+                    dragRef.current = {
+                      mode,
+                      index,
+                      handle,
+                      isExclusion: false,
+                      startX: e.clientX,
+                      startY: e.clientY,
+                      origRect: rect,
+                    };
+                  }}
+                />
               </div>
             )}
 

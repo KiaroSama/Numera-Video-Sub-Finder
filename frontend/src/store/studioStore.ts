@@ -81,6 +81,9 @@ interface StudioState {
   draftDirty: boolean;
   rawSource: boolean;
   drawExclusion: boolean;
+  markInMs: number | null;
+  markOutMs: number | null;
+  admitting: boolean;
   busy: boolean;
   previewBusy: boolean;
   displayedTimeMs: number | null;
@@ -133,6 +136,11 @@ interface StudioState {
   setDraftDirty: (draftDirty: boolean) => void;
   setRawSource: (rawSource: boolean) => void;
   setDrawExclusion: (drawExclusion: boolean) => void;
+  setMarkInMs: (ms: number | null) => void;
+  setMarkOutMs: (ms: number | null) => void;
+  commitSnapshot: (before: Partial<Snapshot>) => void;
+  resetTimelineClean: () => void;
+  setAdmitting: (admitting: boolean) => void;
   setBusy: (busy: boolean) => void;
   setPreviewBusy: (busy: boolean) => void;
   setDisplayedTimeMs: (ms: number | null) => void;
@@ -197,6 +205,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   draftDirty: false,
   rawSource: false,
   drawExclusion: false,
+  markInMs: null,
+  markOutMs: null,
+  admitting: false,
   busy: false,
   previewBusy: false,
   displayedTimeMs: null,
@@ -298,7 +309,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   setCurrentTimeMs: (currentTimeMs) => set({ currentTimeMs }),
   setPlaying: (isPlaying) => set({ isPlaying }),
   setPlaybackRate: (playbackRate) =>
-    set({ playbackRate: Math.min(4, Math.max(0.25, playbackRate)) }),
+    set({ playbackRate: Math.min(10, Math.max(0.1, playbackRate)) }),
   setMuted: (muted) => set({ muted }),
   setPreviewZoom: (previewZoom) => set({ previewZoom }),
   setPan: (panX, panY) => set({ panX, panY }),
@@ -316,6 +327,34 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   setDraftDirty: (draftDirty) => set({ draftDirty }),
   setRawSource: (rawSource) => set({ rawSource }),
   setDrawExclusion: (drawExclusion) => set({ drawExclusion }),
+  setMarkInMs: (markInMs) => set({ markInMs }),
+  setMarkOutMs: (markOutMs) => set({ markOutMs }),
+  commitSnapshot: (before) =>
+    set((s) => ({
+      undoStack: [
+        ...s.undoStack.slice(-49),
+        {
+          regions: before.regions ?? s.config.regions.map((r) => ({ ...r })),
+          exclusions: before.exclusions ?? s.config.exclusions.map((r) => ({ ...r })),
+          timeline: before.timeline ?? s.config.timeline.map((t) => ({ ...t })),
+          guides: before.guides ?? s.guides.map((g) => ({ ...g })),
+          rotation_deg: before.rotation_deg ?? s.config.rotation_deg,
+        },
+      ],
+      redoStack: [],
+      dirty: true,
+    })),
+  resetTimelineClean: () =>
+    set((s) => ({
+      config: { ...s.config, timeline: [] },
+      selectedSegment: null,
+      markInMs: null,
+      markOutMs: null,
+      undoStack: [],
+      redoStack: [],
+      dirty: false,
+    })),
+  setAdmitting: (admitting) => set({ admitting }),
   setBusy: (busy) => set({ busy }),
   setPreviewBusy: (previewBusy) => set({ previewBusy }),
   setDisplayedTimeMs: (displayedTimeMs) => set({ displayedTimeMs }),
@@ -336,6 +375,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
             language: s.config.language,
             device: s.config.device,
             quality: s.config.quality,
+            regions: s.config.regions.map((r) => ({ ...r })),
           }
         : {
             ...s.config,
@@ -349,6 +389,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         config: nextConfig,
         currentTimeMs: 0,
         displayedTimeMs: null,
+        markInMs: null,
+        markOutMs: null,
         frameDurationMs: Math.max(1, Math.round(1000 / fps)),
         isPlaying: false,
         frameUrl: null,

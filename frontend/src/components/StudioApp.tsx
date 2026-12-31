@@ -1,9 +1,9 @@
 "use client";
 
 import { X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { api, decodeBinaryFrame, isTauriAvailable, listenEvent } from "@/lib/ipc";
-import type { DestinationGrant, SourceGrant } from "@/lib/types";
+import { useCallback, useEffect, useState } from "react";
+import { api, isTauriAvailable, listenEvent } from "@/lib/ipc";
+import { usePreviewController } from "@/lib/usePreviewController";
 import { useModalsStore } from "@/store/modalsStore";
 import { usePreferencesStore } from "@/store/preferencesStore";
 import { useStudioStore } from "@/store/studioStore";
@@ -44,9 +44,7 @@ export function StudioApp() {
   const config = useStudioStore((s) => s.config);
   const focusMode = useStudioStore((s) => s.focusMode);
   const setFocusMode = useStudioStore((s) => s.setFocusMode);
-  const isPlaying = useStudioStore((s) => s.isPlaying);
   const busy = useStudioStore((s) => s.busy);
-  const playbackRate = useStudioStore((s) => s.playbackRate);
   const activeToast = useStudioStore((s) => s.activeToast);
   const dismissToast = useStudioStore((s) => s.dismissToast);
   const appError = useStudioStore((s) => s.error);
@@ -57,112 +55,7 @@ export function StudioApp() {
 
   const [dropReady, setDropReady] = useState(false);
 
-  const seekInFlight = useRef(false);
-  const queuedSeek = useRef<{ ms: number; step: number; sourceToken: string; gen: number } | null>(
-    null,
-  );
-  const previewGenRef = useRef(0);
-
-  const performSeek = useCallback(async (targetMs: number, step = 0) => {
-    const state = useStudioStore.getState();
-    const src = state.source;
-    if (!src || !isTauriAvailable()) {
-      return;
-    }
-    const gen = previewGenRef.current;
-    if (seekInFlight.current) {
-      queuedSeek.current = { ms: targetMs, step, sourceToken: src.token, gen };
-      return;
-    }
-    seekInFlight.current = true;
-    state.setPreviewBusy(true);
-    let curMs = targetMs;
-    let curStep = step;
-    let curToken = src.token;
-    let curGen = gen;
-    try {
-      for (;;) {
-        const s = useStudioStore.getState();
-        if (!s.source || s.source.token !== curToken) {
-          break;
-        }
-        if (s.wgpu.active) {
-          const reply = await api.previewTransportWgpu(
-            curToken,
-            Math.max(0, Math.round(curMs)),
-            curStep,
-          );
-          if (
-            previewGenRef.current === curGen &&
-            useStudioStore.getState().source?.token === curToken
-          ) {
-            s.setCurrentTimeMs(reply.time_ms);
-            s.setDisplayedTimeMs(reply.time_ms);
-          }
-        } else {
-          const buf = await api.previewTransportRaw(
-            curToken,
-            Math.max(0, Math.round(curMs)),
-            curStep,
-            curStep !== 0,
-          );
-          const pkt = decodeBinaryFrame(buf);
-          if (
-            previewGenRef.current !== curGen ||
-            useStudioStore.getState().source?.token !== curToken
-          ) {
-            if (pkt.url.startsWith("blob:")) {
-              URL.revokeObjectURL(pkt.url);
-            }
-          } else {
-            s.setFrame(pkt.url, 0, 0);
-            s.setCurrentTimeMs(pkt.timeMs);
-            s.setDisplayedTimeMs(pkt.timeMs);
-            if (pkt.durationMs > 0) {
-              s.setFrameDurationMs(pkt.durationMs);
-            }
-          }
-        }
-        const pending = queuedSeek.current;
-        queuedSeek.current = null;
-        if (!pending) {
-          break;
-        }
-        curMs = pending.ms;
-        curStep = pending.step;
-        curToken = pending.sourceToken;
-        curGen = pending.gen;
-      }
-    } catch {
-      // Transient preview decode cancellation during fast scrub.
-    } finally {
-      seekInFlight.current = false;
-      if (previewGenRef.current === curGen) {
-        useStudioStore.getState().setPreviewBusy(false);
-      }
-    }
-  }, []);
-
-  const admitSource = useCallback(
-    (grant: SourceGrant, output: DestinationGrant | null, raw: boolean) => {
-      previewGenRef.current += 1;
-      queuedSeek.current = null;
-      const st = useStudioStore.getState();
-      st.admitSourceState(grant, output, raw);
-      st.setRoute("Extract");
-      const gen = previewGenRef.current;
-      void (async () => {
-        if (!isTauriAvailable()) {
-          return;
-        }
-        const initMs = await api.previewInitialFrame(grant.token).catch(() => 0);
-        if (previewGenRef.current === gen) {
-          await performSeek(initMs, 0);
-        }
-      })();
-    },
-    [performSeek],
-  );
+  const { performSeek, admitSource, togglePlay, stop, manualSeek } = usePreviewController();
 
   const handleOpenVideo = useCallback(async () => {
     if (!isTauriAvailable()) {
@@ -296,7 +189,7 @@ export function StudioApp() {
   // Expose close-guard bridge used by native Rust close handler & WebDriver tests.
   useEffect(() => {
     window.__NVSF_CLOSE_READY__ = true;
-    window.__NVSF_REVIEW_STATE__ = () => {
+    window.__NVSF_REVIEW_STATE__ = (_lock?: boolean) => {
       const s = useStudioStore.getState();
       return {
         dirty: s.dirty || s.rawSource,
@@ -443,6 +336,9 @@ export function StudioApp() {
             .then((q) => useStudioStore.getState().setQueue(q))
             .catch(() => {});
           st.setRoute("Review");
+          if (st.source) {
+            void performSeek(0, 0);
+          }
           return;
         }
         if (status.state === "failed" || status.state === "cancelled") {
@@ -466,31 +362,7 @@ export function StudioApp() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [busy]);
-
-  // Playback loop preserving play state smoothly across CTI seeks.
-  useEffect(() => {
-    if (!isPlaying || !source) {
-      return;
-    }
-    let lastTs = performance.now();
-    let timer = 0;
-    const tick = (now: number) => {
-      const dt = (now - lastTs) * playbackRate;
-      lastTs = now;
-      const cur = useStudioStore.getState().currentTimeMs;
-      const dur = source.media.duration_ms ?? cur + 1000;
-      const next = cur + dt;
-      if (next >= dur) {
-        useStudioStore.getState().setPlaying(false);
-        return;
-      }
-      performSeek(next, 2).catch(() => {});
-      timer = requestAnimationFrame(tick);
-    };
-    timer = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(timer);
-  }, [isPlaying, source, playbackRate, performSeek]);
+  }, [busy, performSeek]);
 
   // Global keyboard shortcuts honoring modal isolation and physical key codes.
   useEffect(() => {
@@ -547,6 +419,9 @@ export function StudioApp() {
         handleSaveProject(e.shiftKey).catch(() => {});
       } else if (e.ctrlKey && e.code === "KeyZ") {
         e.preventDefault();
+        if (st.busy) {
+          return;
+        }
         if (e.shiftKey) {
           st.redo();
         } else {
@@ -554,6 +429,9 @@ export function StudioApp() {
         }
       } else if (e.ctrlKey && e.code === "KeyY") {
         e.preventDefault();
+        if (st.busy) {
+          return;
+        }
         st.redo();
       } else if (e.ctrlKey && e.key === ",") {
         e.preventDefault();
@@ -593,20 +471,28 @@ export function StudioApp() {
           performSeek(target, step).catch(() => {});
         }
       } else if (e.code === "KeyM") {
+        e.preventDefault();
         st.setMuted(!st.muted);
       } else if (e.code === "KeyV") {
+        e.preventDefault();
         st.setTool("select");
       } else if (e.code === "KeyR" && e.shiftKey) {
+        e.preventDefault();
         st.setTool("rotate");
       } else if (e.code === "KeyR") {
+        e.preventDefault();
         st.setTool("region");
       } else if (e.code === "KeyH") {
+        e.preventDefault();
         st.setTool("hand");
       } else if (e.code === "KeyZ") {
+        e.preventDefault();
         st.setTool("zoom");
       } else if (e.code === "KeyC") {
+        e.preventDefault();
         st.setTool("razor");
       } else if (e.key === "0") {
+        e.preventDefault();
         st.resetView();
       }
     };
@@ -670,26 +556,13 @@ export function StudioApp() {
           {route === "Extract" && (
             <div className="extract-grid flex min-h-0 flex-1 overflow-hidden">
               <ToolDock />
-              <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+              <div className="source-panel flex min-w-0 flex-1 flex-col overflow-hidden">
                 <VideoStage onOpenVideo={() => void handleOpenVideo()} onSeek={performSeek} />
                 <TransportBar
                   onSeek={performSeek}
-                  onManualSeek={(ms) => {
-                    useStudioStore.getState().setPlaying(false);
-                    void performSeek(ms, 0);
-                  }}
-                  onTogglePlay={() => {
-                    const st = useStudioStore.getState();
-                    const dur = st.source?.media.duration_ms ?? 0;
-                    if (!st.isPlaying && dur > 0 && st.currentTimeMs >= dur - st.frameDurationMs) {
-                      void performSeek(0, 0);
-                    }
-                    st.setPlaying(!st.isPlaying);
-                  }}
-                  onStop={() => {
-                    useStudioStore.getState().setPlaying(false);
-                    void performSeek(0, 0);
-                  }}
+                  onManualSeek={manualSeek}
+                  onTogglePlay={togglePlay}
+                  onStop={stop}
                 />
                 <TimelineEditor onSeek={performSeek} />
               </div>
@@ -703,7 +576,7 @@ export function StudioApp() {
           {route === "Queue" && (
             <QueueView
               onStarted={(src, out) => {
-                admitSource(src, out, false);
+                admitSource(src, out, false, true);
                 useStudioStore.getState().setBusy(true);
               }}
             />

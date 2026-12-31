@@ -133,19 +133,24 @@ export const usePreferencesStore = create<PreferencesState>((set, get) => ({
   },
 
   save: async (next) => {
+    const prevTheme = get().saved.theme;
     applyPreferencesToDom(next);
     set({ saved: next });
-    try {
-      window.localStorage.setItem("nvsf-theme", next.theme);
-    } catch {
-      // Ignore storage quota errors.
+    if (next.theme !== prevTheme) {
+      try {
+        window.localStorage.setItem("nvsf-theme", next.theme);
+      } catch {
+        // Ignore storage quota errors.
+      }
     }
     if (!isTauriAvailable()) {
       return;
     }
     const snap = await api.savePreferences(next);
     get().applySnapshot(snap);
-    await api.setWindowTheme(next.theme).catch(() => {});
+    if (next.theme !== prevTheme) {
+      await api.setWindowTheme(next.theme).catch(() => {});
+    }
   },
 
   toggleTheme: async () => {

@@ -458,6 +458,10 @@ a:focus-visible {
   color: var(--text);
 }
 
+.preview-shell {
+  color-scheme: dark;
+}
+
 .shell.focus-mode .sidebar,
 .shell.focus-mode .stage-resizer-left,
 .shell.focus-mode .topbar,
@@ -489,12 +493,13 @@ a:focus-visible {
   filter: invert(1);
 }
 
+.topbar button:focus,
 .topbar button:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
 
-dialog[open] {
+dialog {
   position: fixed;
   inset: 0;
   margin: auto;
@@ -507,6 +512,9 @@ dialog[open] {
   max-height: 86vh;
   overflow: hidden;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+dialog:not([open]) {
+  display: none;
 }
 dialog::backdrop {
   background: rgba(0, 0, 0, 0.58);
