@@ -402,3 +402,105 @@ fn preview_and_project_cli_cover_error_and_mutation_branches() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn cli_discovery_and_cached_offer_branches() {
+    let dir = root();
+
+    let doc = run_nvsf(&dir, &["doctor", "--format", "json"]);
+    assert!(
+        doc.status.success(),
+        "{}",
+        String::from_utf8_lossy(&doc.stderr)
+    );
+    let doc_json: Value = serde_json::from_slice(&doc.stdout).unwrap();
+    assert!(doc_json["version"].as_str().is_some());
+
+    let deps = run_nvsf(&dir, &["dependencies"]);
+    assert!(
+        deps.status.success(),
+        "{}",
+        String::from_utf8_lossy(&deps.stderr)
+    );
+
+    let mods = run_nvsf(&dir, &["models", "list"]);
+    assert!(mods.status.success());
+
+    let langs = run_nvsf(&dir, &["languages", "list"]);
+    assert!(langs.status.success());
+
+    let q = run_nvsf(&dir, &["queue", "list"]);
+    assert!(q.status.success());
+
+    assert!(
+        !run_nvsf(
+            &dir,
+            &["resume", dir.join("missing.nvsf.json").to_str().unwrap()]
+        )
+        .status
+        .success()
+    );
+    assert!(
+        !run_nvsf(
+            &dir,
+            &[
+                "regions",
+                "suggest",
+                dir.join("missing.mp4").to_str().unwrap(),
+                "--language",
+                "bogus"
+            ]
+        )
+        .status
+        .success()
+    );
+    assert!(
+        !run_nvsf(
+            &dir,
+            &[
+                "regions",
+                "suggest",
+                dir.join("missing.mp4").to_str().unwrap(),
+                "--language",
+                "en"
+            ]
+        )
+        .status
+        .success()
+    );
+
+    // Pre-seed cached update offer to exercise load_cached_offer and token verify branch.
+    let cache_dir = dir.join("data").join("cache");
+    std::fs::create_dir_all(&cache_dir).unwrap();
+    let payload = dir.join("fake-update.zip");
+    std::fs::write(&payload, b"tampered").unwrap();
+    let offer = json!({
+        "schema": 1,
+        "token": "tok-test-123",
+        "version": "9.9.9",
+        "notes": "Test offer",
+        "target": "linux-x64-portable",
+        "artifact": {
+            "url": "https://github.com/KiaroSama/Numera-Video-Sub-Finder/releases/download/v9.9.9/app.zip",
+            "signature": "bad-sig",
+            "sha256": "a".repeat(64),
+            "bytes": 8
+        },
+        "checked_at": 1700000000,
+        "downloaded_path": payload.to_string_lossy()
+    });
+    std::fs::write(
+        cache_dir.join("cli-update-offer.json"),
+        serde_json::to_vec(&offer).unwrap(),
+    )
+    .unwrap();
+    let st = run_nvsf(&dir, &["updates", "status", "--format", "portable"]);
+    assert!(st.status.success());
+    assert!(
+        !run_nvsf(&dir, &["updates", "verify", "--token", "tok-test-123"])
+            .status
+            .success()
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

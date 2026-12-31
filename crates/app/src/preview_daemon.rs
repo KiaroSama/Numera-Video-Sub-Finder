@@ -663,4 +663,64 @@ mod tests {
             assert_eq!(packet.payload.capacity(), capacity);
         }
     }
+
+    #[test]
+    fn packet_raw_rgba_wire_helpers_and_request_guards() {
+        assert!(Request::new(0, -2, false).is_err());
+        assert!(Request::new(0, 5, false).is_err());
+        assert!(Request::new(360_000_000_000, 0, false).is_err());
+        assert_eq!(Request::new(100, 4, false).unwrap().step, 4);
+
+        let mut pkt = Packet::new(0, 0, false, vec![1, 2, 3, 4]);
+        pkt.set_raw_header(1234, 56);
+        assert!(pkt.is_raw_rgba());
+        assert_eq!(pkt.time_ms(), 1234);
+        assert_eq!(pkt.duration_ms(), 56);
+        assert_eq!(pkt.payload(), &[1, 2, 3, 4]);
+
+        let mut wire = Vec::new();
+        pkt.write(&mut wire).unwrap();
+        let read_back = Packet::read(&mut wire.as_slice()).unwrap();
+        assert!(read_back.is_raw_rgba());
+        assert_eq!(read_back.time_ms(), 1234);
+        assert_eq!(read_back.duration_ms(), 56);
+
+        let mut err_wire = Vec::new();
+        err_wire.extend_from_slice(ERROR);
+        err_wire.extend_from_slice(&5u32.to_le_bytes());
+        err_wire.extend_from_slice(b"boom!");
+        assert!(
+            Packet::read(&mut err_wire.as_slice())
+                .unwrap_err()
+                .to_string()
+                .contains("boom!")
+        );
+
+        let mut bad_utf8 = Vec::new();
+        bad_utf8.extend_from_slice(ERROR);
+        bad_utf8.extend_from_slice(&2u32.to_le_bytes());
+        bad_utf8.extend_from_slice(&[0xff, 0xfe]);
+        assert!(Packet::read(&mut bad_utf8.as_slice()).is_err());
+
+        assert!(Packet::read(&mut b"BADMAGIC".as_slice()).is_err());
+
+        // encode_raw_rgba exact size and downscaled width
+        let img = RgbImage::from_pixel(12, 6, image::Rgb([10, 20, 30]));
+        let mut raw = Vec::new();
+        encode_raw_rgba(&img, 0, &mut raw).unwrap();
+        assert_eq!(raw.len(), 8 + 12 * 6 * 4);
+        assert_eq!(u32::from_le_bytes(raw[0..4].try_into().unwrap()), 12);
+        assert_eq!(u32::from_le_bytes(raw[4..8].try_into().unwrap()), 6);
+        assert_eq!(&raw[8..12], &[10, 20, 30, 255]);
+
+        encode_raw_rgba(&img, 4, &mut raw).unwrap();
+        assert_eq!(u32::from_le_bytes(raw[0..4].try_into().unwrap()), 4);
+        assert_eq!(u32::from_le_bytes(raw[4..8].try_into().unwrap()), 2);
+        assert_eq!(raw.len(), 8 + 4 * 2 * 4);
+
+        // Directory path fails closed before spawning daemon.
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::new(Some(dir.path())).unwrap();
+        assert!(PreviewDaemon::spawn(&paths, dir.path()).is_err());
+    }
 }

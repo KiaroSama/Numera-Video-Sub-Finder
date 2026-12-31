@@ -1,12 +1,7 @@
 //! Native in-process `wgpu` DX12 (Windows) / Vulkan (Linux) video stage renderer.
-//!
-//! Renders decoded RGBA video frames directly on the host GPU into a swapchain
-//! owned by the main desktop executable (`Numera Video Sub Finder.exe`).
-//! This achieves low-latency frame presentation and triggers hardware overlays
-//! (such as the NVIDIA Overlay) via native `IDXGISwapChain::Present`.
-//!
-//! When `--features e2e`, `NVSF_DISABLE_WGPU=1`, or no hardware adapter is
-//! present, the stage stays inactive and the frontend falls back to Canvas2D.
+//! Renders decoded RGBA video frames directly into a swapchain owned by the main
+//! desktop executable for low-latency playback and hardware overlays (e.g. NVIDIA Overlay).
+//! Stays inactive under `--features e2e`, `NVSF_DISABLE_WGPU=1`, or without a hardware adapter.
 
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
@@ -16,39 +11,22 @@ use std::sync::{Arc, Mutex};
 mod tests;
 
 const SHADER_WGSL: &str = r#"
-struct Uniforms {
-    rect_center_half: vec4<f32>,
-    xform: vec4<f32>,
-    uv_xform: vec4<f32>,
-};
+struct Uniforms { rect_center_half: vec4<f32>, xform: vec4<f32>, uv_xform: vec4<f32> };
 @group(0) @binding(0) var frame_tex: texture_2d<f32>;
 @group(0) @binding(1) var frame_samp: sampler;
 @group(0) @binding(2) var<uniform> u: Uniforms;
 struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
 @vertex
 fn vs_main(@builtin(vertex_index) idx: u32) -> VsOut {
-    var corners = array<vec2<f32>, 4>(
-        vec2<f32>(-1.0,  1.0), vec2<f32>( 1.0,  1.0),
-        vec2<f32>(-1.0, -1.0), vec2<f32>( 1.0, -1.0),
-    );
-    let c = corners[idx];
-    let local = c * u.rect_center_half.zw;
-    let aspect = max(u.xform.z, 0.001);
-    let px = vec2<f32>(local.x * aspect, local.y);
-    let rot = vec2<f32>(
-        px.x * u.xform.x - px.y * u.xform.y,
-        px.x * u.xform.y + px.y * u.xform.x,
-    );
-    var out: VsOut;
-    out.pos = vec4<f32>(vec2<f32>(rot.x / aspect, rot.y) + u.rect_center_half.xy, 0.0, 1.0);
-    out.uv = vec2<f32>(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5) * u.uv_xform.zw + u.uv_xform.xy;
-    return out;
+    var corners = array<vec2<f32>, 4>(vec2(-1.0, 1.0), vec2(1.0, 1.0), vec2(-1.0, -1.0), vec2(1.0, -1.0));
+    let c = corners[idx]; let local = c * u.rect_center_half.zw; let aspect = max(u.xform.z, 0.001);
+    let px = vec2(local.x * aspect, local.y);
+    let rot = vec2(px.x * u.xform.x - px.y * u.xform.y, px.x * u.xform.y + px.y * u.xform.x);
+    return VsOut(vec4(vec2(rot.x / aspect, rot.y) + u.rect_center_half.xy, 0.0, 1.0), vec2(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5) * u.uv_xform.zw + u.uv_xform.xy);
 }
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-    if (in.uv.x < 0.0 || in.uv.x > 1.0 || in.uv.y < 0.0 || in.uv.y > 1.0) {
-        return vec4<f32>(0.0, 0.0, 0.0, 0.0);
-    }
+    if (in.uv.x < 0.0 || in.uv.x > 1.0 || in.uv.y < 0.0 || in.uv.y > 1.0) { return vec4(0.0); }
     return textureSample(frame_tex, frame_samp, in.uv);
 }
 "#;
@@ -140,25 +118,23 @@ impl Default for ViewportParams {
 }
 
 pub(crate) fn validate_rgba(w: u32, h: u32, rgba: &[u8]) -> bool {
-    if w == 0 || h == 0 {
-        return false;
-    }
-    (w as usize)
-        .checked_mul(h as usize)
-        .and_then(|px| px.checked_mul(4))
-        .is_some_and(|expected| rgba.len() == expected)
+    w > 0
+        && h > 0
+        && (w as usize)
+            .checked_mul(h as usize)
+            .and_then(|px| px.checked_mul(4))
+            .is_some_and(|n| rgba.len() == n)
 }
 
 pub(crate) fn compute_uniforms(vp: &ViewportParams, (fw, fh): (u32, u32)) -> Uniforms {
-    let win_w = vp.window_width.max(1.0);
-    let win_h = vp.window_height.max(1.0);
-    let vp_w = vp.width.max(1.0);
-    let vp_h = vp.height.max(1.0);
-    let stage_cx = ((vp.x + vp_w * 0.5) / win_w) * 2.0 - 1.0;
-    let stage_cy = 1.0 - ((vp.y + vp_h * 0.5) / win_h) * 2.0;
+    let (win_w, win_h) = (vp.window_width.max(1.0), vp.window_height.max(1.0));
+    let (vp_w, vp_h) = (vp.width.max(1.0), vp.height.max(1.0));
+    let (stage_cx, stage_cy) = (
+        ((vp.x + vp_w * 0.5) / win_w) * 2.0 - 1.0,
+        1.0 - ((vp.y + vp_h * 0.5) / win_h) * 2.0,
+    );
     let frame_aspect = fw.max(1) as f32 / fh.max(1) as f32;
-    let stage_aspect = vp_w / vp_h;
-    let (fit_w, fit_h) = if frame_aspect > stage_aspect {
+    let (fit_w, fit_h) = if frame_aspect > vp_w / vp_h {
         (vp_w, vp_w / frame_aspect)
     } else {
         (vp_h * frame_aspect, vp_h)
@@ -188,16 +164,16 @@ pub(crate) fn clear_color(vp: &ViewportParams) -> wgpu::Color {
 
 pub(crate) fn compute_scissor(
     vp: &ViewportParams,
-    surface_w: u32,
-    surface_h: u32,
+    sw_max: u32,
+    sh_max: u32,
 ) -> Option<(u32, u32, u32, u32)> {
-    if !vp.visible || vp.width <= 1.0 || vp.height <= 1.0 || surface_w == 0 || surface_h == 0 {
+    if !vp.visible || vp.width <= 1.0 || vp.height <= 1.0 || sw_max == 0 || sh_max == 0 {
         return None;
     }
-    let sx = (vp.x.max(0.0) as u32).min(surface_w.saturating_sub(1));
-    let sy = (vp.y.max(0.0) as u32).min(surface_h.saturating_sub(1));
-    let sw = (vp.width.max(1.0) as u32).min(surface_w.saturating_sub(sx));
-    let sh = (vp.height.max(1.0) as u32).min(surface_h.saturating_sub(sy));
+    let sx = (vp.x.max(0.0) as u32).min(sw_max.saturating_sub(1));
+    let sy = (vp.y.max(0.0) as u32).min(sh_max.saturating_sub(1));
+    let sw = (vp.width.max(1.0) as u32).min(sw_max.saturating_sub(sx));
+    let sh = (vp.height.max(1.0) as u32).min(sh_max.saturating_sub(sy));
     (sw > 0 && sh > 0).then_some((sx, sy, sw, sh))
 }
 
@@ -242,183 +218,6 @@ pub(crate) fn select_alpha_mode(modes: &[wgpu::CompositeAlphaMode]) -> wgpu::Com
         .unwrap_or(wgpu::CompositeAlphaMode::Opaque)
 }
 
-pub(crate) fn build_renderer(
-    device: &wgpu::Device,
-    format: wgpu::TextureFormat,
-) -> (
-    wgpu::RenderPipeline,
-    wgpu::Sampler,
-    wgpu::BindGroupLayout,
-    wgpu::Buffer,
-) {
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("nvsf-video-shader"),
-        source: wgpu::ShaderSource::Wgsl(SHADER_WGSL.into()),
-    });
-    let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("nvsf-video-bgl"),
-        entries: &[
-            wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 1,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 2,
-                visibility: wgpu::ShaderStages::VERTEX,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            },
-        ],
-    });
-    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("nvsf-video-pl"),
-        bind_group_layouts: &[Some(&bind_group_layout)],
-        immediate_size: 0,
-    });
-    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("nvsf-video-pipeline"),
-        layout: Some(&pipeline_layout),
-        vertex: wgpu::VertexState {
-            module: &shader,
-            entry_point: Some("vs_main"),
-            buffers: &[],
-            compilation_options: Default::default(),
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: &shader,
-            entry_point: Some("fs_main"),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-            compilation_options: Default::default(),
-        }),
-        primitive: wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::TriangleStrip,
-            ..Default::default()
-        },
-        depth_stencil: None,
-        multisample: wgpu::MultisampleState::default(),
-        multiview_mask: None,
-        cache: None,
-    });
-    let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-        mag_filter: wgpu::FilterMode::Linear,
-        min_filter: wgpu::FilterMode::Linear,
-        mipmap_filter: wgpu::MipmapFilterMode::Nearest,
-        ..Default::default()
-    });
-    let uniform_buf = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("nvsf-video-uniforms"),
-        size: std::mem::size_of::<Uniforms>() as u64,
-        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    (pipeline, sampler, bind_group_layout, uniform_buf)
-}
-
-pub(crate) fn create_frame_texture(
-    device: &wgpu::Device,
-    bgl: &wgpu::BindGroupLayout,
-    sampler: &wgpu::Sampler,
-    uniform_buf: &wgpu::Buffer,
-    w: u32,
-    h: u32,
-) -> (wgpu::Texture, wgpu::BindGroup, u32, u32) {
-    let tex = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("nvsf-video-frame"),
-        size: wgpu::Extent3d {
-            width: w.max(1),
-            height: h.max(1),
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8UnormSrgb,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-        texture_binding_view_dimension: None,
-    });
-    let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
-    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("nvsf-video-bg"),
-        layout: bgl,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(&view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::Sampler(sampler),
-            },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: uniform_buf.as_entire_binding(),
-            },
-        ],
-    });
-    (tex, bind_group, w, h)
-}
-
-pub(crate) fn encode_stage_pass(
-    device: &wgpu::Device,
-    view: &wgpu::TextureView,
-    vp: &ViewportParams,
-    (surface_w, surface_h): (u32, u32),
-    pipeline: &wgpu::RenderPipeline,
-    bind_group: Option<&wgpu::BindGroup>,
-) -> wgpu::CommandBuffer {
-    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-        label: Some("nvsf-frame-enc"),
-    });
-    {
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("nvsf-stage-pass"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(clear_color(vp)),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
-        if let Some(bg) = bind_group
-            && let Some((sx, sy, sw, sh)) = compute_scissor(vp, surface_w, surface_h)
-        {
-            pass.set_scissor_rect(sx, sy, sw, sh);
-            pass.set_pipeline(pipeline);
-            pass.set_bind_group(0, bg, &[]);
-            pass.draw(0..4, 0..1);
-        }
-    }
-    encoder.finish()
-}
-
 struct GpuCore {
     surface: wgpu::Surface<'static>,
     device: wgpu::Device,
@@ -438,40 +237,61 @@ impl GpuCore {
         if !validate_rgba(w, h, rgba) {
             return;
         }
-        let same = self
+        if !self
             .frame_tex
             .as_ref()
-            .is_some_and(|(_, _, tw, th)| *tw == w && *th == h);
-        if !same {
-            self.frame_tex = Some(create_frame_texture(
-                &self.device,
-                &self.bind_group_layout,
-                &self.sampler,
-                &self.uniform_buf,
-                w,
-                h,
-            ));
+            .is_some_and(|(_, _, tw, th)| *tw == w && *th == h)
+        {
+            let size = wgpu::Extent3d {
+                width: w.max(1),
+                height: h.max(1),
+                depth_or_array_layers: 1,
+            };
+            let tex = self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("nvsf-video-frame"),
+                size,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            });
+            let view = tex.create_view(&Default::default());
+            let bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("nvsf-video-bg"),
+                layout: &self.bind_group_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: self.uniform_buf.as_entire_binding(),
+                    },
+                ],
+            });
+            self.frame_tex = Some((tex, bg, w, h));
         }
         if let Some((tex, _, _, _)) = &self.frame_tex {
-            self.queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: tex,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                rgba,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(w * 4),
-                    rows_per_image: Some(h),
-                },
-                wgpu::Extent3d {
-                    width: w,
-                    height: h,
-                    depth_or_array_layers: 1,
-                },
-            );
+            let layout = wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(w * 4),
+                rows_per_image: Some(h),
+            };
+            let size = wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            };
+            self.queue
+                .write_texture(tex.as_image_copy(), rgba, layout, size);
         }
     }
 
@@ -486,31 +306,53 @@ impl GpuCore {
 
     fn render(&mut self) {
         if let Some((_, _, fw, fh)) = &self.frame_tex {
-            let uniforms = compute_uniforms(&self.viewport, (*fw, *fh));
-            self.queue
-                .write_buffer(&self.uniform_buf, 0, uniforms.as_bytes());
+            self.queue.write_buffer(
+                &self.uniform_buf,
+                0,
+                compute_uniforms(&self.viewport, (*fw, *fh)).as_bytes(),
+            );
         }
         let output = match self.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(frame)
-            | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
+            wgpu::CurrentSurfaceTexture::Success(f)
+            | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
                 self.surface.configure(&self.device, &self.config);
                 return;
             }
             _ => return,
         };
-        let view = output
-            .texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
-        let cmd = encode_stage_pass(
-            &self.device,
-            &view,
-            &self.viewport,
-            (self.config.width, self.config.height),
-            &self.pipeline,
-            self.frame_tex.as_ref().map(|(_, bg, _, _)| bg),
-        );
-        self.queue.submit(std::iter::once(cmd));
+        let view = output.texture.create_view(&Default::default());
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        {
+            let ops = wgpu::Operations {
+                load: wgpu::LoadOp::Clear(clear_color(&self.viewport)),
+                store: wgpu::StoreOp::Store,
+            };
+            let att = wgpu::RenderPassColorAttachment {
+                view: &view,
+                depth_slice: None,
+                resolve_target: None,
+                ops,
+            };
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("nvsf-stage-pass"),
+                color_attachments: &[Some(att)],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            if let Some((_, bg, _, _)) = &self.frame_tex
+                && let Some((sx, sy, sw, sh)) =
+                    compute_scissor(&self.viewport, self.config.width, self.config.height)
+            {
+                pass.set_scissor_rect(sx, sy, sw, sh);
+                pass.set_pipeline(&self.pipeline);
+                pass.set_bind_group(0, bg, &[]);
+                pass.draw(0..4, 0..1);
+            }
+        }
+        self.queue.submit(std::iter::once(enc.finish()));
         self.queue.present(output);
     }
 }
@@ -611,11 +453,8 @@ impl WgpuStage {
             return Err("only software CPU adapter available".into());
         }
         let (device, queue) =
-            tauri::async_runtime::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-                label: Some("nvsf-wgpu-device"),
-                ..Default::default()
-            }))
-            .map_err(|e| format!("request_device failed: {e}"))?;
+            tauri::async_runtime::block_on(adapter.request_device(&Default::default()))
+                .map_err(|e| format!("request_device failed: {e}"))?;
         let size = window.inner_size().unwrap_or(tauri::PhysicalSize {
             width: 1440,
             height: 900,
@@ -633,8 +472,89 @@ impl WgpuStage {
             desired_maximum_frame_latency: 2,
         };
         surface.configure(&device, &config);
-        let (pipeline, sampler, bind_group_layout, uniform_buf) =
-            build_renderer(&device, config.format);
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("nvsf-video-shader"),
+            source: wgpu::ShaderSource::Wgsl(SHADER_WGSL.into()),
+        });
+        let tex_ty = wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        };
+        let buf_ty = wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        };
+        let entries = [
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: tex_ty,
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: buf_ty,
+                count: None,
+            },
+        ];
+        let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("nvsf-video-bgl"),
+            entries: &entries,
+        });
+        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("nvsf-video-pl"),
+            bind_group_layouts: &[Some(&bgl)],
+            immediate_size: 0,
+        });
+        let target = wgpu::ColorTargetState {
+            format: config.format,
+            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+            write_mask: wgpu::ColorWrites::ALL,
+        };
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("nvsf-video-pipeline"),
+            layout: Some(&pl),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_main"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_main"),
+                targets: &[Some(target)],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleStrip,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let uniform_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("nvsf-video-uniforms"),
+            size: std::mem::size_of::<Uniforms>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let mut core = GpuCore {
             surface,
             device,
@@ -642,7 +562,7 @@ impl WgpuStage {
             config,
             pipeline,
             sampler,
-            bind_group_layout,
+            bind_group_layout: bgl,
             uniform_buf,
             frame_tex: None,
             viewport: ViewportParams::default(),
@@ -664,32 +584,32 @@ impl WgpuStage {
     }
 
     pub fn resize(&self, width: u32, height: u32) {
-        if let Ok(mut guard) = self.core.lock()
-            && let Some(core) = guard.as_mut()
+        if let Ok(mut g) = self.core.lock()
+            && let Some(c) = g.as_mut()
         {
-            core.resize(width, height);
-            core.render();
+            c.resize(width, height);
+            c.render();
         }
     }
 
     pub fn update_viewport(&self, params: ViewportParams) {
-        if let Ok(mut guard) = self.core.lock()
-            && let Some(core) = guard.as_mut()
+        if let Ok(mut g) = self.core.lock()
+            && let Some(c) = g.as_mut()
         {
-            core.viewport = params;
-            core.render();
+            c.viewport = params;
+            c.render();
         }
     }
 
     pub fn present_rgba(&self, width: u32, height: u32, rgba: &[u8]) -> bool {
-        let Ok(mut guard) = self.core.lock() else {
+        let Ok(mut g) = self.core.lock() else {
             return false;
         };
-        let Some(core) = guard.as_mut() else {
+        let Some(c) = g.as_mut() else {
             return false;
         };
-        core.upload_rgba(width, height, rgba);
-        core.render();
+        c.upload_rgba(width, height, rgba);
+        c.render();
         if let Ok(mut s) = self.status.lock() {
             s.has_frame = true;
             s.frame_width = width;
@@ -699,11 +619,11 @@ impl WgpuStage {
     }
 
     pub fn clear_frame(&self) {
-        if let Ok(mut guard) = self.core.lock()
-            && let Some(core) = guard.as_mut()
+        if let Ok(mut g) = self.core.lock()
+            && let Some(c) = g.as_mut()
         {
-            core.frame_tex = None;
-            core.render();
+            c.frame_tex = None;
+            c.render();
         }
         if let Ok(mut s) = self.status.lock() {
             s.has_frame = false;
@@ -713,8 +633,8 @@ impl WgpuStage {
     }
 
     pub fn shutdown(&self) {
-        if let Ok(mut guard) = self.core.lock() {
-            guard.take();
+        if let Ok(mut g) = self.core.lock() {
+            g.take();
         }
         if let Ok(mut s) = self.status.lock() {
             s.active = false;

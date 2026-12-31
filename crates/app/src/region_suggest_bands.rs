@@ -773,4 +773,28 @@ mod tests {
             out[0]
         );
     }
+
+    #[test]
+    fn coverage_bounds_and_cluster_bands_handle_sparse_and_separated_groups() {
+        let fb = Rect::new(0.1, 0.8, 0.8, 0.1).unwrap();
+        assert_eq!(coverage_bounds(&[], fb, false).unwrap(), fb);
+        let items = vec![
+            (0, Rect::new(0.2, 0.10, 0.5, 0.04).unwrap()),
+            (1, Rect::new(0.2, 0.80, 0.5, 0.05).unwrap()),
+            (2, Rect::new(0.2, 0.81, 0.5, 0.05).unwrap()),
+            (3, Rect::new(0.2, 0.80, 0.5, 0.05).unwrap()),
+            (4, Rect::new(0.2, 0.82, 0.5, 0.05).unwrap()),
+        ];
+        assert!(coverage_bounds(&items, fb, false).unwrap().y >= 0.70);
+        let v = vec![(0, Rect::new(0.88, 0.2, 0.06, 0.5).unwrap())];
+        assert!(coverage_bounds(&v, fb, true).unwrap().height > 0.4);
+        let mut s = Vec::new();
+        for (i, m) in (0..6).enumerate() {
+            s.push(sample(m, 0.20, 0.78, 0.60, 0.045, (i as u8) * 35));
+            s.push(sample(m, 0.22, 0.86, 0.56, 0.045, (i as u8) * 40 + 10));
+        }
+        let merged = rank_bands(&s, 6).unwrap();
+        assert_eq!(merged.len(), 1);
+        assert!(merged[0].1.bounds.height <= MAX_BAND_HEIGHT);
+    }
 }

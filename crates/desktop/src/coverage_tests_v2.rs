@@ -381,5 +381,31 @@ fn files_history_export_and_resume_helpers_cover_valid_and_tampered_paths() {
     done_proj.completed = true;
     assert!(resume::check_checkpoint(&done_proj, &expected_cp).is_err());
 
+    // grant_output rejects nonexistent parent directory.
+    assert!(files::grant_output(&host, &dir.path().join("no-such-dir").join("out.srt")).is_err());
+
+    // bind_project_source: relative path -> Ok(None), missing abs -> Ok(None), existing non-media -> Err.
+    *lock(&host.0.project).unwrap() = Some(proj.clone());
+    assert!(
+        tauri::async_runtime::block_on(files::bind_project_source(host.clone()))
+            .unwrap()
+            .is_none()
+    );
+    let mut missing_abs = proj.clone();
+    missing_abs.config.input = dir.path().join("absent.mp4").to_string_lossy().into();
+    *lock(&host.0.project).unwrap() = Some(missing_abs);
+    assert!(
+        tauri::async_runtime::block_on(files::bind_project_source(host.clone()))
+            .unwrap()
+            .is_none()
+    );
+    let fake_media = dir.path().join("bound.mp4");
+    std::fs::write(&fake_media, b"not-a-video").unwrap();
+    let mut existing_abs = proj;
+    existing_abs.config.input = fake_media.to_string_lossy().into();
+    existing_abs.source_hash = nvsf_app::storage::hash_file(&fake_media).unwrap();
+    *lock(&host.0.project).unwrap() = Some(existing_abs);
+    assert!(tauri::async_runtime::block_on(files::bind_project_source(host.clone())).is_err());
+
     let _ = Path::new("ok");
 }
