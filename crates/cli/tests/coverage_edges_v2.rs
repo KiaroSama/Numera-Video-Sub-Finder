@@ -47,11 +47,12 @@ fn write_sample_project(path: &Path, video: &Path, output_srt: &Path) {
             "quality": "balanced",
             "regions": [{"x": 0.1, "y": 0.8, "width": 0.8, "height": 0.15}],
             "exclusions": [],
-            "start_ms": null,
+            "start_ms": 0,
             "end_ms": null,
             "threads": 1,
             "overwrite": true,
             "normalize_persian": false,
+            "min_confidence": 0.7,
             "gpu_required": false,
             "accelerator_required": false
         },
@@ -93,7 +94,7 @@ fn write_sample_project(path: &Path, video: &Path, output_srt: &Path) {
         ],
         "processed_ms": 5000,
         "active_appearances": [],
-        "completed": false,
+        "completed": true,
         "warnings": []
     });
     std::fs::write(path, serde_json::to_vec_pretty(&project).unwrap()).unwrap();
