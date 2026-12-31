@@ -730,10 +730,17 @@ impl Decoder {
             return self.rgb(&frame, max_width);
         }
         // Fast path: hit inside the bounded decoded GOP history buffer (zero seek, zero decode).
-        let hit = match step {
-            -1 => self.history.predecessor_index(target),
-            1 => self.history.successor_index(target),
-            _ => self.history.covering_index(target),
+        // Skip for playback step == 2 when hardware is attached so a failed hardware context
+        // still triggers immediate CPU recovery on the next decoded frame.
+        let use_history = step != 2 || self.hardware.is_none();
+        let hit = if use_history {
+            match step {
+                -1 => self.history.predecessor_index(target),
+                1 => self.history.successor_index(target),
+                _ => self.history.covering_index(target),
+            }
+        } else {
+            None
         };
         if let Some(idx) = hit {
             let history = std::mem::take(&mut self.history);

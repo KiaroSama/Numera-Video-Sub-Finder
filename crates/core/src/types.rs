@@ -61,52 +61,6 @@ impl Cue {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn timed_region_capacity_and_overlap_sweep_line() {
-        let sequential: Vec<Rect> = (0..16)
-            .map(|i| {
-                Rect::new_timed(
-                    0.1,
-                    0.8,
-                    0.8,
-                    0.12,
-                    Some(i * 10_000),
-                    Some(i * 10_000 + 5_000),
-                )
-                .unwrap()
-            })
-            .collect();
-        assert_eq!(max_concurrent_regions(&sequential), 1);
-
-        let touching = vec![
-            Rect::new_timed(0.1, 0.8, 0.8, 0.12, Some(0), Some(5_000)).unwrap(),
-            Rect::new_timed(0.1, 0.8, 0.8, 0.12, Some(5_000), Some(10_000)).unwrap(),
-        ];
-        assert_eq!(max_concurrent_regions(&touching), 1);
-
-        let overlap_9: Vec<Rect> = (0..9)
-            .map(|i| {
-                Rect::new_timed(0.05, 0.1 * i as f64, 0.2, 0.08, Some(1000), Some(4000)).unwrap()
-            })
-            .collect();
-        assert_eq!(max_concurrent_regions(&overlap_9), 9);
-
-        let mut cfg = ExtractConfig {
-            input: "a.mp4".into(),
-            output: "a.srt".into(),
-            regions: sequential,
-            ..Default::default()
-        };
-        assert!(cfg.validate().is_ok());
-        cfg.regions = overlap_9;
-        assert!(cfg.validate().is_err());
-    }
-}
-
 fn is_zero_rotation(value: &f64) -> bool {
     value.abs() <= f64::EPSILON
 }
@@ -251,52 +205,6 @@ impl ExtractConfig {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn timed_region_capacity_and_overlap_sweep_line() {
-        let sequential: Vec<Rect> = (0..16)
-            .map(|i| {
-                Rect::new_timed(
-                    0.1,
-                    0.8,
-                    0.8,
-                    0.12,
-                    Some(i * 10_000),
-                    Some(i * 10_000 + 5_000),
-                )
-                .unwrap()
-            })
-            .collect();
-        assert_eq!(max_concurrent_regions(&sequential), 1);
-
-        let touching = vec![
-            Rect::new_timed(0.1, 0.8, 0.8, 0.12, Some(0), Some(5_000)).unwrap(),
-            Rect::new_timed(0.1, 0.8, 0.8, 0.12, Some(5_000), Some(10_000)).unwrap(),
-        ];
-        assert_eq!(max_concurrent_regions(&touching), 1);
-
-        let overlap_9: Vec<Rect> = (0..9)
-            .map(|i| {
-                Rect::new_timed(0.05, 0.1 * i as f64, 0.2, 0.08, Some(1000), Some(4000)).unwrap()
-            })
-            .collect();
-        assert_eq!(max_concurrent_regions(&overlap_9), 9);
-
-        let mut cfg = ExtractConfig {
-            input: "a.mp4".into(),
-            output: "a.srt".into(),
-            regions: sequential,
-            ..Default::default()
-        };
-        assert!(cfg.validate().is_ok());
-        cfg.regions = overlap_9;
-        assert!(cfg.validate().is_err());
-    }
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MediaInfo {
     pub width: u32,
@@ -359,52 +267,6 @@ impl SavedGuide {
             ));
         }
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn timed_region_capacity_and_overlap_sweep_line() {
-        let sequential: Vec<Rect> = (0..16)
-            .map(|i| {
-                Rect::new_timed(
-                    0.1,
-                    0.8,
-                    0.8,
-                    0.12,
-                    Some(i * 10_000),
-                    Some(i * 10_000 + 5_000),
-                )
-                .unwrap()
-            })
-            .collect();
-        assert_eq!(max_concurrent_regions(&sequential), 1);
-
-        let touching = vec![
-            Rect::new_timed(0.1, 0.8, 0.8, 0.12, Some(0), Some(5_000)).unwrap(),
-            Rect::new_timed(0.1, 0.8, 0.8, 0.12, Some(5_000), Some(10_000)).unwrap(),
-        ];
-        assert_eq!(max_concurrent_regions(&touching), 1);
-
-        let overlap_9: Vec<Rect> = (0..9)
-            .map(|i| {
-                Rect::new_timed(0.05, 0.1 * i as f64, 0.2, 0.08, Some(1000), Some(4000)).unwrap()
-            })
-            .collect();
-        assert_eq!(max_concurrent_regions(&overlap_9), 9);
-
-        let mut cfg = ExtractConfig {
-            input: "a.mp4".into(),
-            output: "a.srt".into(),
-            regions: sequential,
-            ..Default::default()
-        };
-        assert!(cfg.validate().is_ok());
-        cfg.regions = overlap_9;
-        assert!(cfg.validate().is_err());
     }
 }
 

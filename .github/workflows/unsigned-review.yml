@@ -149,7 +149,7 @@ jobs:
           $guardArgs = @('build','--locked','--release','-p','nvsf-cli','-p','xtask')
           & $env:CI_XTASK ci-guard --name pr-cli --wall-seconds 1800 --idle-seconds 360 --executable cargo -- @guardArgs
           if ($LASTEXITCODE -ne 0) { throw 'CLI release build failed' }
-          if ($LASTEXITCODE -ne 0) { throw 'Pinned Trunk installation failed' }
+          if ($LASTEXITCODE -ne 0) { throw 'Production Next.js frontend build failed' }
           "$env:GITHUB_WORKSPACE/.ci-work/tools/bin" >> $env:GITHUB_PATH
       - name: Native Windows ARM frontend helpers
         if: matrix.id == 'windows-arm64'
