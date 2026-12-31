@@ -557,7 +557,7 @@ pub fn verify(driver: &Driver, output: &Path) -> Result<()> {
         output.join("ocr-timeline.json"),
         serde_json::to_vec_pretty(&json!({
             "schema":1,"source_sha":std::env::var("GITHUB_SHA")?,"target":std::env::var("NVSF_TARGET_ID")?,
-            "delivery":"programmatic DOM activation and mouse/keyboard events on real Leptos controls",
+            "delivery":"programmatic DOM activation and mouse/keyboard events on real Next.js controls",
             "ruler":ruler,"split_at_ms":split_at,"trim":{"gesture":trimmed_drag,"before":before_trim,"after":trimmed},
             "move":{"gesture":moved_drag,"after":moved},"cancel":cancelled_drag,"selection_key":selection_key,
             "zoom":zoom,"home":home,"disjoint_marks":marks,"snap_after_click":snap,

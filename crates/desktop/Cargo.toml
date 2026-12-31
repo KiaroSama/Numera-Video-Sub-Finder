@@ -32,6 +32,16 @@ tauri-plugin-webdriver = { git = "https://github.com/Choochmeque/tauri-plugin-we
 
 [target.'cfg(windows)'.dependencies]
 nvsf-app = { workspace = true, features = ["directml"] }
+wgpu = { version = "=31.0.1", default-features = false, features = ["std", "wgsl", "dx12"] }
+raw-window-handle = "=0.6.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+wgpu = { version = "=31.0.1", default-features = false, features = ["std", "wgsl", "vulkan"] }
+raw-window-handle = "=0.6.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+wgpu = { version = "=31.0.1", default-features = false, features = ["std", "wgsl", "metal"] }
+raw-window-handle = "=0.6.2"
 
 [dev-dependencies]
 tempfile.workspace = true

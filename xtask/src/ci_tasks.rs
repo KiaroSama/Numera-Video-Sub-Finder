@@ -1,13 +1,11 @@
 //! Hosted CI subcommands ported from stage-one PowerShell helpers into Rust.
 
-use flate2::read::GzDecoder;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashSet,
     error::Error,
-    fs::{File, OpenOptions},
-    io::{Read, Write},
+    fs::File,
+    io::Read,
     path::Path,
     process::{Command, Stdio},
     time::{Duration, Instant},
@@ -169,17 +167,6 @@ pub fn ci_tests(target_id: &str) -> Result<()> {
             ],
         ),
         (
-            "ui",
-            &[
-                "test",
-                "--locked",
-                "-p",
-                "nvsf-ui",
-                "--",
-                "--test-threads=2",
-            ],
-        ),
-        (
             "cli",
             &[
                 "test",
@@ -304,51 +291,6 @@ pub fn virtual_desktop(executable: &Path, arguments_json: &str) -> Result<()> {
     run_result
 }
 
-pub(crate) fn check_arm64_pe(bytes: &[u8]) -> Result<()> {
-    if bytes.len() < 64 || u16::from_le_bytes([bytes[0], bytes[1]]) != 0x5A4D {
-        return Err("Frontend tool has no PE header.".into());
-    }
-    let offset = u32::from_le_bytes([bytes[0x3C], bytes[0x3D], bytes[0x3E], bytes[0x3F]]) as usize;
-    if offset > bytes.len().saturating_sub(6) {
-        return Err("Frontend tool PE header is truncated.".into());
-    }
-    let sig = u32::from_le_bytes([
-        bytes[offset],
-        bytes[offset + 1],
-        bytes[offset + 2],
-        bytes[offset + 3],
-    ]);
-    let machine = u16::from_le_bytes([bytes[offset + 4], bytes[offset + 5]]);
-    if sig != 0x0000_4550 || machine != 0xAA64 {
-        return Err("Frontend tool is not native ARM64.".into());
-    }
-    Ok(())
-}
-
-pub(crate) fn is_allowed_binaryen_path(name: &str) -> bool {
-    if name.contains("..") {
-        return false;
-    }
-    if name == "binaryen-version_133" {
-        return true;
-    }
-    let Some(rest) = name.strip_prefix("binaryen-version_133/") else {
-        return false;
-    };
-    if matches!(rest, "bin" | "include" | "lib") {
-        return true;
-    }
-    for prefix in ["bin/", "include/", "lib/"] {
-        if let Some(leaf) = rest.strip_prefix(prefix) {
-            return !leaf.is_empty()
-                && leaf
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'));
-        }
-    }
-    false
-}
-
 pub(crate) fn sha256_hex(path: &Path) -> Result<(u64, String)> {
     let mut file = File::open(path)?;
     let mut hasher = Sha256::new();
@@ -370,223 +312,6 @@ pub(crate) fn sha256_hex(path: &Path) -> Result<(u64, String)> {
     Ok((total, digest))
 }
 
-pub fn frontend_tools() -> Result<()> {
-    if std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true")
-        || std::env::var("RUNNER_ENVIRONMENT").as_deref() != Ok("github-hosted")
-    {
-        return Err("Frontend tool provisioning is restricted to GitHub-hosted Actions.".into());
-    }
-    if !cfg!(all(target_os = "windows", target_arch = "aarch64")) {
-        return Err("This tool admission requires native Windows ARM64.".into());
-    }
-
-    let root = std::env::current_dir()?;
-    let tools = root.join(".ci-work/tools");
-    let bin = tools.join("bin");
-    let stage = tools.join(format!("frontend-{}", std::process::id()));
-    std::fs::create_dir_all(&stage)?;
-    std::fs::create_dir_all(&bin)?;
-
-    let tools_str = tools.to_str().ok_or("Non-UTF-8 tools path")?;
-    invoke_guard(
-        "wasm-bindgen-install",
-        1200,
-        180,
-        "cargo",
-        &[
-            "install",
-            "wasm-bindgen-cli",
-            "--version",
-            "0.2.130",
-            "--locked",
-            "--bin",
-            "wasm-bindgen",
-            "--root",
-            tools_str,
-        ],
-        None,
-    )
-    .map_err(|_| "Native wasm-bindgen provisioning failed.")?;
-
-    let bindgen = bin.join("wasm-bindgen.exe");
-    check_arm64_pe(&std::fs::read(&bindgen)?)?;
-    let bindgen_ver = stage.join("bindgen-version.txt");
-    invoke_guard(
-        "wasm-bindgen-version",
-        15,
-        5,
-        bindgen.to_str().ok_or("Non-UTF-8 bindgen path")?,
-        &["--version"],
-        Some(&bindgen_ver),
-    )?;
-    if std::fs::read_to_string(&bindgen_ver)?.trim() != "wasm-bindgen 0.2.130" {
-        return Err("Native wasm-bindgen version mismatch.".into());
-    }
-
-    let archive = stage.join("binaryen.tar.gz");
-    let archive_str = archive.to_str().ok_or("Non-UTF-8 archive path")?;
-    invoke_guard(
-        "binaryen-download",
-        210,
-        60,
-        "curl",
-        &[
-            "--fail",
-            "--location",
-            "--proto",
-            "=https",
-            "--proto-redir",
-            "=https",
-            "--connect-timeout",
-            "15",
-            "--max-time",
-            "180",
-            "--output",
-            archive_str,
-            "https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-arm64-windows.tar.gz",
-        ],
-        None,
-    )?;
-    let (arc_len, arc_sha) = sha256_hex(&archive)?;
-    if arc_len != 109_735_160
-        || arc_sha != "492a8e1847a0be1554bb9a7f384227981d60bc013aedc02d8ba1372c3943178c"
-    {
-        return Err("Native Binaryen archive identity mismatch.".into());
-    }
-
-    let output = bin.join("wasm-opt.exe");
-    if output.exists() {
-        return Err("Refusing to replace an existing optimizer.".into());
-    }
-    let mut tar = tar::Archive::new(GzDecoder::new(File::open(&archive)?));
-    let mut seen = HashSet::new();
-    let mut count = 0_usize;
-    let mut total = 0_u64;
-    let deadline = Instant::now() + Duration::from_secs(60);
-    let mut buf = vec![0_u8; 65536];
-
-    for item in tar.entries()? {
-        let mut entry = item?;
-        count += 1;
-        let raw_path = entry.path()?.to_string_lossy().into_owned();
-        let name = raw_path.trim_end_matches('/').to_owned();
-        if Instant::now() >= deadline
-            || count > 32
-            || !seen.insert(name.clone())
-            || !is_allowed_binaryen_path(&name)
-        {
-            return Err("Unexpected Binaryen archive path, count or deadline.".into());
-        }
-        let kind = entry.header().entry_type();
-        let declared = entry.size();
-        if kind.is_dir() {
-            if declared != 0 {
-                return Err("Binaryen directory contains data.".into());
-            }
-            continue;
-        }
-        if !kind.is_file() || !(1..=536_870_912).contains(&declared) {
-            return Err(
-                "Binaryen archive contains a link, special file or oversized entry.".into(),
-            );
-        }
-        total = total.saturating_add(declared);
-        if total > 700_000_000 {
-            return Err("Binaryen archive exceeds its uncompressed byte budget.".into());
-        }
-        let mut dest = if name == "binaryen-version_133/bin/wasm-opt.exe" {
-            Some(
-                OpenOptions::new()
-                    .create_new(true)
-                    .write(true)
-                    .open(&output)?,
-            )
-        } else {
-            None
-        };
-        let mut received = 0_u64;
-        loop {
-            let n = entry.read(&mut buf)?;
-            if n == 0 {
-                break;
-            }
-            if Instant::now() >= deadline {
-                return Err("Binaryen inspection exceeded deadline.".into());
-            }
-            received += n as u64;
-            if received > declared {
-                return Err("Binaryen entry exceeds its declared size.".into());
-            }
-            if let Some(ref mut f) = dest {
-                f.write_all(&buf[..n])?;
-            }
-        }
-        if received != declared {
-            return Err("Truncated Binaryen entry.".into());
-        }
-        if let Some(mut f) = dest {
-            f.flush()?;
-            f.sync_all()?;
-        }
-    }
-
-    let (opt_len, opt_sha) = sha256_hex(&output)?;
-    if count != 21
-        || opt_len != 11_148_288
-        || opt_sha != "d6c01791133b2eded195b6461e9393de02a9bc36bdc3379918870780ca1c6a4d"
-    {
-        return Err("Native optimizer inventory or bytes mismatch.".into());
-    }
-    check_arm64_pe(&std::fs::read(&output)?)?;
-    let opt_ver = stage.join("optimizer-version.txt");
-    invoke_guard(
-        "binaryen-version",
-        15,
-        5,
-        output.to_str().ok_or("Non-UTF-8 wasm-opt path")?,
-        &["--version"],
-        Some(&opt_ver),
-    )?;
-    let ver_txt = std::fs::read_to_string(&opt_ver)?;
-    let ver_trimmed = ver_txt.trim();
-    if ver_trimmed != "wasm-opt version 133" && !ver_trimmed.starts_with("wasm-opt version 133 ") {
-        return Err("Native Binaryen version mismatch.".into());
-    }
-
-    let license = stage.join("BINARYEN-LICENSE.txt");
-    let license_str = license.to_str().ok_or("Non-UTF-8 license path")?;
-    invoke_guard(
-        "binaryen-license",
-        45,
-        15,
-        "curl",
-        &[
-            "--fail",
-            "--proto",
-            "=https",
-            "--connect-timeout",
-            "10",
-            "--max-time",
-            "30",
-            "--output",
-            license_str,
-            "https://raw.githubusercontent.com/WebAssembly/binaryen/fba5005a132d85d578be5bd010e0487ed8e2ce3e/LICENSE",
-        ],
-        None,
-    )?;
-    let (lic_len, lic_sha) = sha256_hex(&license)?;
-    if lic_len != 11_535
-        || lic_sha != "64c0d02491e16eced74826440ecd2bcf7722d37fa586faf457b2494293afbffe"
-    {
-        return Err("Binaryen notice identity mismatch.".into());
-    }
-
-    let gh_path = std::env::var("GITHUB_PATH")?;
-    let mut path_file = OpenOptions::new().create(true).append(true).open(gh_path)?;
-    writeln!(path_file, "{}", bin.display())?;
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -597,27 +322,5 @@ mod tests {
         assert_eq!(parse_suite_output("sample", sample).expect("ok"), 3);
         let bad = "test result: ok. 2 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.01s\n";
         assert!(parse_suite_output("sample", bad).is_err());
-    }
-
-    #[test]
-    fn binaryen_archive_allowlist_and_arm64_pe_header() {
-        assert!(is_allowed_binaryen_path("binaryen-version_133"));
-        assert!(is_allowed_binaryen_path(
-            "binaryen-version_133/bin/wasm-opt.exe"
-        ));
-        assert!(!is_allowed_binaryen_path(
-            "binaryen-version_133/bin/../wasm-opt.exe"
-        ));
-        assert!(!is_allowed_binaryen_path("other/wasm-opt.exe"));
-
-        let mut pe = vec![0_u8; 128];
-        pe[0] = b'M';
-        pe[1] = b'Z';
-        pe[0x3C] = 64;
-        pe[64..68].copy_from_slice(&0x0000_4550_u32.to_le_bytes());
-        pe[68..70].copy_from_slice(&0xAA64_u16.to_le_bytes());
-        assert!(check_arm64_pe(&pe).is_ok());
-        pe[68..70].copy_from_slice(&0x8664_u16.to_le_bytes());
-        assert!(check_arm64_pe(&pe).is_err());
     }
 }

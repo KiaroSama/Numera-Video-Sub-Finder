@@ -39,9 +39,14 @@ fn validate_extract_fields(
     if !["accurate", "balanced", "fast"].contains(&quality) {
         return Err(invalid("quality must be accurate, balanced or fast"));
     }
-    if threads == 0 || threads > 16 || roi.len() > 8 || exclude.len() > 32 {
+    if threads == 0 || threads > 16 || roi.len() > nvsf_core::MAX_REGIONS || exclude.len() > 32 {
         return Err(invalid(
-            "threads must be 1..=16, roi at most 8, exclude at most 32",
+            "threads must be 1..=16, roi at most 256, exclude at most 32",
+        ));
+    }
+    if nvsf_core::max_concurrent_regions(roi) > nvsf_core::MAX_CONCURRENT_REGIONS {
+        return Err(invalid(
+            "at most 8 subtitle regions may overlap at the same timestamp",
         ));
     }
     if end_ms.is_some_and(|end| end <= start_ms)

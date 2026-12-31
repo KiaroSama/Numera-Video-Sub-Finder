@@ -43,6 +43,7 @@ mod state;
 mod update_tests;
 mod updates;
 mod visual_retry;
+mod wgpu_stage;
 
 use state::Host;
 use tauri::{Emitter, Manager};
@@ -511,6 +512,10 @@ fn main() {
                 if let Some(host) = app.try_state::<Host>() {
                     enforce_frameless_chrome(&window, host.inner());
                 }
+                let stage = wgpu_stage::WgpuStage::attach(&window, &setup_log);
+                let _ = app.manage(stage);
+            } else {
+                let _ = app.manage(wgpu_stage::WgpuStage::disabled("no-main-window"));
             }
             Ok(())
         })
@@ -583,6 +588,10 @@ fn main() {
             jobs::doctor,
             runtime_manager::repair_runtimes,
             log_graphics_renderer,
+            wgpu_stage::wgpu_status,
+            wgpu_stage::sync_wgpu_viewport,
+            wgpu_stage::clear_wgpu_frame,
+            preview_transport::preview_transport_wgpu,
             recognition::suggest_regions,
             recognition::recognize_cue,
             recognition::cue_evidence,
@@ -662,7 +671,28 @@ fn main() {
                 }
                 _ => {}
             },
+            tauri::RunEvent::WindowEvent {
+                label,
+                event: tauri::WindowEvent::Resized(size),
+                ..
+            } if label == "main" => {
+                if let Some(stage) = app.try_state::<wgpu_stage::WgpuStage>() {
+                    stage.resize(size.width, size.height);
+                }
+            }
+            tauri::RunEvent::WindowEvent {
+                label,
+                event: tauri::WindowEvent::Destroyed,
+                ..
+            } if label == "main" => {
+                if let Some(stage) = app.try_state::<wgpu_stage::WgpuStage>() {
+                    stage.shutdown();
+                }
+            }
             tauri::RunEvent::Exit => {
+                if let Some(stage) = app.try_state::<wgpu_stage::WgpuStage>() {
+                    stage.shutdown();
+                }
                 if let Some(host) = app.try_state::<Host>() {
                     host.inner()
                         .0

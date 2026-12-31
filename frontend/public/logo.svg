@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="title">
+<title id="title">Numera Video Sub Finder</title>
+<rect id="background" width="1024" height="1024" rx="224" fill="#FFC6AC"/>
+<g id="symbol" transform="translate(512 512) scale(0.6963350785) translate(-625 -625)">
+<defs>
+    <linearGradient id="left" gradientUnits="userSpaceOnUse" x1="394" y1="510" x2="162" y2="692">
+      <stop stop-color="#880304"/>
+      <stop offset=".56" stop-color="#D9070E"/>
+      <stop offset="1" stop-color="#FA1717"/>
+    </linearGradient>
+    <linearGradient id="right" gradientUnits="userSpaceOnUse" x1="810" y1="682" x2="1010" y2="530">
+      <stop stop-color="#940304"/>
+      <stop offset=".6" stop-color="#DA090D"/>
+      <stop offset="1" stop-color="#FA1816"/>
+    </linearGradient>
+    <linearGradient id="ribbon" gradientUnits="userSpaceOnUse" x1="445" y1="202" x2="683" y2="869">
+      <stop stop-color="#FF392A"/>
+      <stop offset=".25" stop-color="#FA1716"/>
+      <stop offset=".79" stop-color="#ED050D"/>
+      <stop offset="1" stop-color="#D7060B"/>
+    </linearGradient>
+    <linearGradient id="lip" x1="0" y1="0" x2="1" y2="0">
+      <stop stop-color="#FF583C"/>
+      <stop offset="1" stop-color="#FF9270"/>
+    </linearGradient>
+  </defs>
+  <rect id="video-frame" x="110" y="222" width="1030" height="701" rx="136" fill="none" stroke="#D80C13" stroke-width="32"/>
+  <path id="scanner" fill="none" stroke="#F61A17" stroke-width="56" stroke-linecap="round" d="M258 106H144a64 64 0 0 0-64 64v92M992 106h114a64 64 0 0 1 64 64v92M258 1144H144a64 64 0 0 1-64-64v-92M992 1144h114a64 64 0 0 0 64-64v-92"/>
+  <path fill="url(#left)" d="M246 350 440 465V884Q440 892 432 892H254Q246 892 246 884Z"/>
+  <path fill="url(#right)" d="M750 660V304Q750 284 767 295L911 390Q924 398.5 924 414V820Z"/>
+  <path fill="url(#ribbon)" d="M246 206H460Q467 206 472 213L924 820V892H681Q670 892 663 883L246 350Z"/>
+  <path fill="url(#lip)" d="M246 206H460Q467 206 472 213L511 265.37Z"/>
+  <path fill="#B5000B" d="M663 883Q790 838 924 820V892H681Q670 892 663 883Z"/>
+  <path id="play" fill="#F61A17" d="M968 489C968 473 983 466 996 476L1096 552Q1112 565 1096 578L996 654C983 664 968 657 968 641Z"/>
+  <g id="subtitles" fill="#F61A17">
+    <rect x="274" y="954" width="702" height="50" rx="25"/>
+    <rect x="380" y="1046" width="490" height="50" rx="25"/>
+  </g>
+
+</g>
+</svg>

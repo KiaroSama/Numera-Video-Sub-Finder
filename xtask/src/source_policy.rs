@@ -28,7 +28,8 @@ const FORBIDDEN_FILES: &[&str] = &[
 ];
 
 const TEXT_EXTS: &[&str] = &[
-    "rs", "toml", "lock", "json", "yml", "yaml", "ps1", "md", "html", "css", "cmake", "wxs",
+    "rs", "toml", "lock", "json", "yml", "yaml", "ps1", "md", "html", "css", "ts", "tsx", "mjs",
+    "cmake", "wxs",
 ];
 
 const TEXT_NAMES: &[&str] = &["LICENSE", ".gitignore", ".graphifyignore", ".gitattributes"];
@@ -261,7 +262,10 @@ pub fn verify() -> Result<(), Box<dyn Error>> {
             let bytes = std::fs::read(Path::new(file))?;
             let text = std::str::from_utf8(&bytes)
                 .map_err(|_| format!("Invalid UTF-8 in tracked text file: {file}"))?;
-            if file.ends_with(".rs") && text.split('\n').count() > 800 {
+            let is_owned_code = file.ends_with(".rs")
+                || (file.starts_with("frontend/src/")
+                    && (file.ends_with(".ts") || file.ends_with(".tsx") || file.ends_with(".css")));
+            if is_owned_code && text.split('\n').count() > 800 {
                 return Err(format!("Owned source exceeds file ceiling: {file}").into());
             }
             if has_secret_pattern(text) {
@@ -292,7 +296,6 @@ pub fn verify() -> Result<(), Box<dyn Error>> {
         ("crates/app", ".github/workflows/ci.yml", "native"),
         ("crates/media-native", ".github/workflows/ci.yml", "native"),
         ("crates/cli", ".github/workflows/ci.yml", "native"),
-        ("crates/ui", ".github/workflows/ci.yml", "native"),
         ("crates/desktop", ".github/workflows/ci.yml", "native"),
         ("crates/uninstaller", ".github/workflows/ci.yml", "native"),
         ("xtask", ".github/workflows/ci.yml", "native"),

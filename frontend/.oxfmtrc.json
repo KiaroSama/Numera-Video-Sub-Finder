@@ -1,0 +1,8 @@
+{
+  "ignorePatterns": ["out/**", ".next/**", "node_modules/**", "next-env.d.ts", "pnpm-lock.yaml"],
+  "printWidth": 100,
+  "semi": true,
+  "singleQuote": false,
+  "tabWidth": 2,
+  "trailingComma": "all"
+}

@@ -1,0 +1,659 @@
+"use client";
+
+import { Magnet, MousePointer2, Plus, RotateCcw, Scissors, Trash2 } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { useNativeInput } from "@/lib/nativeInput";
+import { formatTick, formatTimecode, parseTimecode } from "@/lib/timecode";
+import type { Rect, TimelineSegment } from "@/lib/types";
+import { usePreferencesStore } from "@/store/preferencesStore";
+import { useStudioStore } from "@/store/studioStore";
+
+interface SpatialLane {
+  id: string;
+  label: string;
+  items: Array<{ rect: Rect; index: number }>;
+}
+
+function groupIntoLanes(regions: Array<Rect>): Array<SpatialLane> {
+  const lanes: Array<SpatialLane> = [];
+  regions.forEach((rect, index) => {
+    const cy = rect.y + rect.height * 0.5;
+    const lane = lanes.find((l) => {
+      const sample = l.items[0]?.rect;
+      if (!sample) {
+        return false;
+      }
+      return Math.abs(sample.y + sample.height * 0.5 - cy) < 0.14;
+    });
+    if (lane) {
+      lane.items.push({ rect, index });
+    } else {
+      const posLabel =
+        cy >= 0.65
+          ? "Bottom"
+          : cy <= 0.32
+            ? "Top"
+            : rect.x < 0.3
+              ? "Left"
+              : rect.x > 0.65
+                ? "Right"
+                : "Mid";
+      lanes.push({
+        id: `lane-${lanes.length}`,
+        label: `R${lanes.length + 1} · ${posLabel}`,
+        items: [{ rect, index }],
+      });
+    }
+  });
+  return lanes;
+}
+
+interface TimelineEditorProps {
+  onSeek: (targetMs: number, step?: number) => void;
+}
+
+export function TimelineEditor({ onSeek }: TimelineEditorProps) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const trackAreaRef = useRef<HTMLDivElement>(null);
+  const zoomRef = useRef<HTMLInputElement>(null);
+  const startRef = useRef<HTMLInputElement>(null);
+  const endRef = useRef<HTMLInputElement>(null);
+  const selectionRef = useRef<HTMLSelectElement>(null);
+
+  const source = useStudioStore((s) => s.source);
+  const config = useStudioStore((s) => s.config);
+  const currentTimeMs = useStudioStore((s) => s.currentTimeMs);
+  const timelineZoom = useStudioStore((s) => s.timelineZoom);
+  const setTimelineZoom = useStudioStore((s) => s.setTimelineZoom);
+  const tool = useStudioStore((s) => s.tool);
+  const setTool = useStudioStore((s) => s.setTool);
+  const setTimeline = useStudioStore((s) => s.setTimeline);
+  const selectedSegment = useStudioStore((s) => s.selectedSegment);
+  const setSelectedSegment = useStudioStore((s) => s.setSelectedSegment);
+  const selected = useStudioStore((s) => s.selected);
+  const setSelected = useStudioStore((s) => s.setSelected);
+  const pushNotice = useStudioStore((s) => s.pushNotice);
+  const setError = useStudioStore((s) => s.setError);
+  const prefs = usePreferencesStore((s) => s.saved);
+  const savePrefs = usePreferencesStore((s) => s.save);
+
+  const [dragging, setDragging] = useState(false);
+  const [snapEnabled, setSnapEnabled] = useState(true);
+  const [zoomSlider, setZoomSlider] = useState(0);
+  const [rangeError, setRangeError] = useState<string | null>(null);
+  const dragBackupRef = useRef<Array<TimelineSegment> | null>(null);
+
+  const durationMs = Math.max(1000, source?.media.duration_ms ?? 60_000);
+  const activeZoom = 1 + (zoomSlider / 1000) * 15;
+  const trackWidthPct = Math.max(100, activeZoom * 100);
+  const lanes = useMemo(() => groupIntoLanes(config.regions), [config.regions]);
+  const activeSegIdx =
+    selectedSegment !== null && selectedSegment < config.timeline.length
+      ? selectedSegment
+      : config.timeline.length > 0
+        ? 0
+        : null;
+  const activeSeg = activeSegIdx !== null ? config.timeline[activeSegIdx] : null;
+
+  const tickCount = Math.min(48, Math.max(8, Math.round(12 * activeZoom)));
+  const ticks = useMemo(() => {
+    const step = durationMs / tickCount;
+    return Array.from({ length: tickCount + 1 }, (_, i) => Math.round(i * step));
+  }, [durationMs, tickCount]);
+
+  useNativeInput(zoomRef, (val) => {
+    const n = Math.max(0, Math.min(1000, Number(val) || 0));
+    setZoomSlider(n);
+    setTimelineZoom(1 + (n / 1000) * 15);
+  });
+
+  const validateAndApplyBound = (field: "start_ms" | "end_ms", raw: string) => {
+    if (activeSegIdx === null || !activeSeg) {
+      return;
+    }
+    const ms = parseTimecode(raw) ?? (/^\d+$/.test(raw.trim()) ? Number(raw.trim()) : null);
+    if (ms === null || !Number.isFinite(ms)) {
+      return;
+    }
+    const candidate: TimelineSegment = { ...activeSeg, [field]: ms };
+    const overlaps = config.timeline.some(
+      (s, i) =>
+        i !== activeSegIdx && candidate.start_ms < s.end_ms && candidate.end_ms > s.start_ms,
+    );
+    if (candidate.start_ms >= candidate.end_ms || overlaps) {
+      const msg = "Timeline segment bounds cannot overlap another segment.";
+      setRangeError(msg);
+      setError(msg);
+      return;
+    }
+    setRangeError(null);
+    setError(null);
+    const next = [...config.timeline];
+    next[activeSegIdx] = candidate;
+    setTimeline(next, true);
+  };
+
+  useNativeInput(startRef, (val) => validateAndApplyBound("start_ms", val));
+  useNativeInput(endRef, (val) => validateAndApplyBound("end_ms", val));
+  useNativeInput(selectionRef, (val) => {
+    const idx = Number(val);
+    if (Number.isInteger(idx) && idx >= 0 && idx < config.timeline.length) {
+      setSelectedSegment(idx);
+      const seg = config.timeline[idx];
+      if (seg) {
+        onSeek(seg.start_ms, 0);
+      }
+    }
+  });
+
+  const ratioToMs = (clientX: number): number => {
+    const el = trackAreaRef.current;
+    if (!el) {
+      return currentTimeMs;
+    }
+    const rect = el.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+    return Math.round(ratio * durationMs);
+  };
+
+  const addSegment = () => {
+    const start = Math.max(0, Math.min(durationMs - 100, config.start_ms));
+    const end =
+      config.end_ms !== null && config.end_ms > start
+        ? Math.min(durationMs, config.end_ms)
+        : durationMs;
+    const next: Array<TimelineSegment> = [
+      ...config.timeline,
+      { start_ms: start, end_ms: end, enabled: true, invert: false },
+    ];
+    setTimeline(next, true);
+    setSelectedSegment(next.length - 1);
+  };
+
+  const splitAt = (ms: number) => {
+    const segs = [...config.timeline];
+    const idx = segs.findIndex((s) => ms > s.start_ms && ms < s.end_ms);
+    if (idx >= 0) {
+      const target = segs[idx];
+      if (!target) {
+        return;
+      }
+      segs.splice(idx, 1, { ...target, end_ms: ms }, { ...target, start_ms: ms });
+      setTimeline(segs, true);
+      setSelectedSegment(idx + 1);
+      pushNotice(`Split OCR segment at ${formatTimecode(ms)}.`, "info");
+    } else if (segs.length === 0) {
+      setTimeline(
+        [
+          { start_ms: 0, end_ms: ms, enabled: true, invert: false },
+          { start_ms: ms, end_ms: durationMs, enabled: true, invert: false },
+        ],
+        true,
+      );
+      setSelectedSegment(1);
+    }
+  };
+
+  const startTrimOrMove = (
+    e: React.MouseEvent,
+    idx: number,
+    mode: "move" | "trim-start" | "trim-end",
+  ) => {
+    e.stopPropagation();
+    const origSeg = config.timeline[idx];
+    if (!origSeg) {
+      return;
+    }
+    dragBackupRef.current = config.timeline.map((s) => ({ ...s }));
+    setDragging(true);
+    setSelectedSegment(idx);
+    const startX = e.clientX;
+    const trackW = Math.max(1, trackAreaRef.current?.getBoundingClientRect().width ?? 1);
+    let cancelled = false;
+
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") {
+        cancelled = true;
+        if (dragBackupRef.current) {
+          setTimeline(dragBackupRef.current, false);
+        }
+        cleanup();
+      }
+    };
+    const onMove = (ev: MouseEvent) => {
+      if (cancelled) {
+        return;
+      }
+      const deltaMs = Math.round(((ev.clientX - startX) / trackW) * durationMs);
+      const next = [...(dragBackupRef.current ?? config.timeline)];
+      let seg = { ...origSeg };
+      if (mode === "trim-start") {
+        seg.start_ms = Math.max(0, Math.min(origSeg.end_ms - 100, origSeg.start_ms + deltaMs));
+      } else if (mode === "trim-end") {
+        seg.end_ms = Math.max(
+          origSeg.start_ms + 100,
+          Math.min(durationMs, origSeg.end_ms + deltaMs),
+        );
+      } else {
+        const len = origSeg.end_ms - origSeg.start_ms;
+        const shifted = Math.max(0, Math.min(durationMs - len, origSeg.start_ms + deltaMs));
+        seg = { ...origSeg, start_ms: shifted, end_ms: shifted + len };
+      }
+      next[idx] = seg;
+      setTimeline(next, false);
+    };
+    const cleanup = () => {
+      setDragging(false);
+      dragBackupRef.current = null;
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      window.removeEventListener("keydown", onKey);
+    };
+    const onUp = () => {
+      cleanup();
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+    window.addEventListener("keydown", onKey);
+  };
+
+  const ctiPct = Math.max(0, Math.min(100, (currentTimeMs / durationMs) * 100));
+
+  return (
+    <section
+      id="ocr-timeline-editor"
+      aria-label="Subtitle timeline"
+      style={{
+        background: "var(--tl-bg)",
+        borderColor: "var(--border)",
+      }}
+      className={`flex h-48 shrink-0 flex-col border-t text-xs ${dragging ? "dragging" : ""}`}
+    >
+      {/* Compact toolbar */}
+      <div
+        style={{ background: "var(--chrome)", borderColor: "var(--border)" }}
+        className="flex h-8 shrink-0 items-center justify-between gap-2 border-b px-2"
+      >
+        <div className="flex items-center gap-1">
+          <button
+            id="timeline-select-tool"
+            type="button"
+            aria-label="Timeline select tool"
+            aria-pressed={tool !== "razor"}
+            onClick={() => setTool("select")}
+            style={{
+              background: tool !== "razor" ? "var(--studio-soft)" : "transparent",
+              color: "var(--text)",
+            }}
+            className="rounded px-1.5 py-1 text-[11px]"
+          >
+            <MousePointer2 className="h-3.5 w-3.5" />
+          </button>
+          <button
+            id="timeline-razor-tool"
+            type="button"
+            aria-label="Timeline razor tool"
+            aria-pressed={tool === "razor"}
+            onClick={() => setTool("razor")}
+            style={{
+              background: tool === "razor" ? "var(--studio-soft)" : "transparent",
+              color: "var(--text)",
+            }}
+            className="rounded px-1.5 py-1 text-[11px]"
+          >
+            <Scissors className="h-3.5 w-3.5" />
+          </button>
+          <button
+            id="timeline-add"
+            type="button"
+            onClick={addSegment}
+            style={{ background: "var(--surface-2)", borderColor: "var(--border)" }}
+            className="flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px]"
+          >
+            <Plus className="h-3 w-3" />
+            <span>Add</span>
+          </button>
+          <button
+            id="timeline-split"
+            type="button"
+            onClick={() => splitAt(currentTimeMs)}
+            style={{ background: "var(--surface-2)", borderColor: "var(--border)" }}
+            className="rounded border px-1.5 py-0.5 text-[10px]"
+          >
+            Split
+          </button>
+          <button
+            id="timeline-snap"
+            type="button"
+            aria-pressed={snapEnabled}
+            onClick={() => {
+              const next = !snapEnabled;
+              setSnapEnabled(next);
+              savePrefs({ ...prefs, snap_to_guides: next }).catch(() => {});
+            }}
+            className="flex items-center gap-1 rounded border border-[var(--border)] px-1.5 py-0.5 text-[10px]"
+          >
+            <Magnet className="h-3 w-3" />
+            <span>Snap</span>
+          </button>
+          <button
+            id="timeline-reset"
+            type="button"
+            aria-label="Reset timeline"
+            onClick={() => {
+              setTimeline([], false);
+              setSelectedSegment(null);
+              setRangeError(null);
+              setError(null);
+              if (useStudioStore.getState().undoStack.length === 0) {
+                useStudioStore.getState().setDirty(false);
+              }
+            }}
+            className="rounded p-1 text-[var(--muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text-bright)]"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+          </button>
+          {activeSeg && (
+            <>
+              <select
+                id="timeline-selection"
+                ref={selectionRef}
+                value={String(activeSegIdx ?? 0)}
+                onChange={(e) => setSelectedSegment(Number(e.target.value))}
+                style={{
+                  background: "var(--input)",
+                  borderColor: "var(--border)",
+                  color: "var(--text)",
+                }}
+                className="h-6 rounded border px-1 text-[10px]"
+              >
+                {config.timeline.map((_, i) => (
+                  <option key={i} value={String(i)}>
+                    Seg {i + 1}
+                  </option>
+                ))}
+              </select>
+              <input
+                id="timeline-start"
+                ref={startRef}
+                type="text"
+                value={formatTimecode(activeSeg.start_ms)}
+                onChange={(e) => validateAndApplyBound("start_ms", e.target.value)}
+                style={{
+                  background: "var(--input)",
+                  borderColor: "var(--border)",
+                  color: "var(--text)",
+                }}
+                className="num-tabular h-6 w-[86px] rounded border px-1 text-[10px]"
+              />
+              <input
+                id="timeline-end"
+                ref={endRef}
+                type="text"
+                value={formatTimecode(activeSeg.end_ms)}
+                onChange={(e) => validateAndApplyBound("end_ms", e.target.value)}
+                style={{
+                  background: "var(--input)",
+                  borderColor: "var(--border)",
+                  color: "var(--text)",
+                }}
+                className="num-tabular h-6 w-[86px] rounded border px-1 text-[10px]"
+              />
+              <label className="flex items-center gap-1 text-[10px]">
+                <input
+                  id="timeline-enabled"
+                  type="checkbox"
+                  checked={activeSeg.enabled}
+                  onChange={(e) => {
+                    if (activeSegIdx === null) {
+                      return;
+                    }
+                    const next = [...config.timeline];
+                    next[activeSegIdx] = { ...activeSeg, enabled: e.target.checked };
+                    setTimeline(next, true);
+                  }}
+                />
+                <span>On</span>
+              </label>
+              <label className="flex items-center gap-1 text-[10px]">
+                <input
+                  id="timeline-invert"
+                  type="checkbox"
+                  checked={activeSeg.invert}
+                  onChange={(e) => {
+                    if (activeSegIdx === null) {
+                      return;
+                    }
+                    const next = [...config.timeline];
+                    next[activeSegIdx] = { ...activeSeg, invert: e.target.checked };
+                    setTimeline(next, true);
+                  }}
+                />
+                <span>Invert</span>
+              </label>
+              <button
+                type="button"
+                aria-label="Delete selected segment"
+                onClick={() => {
+                  if (activeSegIdx === null) {
+                    return;
+                  }
+                  setTimeline(
+                    config.timeline.filter((_, i) => i !== activeSegIdx),
+                    true,
+                  );
+                  setSelectedSegment(null);
+                }}
+                className="rounded p-1 text-[var(--muted)] hover:text-red-400"
+              >
+                <Trash2 className="h-3 w-3" />
+              </button>
+            </>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <span className="tl-timecode num-tabular text-[11px] font-medium text-[var(--text-bright)]">
+            {formatTimecode(currentTimeMs)}
+          </span>
+          <input
+            id="timeline-zoom"
+            ref={zoomRef}
+            type="range"
+            min={0}
+            max={1000}
+            value={zoomSlider}
+            aria-label="Timeline zoom"
+            onChange={(e) => {
+              const n = Number(e.target.value);
+              setZoomSlider(n);
+              setTimelineZoom(1 + (n / 1000) * 15);
+            }}
+            className="w-20 accent-[var(--studio)]"
+          />
+          <button
+            id="timeline-fit"
+            type="button"
+            onClick={() => {
+              setZoomSlider(0);
+              setTimelineZoom(1);
+              if (scrollRef.current) {
+                scrollRef.current.scrollLeft = 0;
+              }
+            }}
+            style={{ background: "var(--surface-2)", borderColor: "var(--border)" }}
+            className="num-tabular rounded border px-1.5 py-0.5 text-[10px]"
+          >
+            {activeZoom.toFixed(2)}×
+          </button>
+        </div>
+      </div>
+
+      {rangeError && (
+        <div role="alert" className="bg-red-900/60 px-3 py-0.5 text-[10px] text-red-100">
+          {rangeError}
+        </div>
+      )}
+
+      {/* Track headers + scrollable track canvas */}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <div
+          style={{ background: "var(--chrome)", borderColor: "var(--border)" }}
+          className="flex w-28 shrink-0 flex-col border-r text-[10px] text-[var(--muted)]"
+        >
+          <div className="h-6 border-b border-[var(--border)] px-2 pt-1 font-medium">Time</div>
+          <div className="flex h-9 items-center border-b border-[var(--border)] px-2 font-medium text-[var(--text)]">
+            OCR
+          </div>
+          {lanes.map((l) => (
+            <div
+              key={l.id}
+              className="flex h-8 items-center truncate border-b border-[var(--border)] px-2"
+            >
+              {l.label}
+            </div>
+          ))}
+        </div>
+
+        <div
+          id="timeline-scroll"
+          ref={scrollRef}
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key.toLowerCase() === "v") {
+              e.preventDefault();
+              e.stopPropagation();
+              setTool("select");
+            }
+          }}
+          className="relative flex-1 overflow-x-auto overflow-y-auto"
+        >
+          <div
+            ref={trackAreaRef}
+            style={{ width: `${trackWidthPct}%`, minWidth: "100%" }}
+            className="ocr-timeline-canvas relative min-h-full"
+            onMouseDown={(e) => {
+              if (e.button !== 0) {
+                return;
+              }
+              const ms = ratioToMs(e.clientX);
+              if (tool === "razor") {
+                splitAt(ms);
+              } else {
+                onSeek(ms, 0);
+              }
+            }}
+          >
+            <div
+              id="timeline-ruler"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === "Home") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onSeek(0, 0);
+                }
+              }}
+              style={{ borderColor: "var(--border)" }}
+              className="flex h-6 items-end justify-between border-b px-1"
+            >
+              {ticks.map((ms, i) => (
+                <div key={i} className="flex flex-col items-center">
+                  <span className="num-tabular text-[10px] leading-tight text-[var(--muted)]">
+                    {formatTick(ms, timelineZoom >= 4)}
+                  </span>
+                  <span className="h-1.5 w-px bg-[var(--strong-border)]" />
+                </div>
+              ))}
+            </div>
+
+            <div className="relative h-9 border-b border-[var(--border)]">
+              {config.timeline.map((seg, idx) => {
+                const left = (seg.start_ms / durationMs) * 100;
+                const width = Math.max(0.5, ((seg.end_ms - seg.start_ms) / durationMs) * 100);
+                const active = activeSegIdx === idx;
+                return (
+                  <div
+                    key={idx}
+                    onMouseDown={(e) => {
+                      if (tool === "razor") {
+                        e.stopPropagation();
+                        splitAt(ratioToMs(e.clientX));
+                        return;
+                      }
+                      startTrimOrMove(e, idx, "move");
+                    }}
+                    style={{
+                      left: `${left}%`,
+                      width: `${width}%`,
+                      background: !seg.enabled
+                        ? "var(--surface-2)"
+                        : seg.invert
+                          ? "#7c3aed"
+                          : "color-mix(in srgb, var(--studio) 48%, var(--surface))",
+                      borderColor: active ? "#fff" : "var(--studio)",
+                    }}
+                    className={`ocr-timeline-segment ocr-timeline-clip absolute inset-y-1.5 flex items-center rounded border px-1.5 text-[10px] font-medium text-white ${seg.invert ? "inverted" : ""} ${!seg.enabled ? "skipped" : ""}`}
+                  >
+                    <span
+                      onMouseDown={(e) => startTrimOrMove(e, idx, "trim-start")}
+                      className="ocr-trim-handle start absolute bottom-0 left-0 top-0 w-1.5 cursor-ew-resize"
+                    />
+                    <span className="truncate px-1">
+                      {!seg.enabled ? "Skip" : seg.invert ? "Invert" : "OCR"}
+                    </span>
+                    <span
+                      onMouseDown={(e) => startTrimOrMove(e, idx, "trim-end")}
+                      className="ocr-trim-handle end absolute bottom-0 right-0 top-0 w-1.5 cursor-ew-resize"
+                    />
+                  </div>
+                );
+              })}
+            </div>
+
+            {lanes.map((lane) => (
+              <div key={lane.id} className="relative h-8 border-b border-[var(--border)]">
+                {lane.items.map(({ rect, index }) => {
+                  const start = rect.start_ms ?? 0;
+                  const end = rect.end_ms ?? durationMs;
+                  const left = (start / durationMs) * 100;
+                  const width = Math.max(0.5, ((end - start) / durationMs) * 100);
+                  const active = selected?.kind === "region" && selected.index === index;
+                  return (
+                    <button
+                      key={index}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.stopPropagation();
+                        setSelected({ kind: "region", index });
+                        if (rect.start_ms !== undefined && rect.start_ms !== null) {
+                          onSeek(rect.start_ms, 0);
+                        }
+                      }}
+                      style={{
+                        left: `${left}%`,
+                        width: `${width}%`,
+                        background: active
+                          ? "var(--roi)"
+                          : "color-mix(in srgb, var(--roi) 35%, var(--surface))",
+                        borderColor: active ? "#fff" : "var(--roi)",
+                      }}
+                      className="num-tabular absolute inset-y-1 truncate rounded border px-1.5 text-left text-[10px] font-semibold text-white"
+                    >
+                      R{index + 1}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+
+            <div className="tl-playhead" style={{ left: `${ctiPct}%` }}>
+              <div className="tl-cti-cap" />
+              <div className="tl-cti-line" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

@@ -17,6 +17,7 @@ pub mod preview_daemon;
 pub mod providers;
 mod region_suggest;
 mod region_suggest_bands;
+mod region_suggest_timeline;
 pub mod regions;
 mod runtime_health;
 pub mod runtimes;

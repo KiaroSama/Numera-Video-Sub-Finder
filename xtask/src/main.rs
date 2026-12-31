@@ -249,7 +249,6 @@ enum Cmd {
         #[arg(long)]
         arguments_json: String,
     },
-    FrontendTools,
     CiCrt {
         #[arg(long)]
         mode: String,
@@ -465,7 +464,6 @@ fn run() -> Result<(), Box<dyn Error>> {
             executable,
             arguments_json,
         } => ci_tasks::virtual_desktop(&executable, &arguments_json),
-        Cmd::FrontendTools => ci_tasks::frontend_tools(),
         Cmd::CiCrt { mode, input, arch } => ci_crt::run(&mode, input.as_deref(), arch.as_deref()),
         Cmd::CiNotices {
             source,

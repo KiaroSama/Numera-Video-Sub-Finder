@@ -20,6 +20,68 @@ pub async fn preview_transport(
     .await
 }
 
+#[derive(serde::Serialize)]
+pub struct WgpuFrameReply {
+    pub time_ms: u64,
+    pub duration_ms: u64,
+    pub width: u32,
+    pub height: u32,
+    pub rendered: bool,
+}
+
+#[tauri::command]
+pub async fn preview_transport_wgpu(
+    host: tauri::State<'_, Host>,
+    stage: tauri::State<'_, crate::wgpu_stage::WgpuStage>,
+    token: String,
+    time_ms: u64,
+    step: i8,
+) -> Result<WgpuFrameReply> {
+    if !stage.is_active() {
+        return Err("wgpu stage is inactive".into());
+    }
+    if !matches!(step, -1..=2) {
+        return Err("Preview step must be -1, 0, 1 or 2".into());
+    }
+    if time_ms > 359_999_999_999 {
+        return Err("Invalid preview timestamp".into());
+    }
+    let stage = stage.inner().clone();
+    crate::files::with_source_preview(host.inner(), token, move |host, path| {
+        let mut pool = lock(&host.0.preview_daemon)?;
+        let cancel = &host.0.source_cancel;
+        if cancel.load(Ordering::Acquire) {
+            return Err("Preview was cancelled".into());
+        }
+        if pool.as_ref().is_none_or(|daemon| !daemon.matches(path)) {
+            pool.take();
+            *pool =
+                Some(PreviewDaemon::spawn(&host.0.paths, path).map_err(|error| error.to_string())?);
+        }
+        let result = pool
+            .as_mut()
+            .ok_or("Preview daemon unavailable")?
+            .request_raw_rgba(time_ms, step, cancel);
+        match result {
+            Ok((at_ms, duration_ms, width, height, rgba)) => {
+                let rendered = stage.present_rgba(width, height, &rgba);
+                Ok(WgpuFrameReply {
+                    time_ms: at_ms,
+                    duration_ms,
+                    width,
+                    height,
+                    rendered,
+                })
+            }
+            Err(error) => {
+                pool.take();
+                Err(error.to_string())
+            }
+        }
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn preview_thumbnail(
     host: tauri::State<'_, Host>,

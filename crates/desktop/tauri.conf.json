@@ -2,29 +2,30 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Numera Video Sub Finder",
   "mainBinaryName": "numera-video-sub-finder",
-  "version": "0.9.8",
+  "version": "1.0.0",
   "identifier": "com.numera.video-sub-finder",
   "build": {
-    "frontendDist": "../ui/dist"
+    "frontendDist": "../../frontend/out"
   },
   "app": {
     "withGlobalTauri": true,
     "windows": [
       {
         "label": "main",
-        "title": "Numera Video Sub Finder (v0.9.8)",
+        "title": "Numera Video Sub Finder (v1.0.0)",
         "width": 1440,
         "height": 900,
         "minWidth": 960,
         "minHeight": 640,
         "visible": false,
         "decorations": false,
+        "transparent": true,
         "dragDropEnabled": true,
         "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --force-high-performance-gpu --enable-gpu-rasterization --enable-zero-copy --ignore-gpu-blocklist"
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' http://nvsf-media.localhost https://nvsf-media.localhost nvsf-media: blob:; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'self'; frame-src 'none'",
+      "csp": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' http://nvsf-media.localhost https://nvsf-media.localhost nvsf-media: blob:; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'self'; frame-src 'none'",
       "capabilities": [
         "workspace"
       ]

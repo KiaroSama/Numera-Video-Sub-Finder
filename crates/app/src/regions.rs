@@ -92,6 +92,8 @@ fn proposals(moments: &[Vec<Rect>]) -> Result<Vec<Rect>> {
     Ok(result)
 }
 
+pub use crate::region_suggest::SuggestReport;
+
 pub fn suggest(paths: &Paths, input: &Path, language: &str) -> Result<Vec<Rect>> {
     crate::region_suggest::suggest_smart(paths, input, language, 0.0)
 }
@@ -103,6 +105,15 @@ pub fn suggest_with_rotation(
     rotation_deg: f64,
 ) -> Result<Vec<Rect>> {
     crate::region_suggest::suggest_smart(paths, input, language, rotation_deg)
+}
+
+pub fn suggest_detailed(
+    paths: &Paths,
+    input: &Path,
+    language: &str,
+    rotation_deg: f64,
+) -> Result<SuggestReport> {
+    crate::region_suggest::suggest_smart_detailed(paths, input, language, rotation_deg)
 }
 
 pub fn recognize_cue(

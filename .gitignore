@@ -20,7 +20,11 @@
 
 /target/
 /bin/
-/crates/ui/dist/
+/frontend/node_modules/
+/frontend/.next/
+/frontend/out/
+/frontend/next-env.d.ts
+/frontend/*.tsbuildinfo
 /crates/desktop/icons/
 /crates/desktop/gen/
 /dist/

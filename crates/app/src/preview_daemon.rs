@@ -24,9 +24,11 @@ mod diagnostics;
 const REQUEST: &[u8; 8] = b"NVSFPQ1\0";
 const PNG: &[u8; 8] = b"NVSFPRV1";
 const JPEG: &[u8; 8] = b"NVSFPRV2";
+const RAW_RGBA: &[u8; 8] = b"NVSFRGB1";
 const THUMBNAIL_STEP: i8 = 3;
+const RAW_STEP: i8 = 4;
 const ERROR: &[u8; 8] = b"NVSFERR1";
-const PAYLOAD_LIMIT: usize = 8 * 1024 * 1024;
+const PAYLOAD_LIMIT: usize = 16 * 1024 * 1024;
 const ERROR_LIMIT: usize = nvsf_core::media_abi::MAX_ERROR_BYTES;
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -38,8 +40,8 @@ struct Request {
 
 impl Request {
     fn new(time_ms: u64, step: i8, fast: bool) -> Result<Self> {
-        if !matches!(step, -1..=THUMBNAIL_STEP) {
-            return Err(fail("Preview step must be -1, 0, 1, 2 or 3"));
+        if !matches!(step, -1..=RAW_STEP) {
+            return Err(fail("Preview step must be -1, 0, 1, 2, 3 or 4"));
         }
         if time_ms > 359_999_999_999 {
             return Err(fail("Invalid preview timestamp"));
@@ -56,14 +58,19 @@ impl Request {
             THUMBNAIL_STEP => Some(70),
             2 => Some(78),
             0 if self.fast => Some(78),
+            -1 | 1 if self.fast => Some(84),
             _ => None,
         }
+    }
+
+    fn is_raw_rgba(self) -> bool {
+        self.step == RAW_STEP || (self.fast && self.step == 5)
     }
 
     fn max_width(self) -> u32 {
         if self.step == THUMBNAIL_STEP {
             240
-        } else if self.jpeg_quality().is_some() {
+        } else if self.is_raw_rgba() || self.jpeg_quality().is_some() {
             1280
         } else {
             0
@@ -79,7 +86,12 @@ impl Request {
         bytes
     }
 
+    #[cfg(test)]
     fn read(reader: &mut impl Read) -> Result<Option<Self>> {
+        Self::read_with_substep(reader).map(|opt| opt.map(|(req, _)| req))
+    }
+
+    fn read_with_substep(reader: &mut impl Read) -> Result<Option<(Self, i8)>> {
         let mut magic = [0; 8];
         if reader.read(&mut magic[..1])? == 0 {
             return Ok(None);
@@ -89,10 +101,21 @@ impl Request {
         reader.read_exact(&mut time)?;
         let mut flags = [0; 2];
         reader.read_exact(&mut flags)?;
-        if &magic != REQUEST || flags[1] > 1 {
+        let step = flags[0] as i8;
+        if &magic != REQUEST
+            || (step != RAW_STEP && flags[1] > 1)
+            || (step == RAW_STEP && flags[1] > 3)
+        {
             return Err(fail("Invalid preview request header"));
         }
-        Self::new(u64::from_le_bytes(time), flags[0] as i8, flags[1] == 1).map(Some)
+        let substep = if step == RAW_STEP {
+            flags[1] as i8 - 1
+        } else {
+            step
+        };
+        let fast = step != RAW_STEP && flags[1] == 1;
+        let req = Self::new(u64::from_le_bytes(time), step, fast)?;
+        Ok(Some((req, substep)))
     }
 }
 
@@ -122,6 +145,32 @@ impl Packet {
         [self.header.as_slice(), self.payload.as_slice()].concat()
     }
 
+    pub fn is_raw_rgba(&self) -> bool {
+        &self.header[..8] == RAW_RGBA
+    }
+
+    pub fn time_ms(&self) -> u64 {
+        let mut b = [0u8; 8];
+        b.copy_from_slice(&self.header[8..16]);
+        u64::from_le_bytes(b)
+    }
+
+    pub fn duration_ms(&self) -> u64 {
+        let mut b = [0u8; 8];
+        b.copy_from_slice(&self.header[16..24]);
+        u64::from_le_bytes(b)
+    }
+
+    pub fn payload(&self) -> &[u8] {
+        &self.payload
+    }
+
+    pub fn set_raw_header(&mut self, time_ms: u64, duration_ms: u64) {
+        self.header[..8].copy_from_slice(RAW_RGBA);
+        self.header[8..16].copy_from_slice(&time_ms.to_le_bytes());
+        self.header[16..].copy_from_slice(&duration_ms.to_le_bytes());
+    }
+
     fn write(&self, writer: &mut impl Write) -> Result<()> {
         writer.write_all(&self.header)?;
         writer.write_all(&(self.payload.len() as u32).to_le_bytes())?;
@@ -140,7 +189,7 @@ impl Packet {
                     String::from_utf8(message).map_err(|_| fail("Invalid preview error text"))?;
                 Err(fail(message))
             }
-            magic if magic == PNG || magic == JPEG => {
+            magic if magic == PNG || magic == JPEG || magic == RAW_RGBA => {
                 reader.read_exact(&mut header[8..])?;
                 Ok(Self {
                     header,
@@ -229,7 +278,9 @@ impl PreviewDaemon {
         cancel: &AtomicBool,
     ) -> Result<Packet> {
         let request = Request::new(time_ms, step, fast)?;
-        let expected_magic = if request.jpeg_quality().is_some() {
+        let expected_magic = if request.is_raw_rgba() {
+            RAW_RGBA
+        } else if request.jpeg_quality().is_some() {
             JPEG
         } else {
             PNG
@@ -269,6 +320,78 @@ impl PreviewDaemon {
     pub fn thumbnail(&mut self, time_ms: u64, cancel: &AtomicBool) -> Result<Packet> {
         self.request(time_ms, THUMBNAIL_STEP, false, cancel)
     }
+
+    /// Fetch a decoded frame as raw RGBA pixels (`width_u32 || height_u32 || rgba`)
+    /// for zero-encode GPU texture upload via `wgpu`.
+    pub fn request_raw_rgba(
+        &mut self,
+        time_ms: u64,
+        decode_step: i8,
+        cancel: &AtomicBool,
+    ) -> Result<(u64, u64, u32, u32, Vec<u8>)> {
+        if !matches!(decode_step, -1..=2) {
+            return Err(fail("Raw preview decode step must be -1, 0, 1 or 2"));
+        }
+        // Encode actual decode_step in the `fast` byte when using RAW_STEP: 0..=3 maps to -1..=2.
+        if time_ms > 359_999_999_999 {
+            return Err(fail("Invalid preview timestamp"));
+        }
+        if cancel.load(Ordering::Acquire) {
+            return Err(AppError::Cancelled);
+        }
+        let mut wire = [0u8; 18];
+        wire[..8].copy_from_slice(REQUEST);
+        wire[8..16].copy_from_slice(&time_ms.to_le_bytes());
+        wire[16] = RAW_STEP as u8;
+        wire[17] = (decode_step + 1) as u8;
+        self.child.request_pipe()?.write_all(&wire)?;
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let replies = self
+            .replies
+            .as_ref()
+            .ok_or_else(|| fail("Preview daemon has stopped"))?;
+        loop {
+            if cancel.load(Ordering::Acquire) {
+                return Err(AppError::Cancelled);
+            }
+            if Instant::now() >= deadline {
+                return Err(fail("Preview daemon did not reply within 60 seconds"));
+            }
+            match replies.recv_timeout(Duration::from_millis(5)) {
+                Ok(packet) => {
+                    let packet = packet?;
+                    if !packet.is_raw_rgba() || packet.payload.len() < 8 {
+                        return Err(fail("Preview daemon returned unexpected raw format"));
+                    }
+                    let w = u32::from_le_bytes([
+                        packet.payload[0],
+                        packet.payload[1],
+                        packet.payload[2],
+                        packet.payload[3],
+                    ]);
+                    let h = u32::from_le_bytes([
+                        packet.payload[4],
+                        packet.payload[5],
+                        packet.payload[6],
+                        packet.payload[7],
+                    ]);
+                    let rgba = packet.payload[8..].to_vec();
+                    let expected = (w as usize)
+                        .checked_mul(h as usize)
+                        .and_then(|px| px.checked_mul(4))
+                        .ok_or_else(|| fail("Raw frame dimensions overflow"))?;
+                    if rgba.len() != expected {
+                        return Err(fail("Raw frame byte length mismatch"));
+                    }
+                    return Ok((packet.time_ms(), packet.duration_ms(), w, h, rgba));
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err(fail("Preview daemon stopped without a reply"));
+                }
+            }
+        }
+    }
 }
 
 impl Drop for PreviewDaemon {
@@ -295,10 +418,12 @@ pub fn run(path: &Path, data_root: Option<&Path>) -> Result<()> {
         let mut session = MediaSession::open(&runtime, path)?;
         let mut packet = Packet::new(0, 0, false, Vec::new());
         let mut diagnostics = diagnostics::DecodeDiagnostics::default();
-        while let Some(request) = Request::read(&mut input)? {
+        while let Some((request, raw_substep)) = Request::read_with_substep(&mut input)? {
             // The native ABI keeps its existing seek modes; thumbnail scaling happens in the decoder.
             let step = if request.step == THUMBNAIL_STEP {
                 0
+            } else if request.step == RAW_STEP {
+                raw_substep
             } else {
                 request.step
             };
@@ -323,6 +448,10 @@ pub fn run(path: &Path, data_root: Option<&Path>) -> Result<()> {
 }
 
 fn encode_frame(frame: &DecodedFrame, request: Request, packet: &mut Packet) -> Result<()> {
+    if request.is_raw_rgba() {
+        packet.set_raw_header(frame.time_ms, frame.estimated_duration_ms);
+        return encode_raw_rgba(&frame.image, request.max_width(), &mut packet.payload);
+    }
     let jpeg_quality = request.jpeg_quality();
     packet.set_header(
         frame.time_ms,
@@ -335,6 +464,36 @@ fn encode_frame(frame: &DecodedFrame, request: Request, packet: &mut Packet) -> 
         jpeg_quality,
         &mut packet.payload,
     )
+}
+
+fn encode_raw_rgba(rgb: &RgbImage, max_width: u32, bytes: &mut Vec<u8>) -> Result<()> {
+    let resized;
+    let rgb = if max_width != 0 && rgb.width() > max_width {
+        let height =
+            (u64::from(rgb.height()) * u64::from(max_width) / u64::from(rgb.width())).max(1) as u32;
+        resized = image::imageops::resize(
+            rgb,
+            max_width,
+            height,
+            image::imageops::FilterType::Triangle,
+        );
+        &resized
+    } else {
+        rgb
+    };
+    let (w, h) = (rgb.width(), rgb.height());
+    let total = 8usize.saturating_add((w as usize).saturating_mul(h as usize).saturating_mul(4));
+    if total > PAYLOAD_LIMIT {
+        return Err(fail("Raw preview exceeds 16MiB IPC bound"));
+    }
+    bytes.clear();
+    bytes.reserve(total);
+    bytes.extend_from_slice(&w.to_le_bytes());
+    bytes.extend_from_slice(&h.to_le_bytes());
+    for px in rgb.as_raw().as_chunks::<3>().0 {
+        bytes.extend_from_slice(&[px[0], px[1], px[2], 255]);
+    }
+    Ok(())
 }
 
 fn encode(

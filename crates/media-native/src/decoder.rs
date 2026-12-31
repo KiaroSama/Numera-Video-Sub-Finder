@@ -13,10 +13,15 @@ use nvsf_core::{
     media_abi::{DecodeBackend, DecodeFallback, MediaDecodeCapabilities, MediaDecodeStatus},
 };
 use std::{
+    collections::VecDeque,
     ffi::OsStr,
     path::{Path, PathBuf},
     ptr,
 };
+
+const RING_MAX_FRAMES: usize = 180;
+const RING_MAX_BYTES: usize = 256 * 1024 * 1024;
+const BACKWARD_PREFILL_MS: u64 = 2500;
 
 pub struct DecodedFrame {
     pub image: RgbImage,
@@ -133,6 +138,12 @@ struct TimedFrame {
     duration: u64,
 }
 
+fn estimate_frame_bytes(raw: &Video) -> usize {
+    let w = raw.width() as usize;
+    let h = raw.height() as usize;
+    w.saturating_mul(h).saturating_mul(3) / 2
+}
+
 #[derive(Default)]
 struct PreviewFrames {
     current: Option<TimedFrame>,
@@ -201,6 +212,96 @@ impl PreviewFrames {
             return Err(fail("No frame at the requested presentation time"));
         }
         Ok(current)
+    }
+}
+
+/// Bounded chronological cache of recently decoded frames so holding Left/Right
+/// or scrubbing inside a GOP hits memory instantly without re-seeking FFmpeg.
+#[derive(Default)]
+struct FrameHistory {
+    ring: VecDeque<TimedFrame>,
+    bytes: usize,
+    eof: bool,
+}
+
+impl FrameHistory {
+    fn clear(&mut self) {
+        self.ring.clear();
+        self.bytes = 0;
+        self.eof = false;
+    }
+
+    fn push(&mut self, frame: &TimedFrame) {
+        if self.ring.iter().any(|existing| existing.at == frame.at) {
+            return;
+        }
+        let sz = estimate_frame_bytes(&frame.raw);
+        let copy = TimedFrame {
+            raw: frame.raw.clone(),
+            at: frame.at,
+            duration: frame.duration,
+        };
+        if self.ring.back().is_some_and(|back| copy.at < back.at) {
+            let pos = self.ring.partition_point(|existing| existing.at < copy.at);
+            self.ring.insert(pos, copy);
+        } else {
+            self.ring.push_back(copy);
+        }
+        self.bytes = self.bytes.saturating_add(sz);
+        while self.ring.len() > RING_MAX_FRAMES
+            || (self.ring.len() > 2 && self.bytes > RING_MAX_BYTES)
+        {
+            if let Some(evicted) = self.ring.pop_front() {
+                self.bytes = self
+                    .bytes
+                    .saturating_sub(estimate_frame_bytes(&evicted.raw));
+            }
+        }
+    }
+
+    fn covering_index(&self, target: u64) -> Option<usize> {
+        let first = self.ring.front()?;
+        let last = self.ring.back()?;
+        if target < first.at {
+            return None;
+        }
+        if target > last.at && !self.eof && target >= last.at.saturating_add(last.duration) {
+            return None;
+        }
+        let idx = self
+            .ring
+            .partition_point(|f| f.at <= target)
+            .checked_sub(1)?;
+        let f = &self.ring[idx];
+        if idx + 1 < self.ring.len() || self.eof || target < f.at.saturating_add(f.duration) {
+            Some(idx)
+        } else {
+            None
+        }
+    }
+
+    fn predecessor_index(&self, target: u64) -> Option<usize> {
+        let idx = self.ring.partition_point(|f| f.at < target);
+        if idx == 0 {
+            return None;
+        }
+        let cand = idx - 1;
+        let f = &self.ring[cand];
+        let next_starts = self
+            .ring
+            .get(cand + 1)
+            .map_or(f.at.saturating_add(f.duration), |n| n.at);
+        (next_starts >= target || self.eof).then_some(cand)
+    }
+
+    fn successor_index(&self, target: u64) -> Option<usize> {
+        let idx = self.ring.partition_point(|f| f.at <= target);
+        if idx >= self.ring.len() {
+            return None;
+        }
+        let prev_at = idx.checked_sub(1).map(|i| self.ring[i].at);
+        (prev_at.is_some_and(|p| p <= target) || self.ring[idx].at.saturating_sub(target) <= 250)
+            .then_some(idx)
     }
 }
 
@@ -406,6 +507,7 @@ pub struct Decoder {
     codec_sar: ffmpeg::Rational,
     draining: bool,
     preview_frames: PreviewFrames,
+    history: FrameHistory,
 }
 
 impl Decoder {
@@ -451,6 +553,7 @@ impl Decoder {
             codec_sar,
             draining: false,
             preview_frames: PreviewFrames::default(),
+            history: FrameHistory::default(),
         })
     }
 
@@ -503,6 +606,7 @@ impl Decoder {
         cpu.replay_frames = self.replay_frames;
         cpu.replay_last = last;
         cpu.preview_frames = std::mem::take(&mut self.preview_frames);
+        cpu.history.clear();
         cpu.status.fallback = Some(DecodeFallback::DecodeError);
         *self = cpu;
         Ok(())
@@ -521,6 +625,9 @@ impl Decoder {
         if let Some(frame) = &frame {
             self.replay_frames += 1;
             self.replay_last = Some((frame.at, frame.duration));
+            self.history.push(frame);
+        } else {
+            self.history.eof = true;
         }
         Ok(frame)
     }
@@ -608,24 +715,57 @@ impl Decoder {
     }
 
     pub fn preview(&mut self, target: u64, step: i8, max_width: u32) -> Result<DecodedFrame> {
-        if !matches!(step, -1..=2) {
-            return Err(fail("Preview step must be -1, 0, 1 or 2"));
+        if !matches!(step, -1..=3) {
+            return Err(fail("Preview step must be -1, 0, 1, 2 or 3"));
         }
-        let sequential = step == 2 && self.preview_frames.can_continue(target);
-        if !sequential
+        // Step 3: fast single-keyframe sample mode for `region_suggest`.
+        if step == 3 {
+            if self.origin.is_some() {
+                self.history.clear();
+                self.seek(target)?;
+            }
+            let frame = self
+                .next()?
+                .ok_or_else(|| fail("No frame at the requested presentation time"))?;
+            return self.rgb(&frame, max_width);
+        }
+        // Fast path: hit inside the bounded decoded GOP history buffer (zero seek, zero decode).
+        let hit = match step {
+            -1 => self.history.predecessor_index(target),
+            1 => self.history.successor_index(target),
+            _ => self.history.covering_index(target),
+        };
+        if let Some(idx) = hit {
+            let history = std::mem::take(&mut self.history);
+            let res = self.rgb(&history.ring[idx], max_width);
+            self.history = history;
+            return res;
+        }
+        let sequential_forward = matches!(step, 1 | 2) && self.preview_frames.can_continue(target);
+        if !sequential_forward
             && self.origin.is_some()
             && (target > 0
                 || self.preview_frames.current.is_some()
                 || self.preview_frames.ahead.is_some())
         {
+            // Clear history only on hard jumps outside the cached window.
+            let inside_window = self
+                .history
+                .ring
+                .front()
+                .zip(self.history.ring.back())
+                .is_some_and(|(a, b)| {
+                    target + BACKWARD_PREFILL_MS >= a.at && target <= b.at + BACKWARD_PREFILL_MS
+                });
+            if !inside_window {
+                self.history.clear();
+            }
             self.seek(if step < 0 {
-                target.saturating_sub(1)
+                target.saturating_sub(BACKWARD_PREFILL_MS)
             } else {
                 target
             })?;
         }
-        // Retain the covering frame and one future frame so playback does not display
-        // a future subtitle early or repeatedly seek inside a long source interval.
         let mut frames = std::mem::take(&mut self.preview_frames);
         let result = match frames.select(target, step, || self.next()) {
             Ok(frame) => self.rgb(frame, max_width),

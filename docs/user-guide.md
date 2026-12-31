@@ -1,6 +1,6 @@
 # Numera Video Sub Finder User Guide (0 to 100)
 
-This guide walks through every part of Numera Video Sub Finder v0.9.8, from installing the app and setting up GPU acceleration to drawing subtitle regions, editing the timeline, reviewing OCR output, exporting files, and automating batch jobs from the terminal.
+This guide walks through every part of Numera Video Sub Finder v1.0.0, from installing the app and setting up GPU acceleration to drawing subtitle regions, editing the timeline, reviewing OCR output, exporting files, and automating batch jobs from the terminal.
 
 ## 1. What the app does
 
@@ -25,7 +25,7 @@ Numera Video Sub Finder extracts burned-in (hardcoded) subtitles from video file
 - **Portable archive (`.zip`):** Extract anywhere and run `numera-video-sub-finder.exe` (GUI) or `Numera-Video-Sub-Finder-cli.exe` / `nvsf.cmd` (CLI).
 
 ### Linux
-- **AppImage:** Download `Numera.Video.Sub.Finder_0.9.8_amd64.AppImage` (or `aarch64`), run `chmod +x`, and launch. Built-in update info and matching `.zsync` files work with **AppImageUpdate** for delta updates.
+- **AppImage:** Download `Numera.Video.Sub.Finder_1.0.0_amd64.AppImage` (or `aarch64`), run `chmod +x`, and launch. Built-in update info and matching `.zsync` files work with **AppImageUpdate** for delta updates.
 - **Packages & tarball:** `.deb`, `.rpm`, and `.tar.gz` archives are published alongside checksums in `SHA256SUMS.txt`.
 
 ### Terminal command (`nvsf`)
@@ -108,3 +108,12 @@ nvsf export "project.nvsf" "output.srt" --format srt --region-export both
 - **Queue (`Ctrl+2`):** Add multiple videos or entire folders in the GUI or with `nvsf queue add`, `nvsf queue list`, and `nvsf queue clear`.
 - **Donate & links:** Open **Help → Donate** to copy any project wallet address or open the GitHub repository directly.
 - **Logs & support:** Open `data/logs/` next to the portable executable (or your app data directory for MSI/Linux installs) to inspect timestamped `[DESKTOP]`, `[DECODE]`, and `[JOB]` logs. Run `nvsf doctor` before filing an issue on GitHub.
+
+
+## What Changed in v1.0.0
+
+- **Next.js + TypeScript + Tauri v2 Desktop Studio:** Replaced the older WASM UI with a fast static-exported Next.js frontend styled with Tailwind CSS v4, self-hosted `Inter` and `Vazirmatn` fonts, unslashed tabular lining numerals for all timecodes and ruler ticks, and zero-overhead pointer dragging and scrubbing.
+- **Native `wgpu` Preview Surface (DX12 / Vulkan):** Decoded video frames render directly on the GPU inside the main executable (`Numera Video Sub Finder.exe`) beneath a transparent stage cutout. This removes PNG encode/decode bottlenecks during arrow-key stepping and enables native hardware overlay detection (including NVIDIA Overlay `Alt+Z`).
+- **Decoded GOP Ring Buffer:** Holding Left or Right arrow keys steps smoothly through a bounded 180-frame / 256 MiB cache without flushing FFmpeg.
+- **GPU Spatiotemporal Multi-Region Suggest:** `Suggest subtitle regions` uses one persistent hardware-accelerated decode session plus GPU ONNX detection and batched OCR verification, emitting timed `start_ms..end_ms` regions only during active subtitle intervals (merging brief pauses under 6 seconds and leaving subtitle-free scenes empty).
+- **UI Fixes:** Redesigned transport icons without overlapping digits, custom dropdowns that suppress hover tooltips while open, double-click zoom edits pre-filled with the live numeric percentage (never `fit`), solid Photoshop-style bottom-right sub-tool triangle on Hand Tool, bottom-center stage toasts that never cover metadata, and reliable Light/Dark theme switching.

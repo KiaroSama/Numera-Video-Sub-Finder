@@ -187,10 +187,15 @@ impl Operation {
                 Ok(())
             }
             (Self::Suggest { .. }, Response::Suggest(regions))
-                if !regions.is_empty() && regions.len() <= 32 =>
+                if !regions.is_empty() && regions.len() <= nvsf_core::MAX_REGIONS =>
             {
                 for region in regions {
                     region.validate()?;
+                }
+                if nvsf_core::max_concurrent_regions(regions) > nvsf_core::MAX_CONCURRENT_REGIONS {
+                    return Err(fail(
+                        "Suggested regions exceed maximum concurrent track count",
+                    ));
                 }
                 Ok(())
             }

@@ -67,7 +67,10 @@ fn discover_and_register() -> Vec<PathBuf> {
 
 #[cfg(not(windows))]
 fn has_linux_gpu_lib(dir: &Path) -> bool {
-    let Ok(rd) = std::fs::read_dir(dir) else {
+    let Ok(canon) = std::fs::canonicalize(dir) else {
+        return false;
+    };
+    let Ok(rd) = std::fs::read_dir(&canon) else {
         return false;
     };
     rd.filter_map(Result::ok).any(|e| {
