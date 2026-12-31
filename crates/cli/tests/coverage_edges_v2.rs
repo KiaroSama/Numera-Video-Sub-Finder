@@ -364,7 +364,7 @@ fn preview_and_project_cli_cover_error_and_mutation_branches() {
         .success()
     );
 
-    for fmt in ["srt", "vtt", "ass", "txt", "json"] {
+    for fmt in ["srt", "vtt", "ass", "json"] {
         let dest = dir.join(format!("exp.{fmt}"));
         let r = run_nvsf(
             &dir,

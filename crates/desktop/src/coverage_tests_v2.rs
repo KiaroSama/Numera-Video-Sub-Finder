@@ -96,9 +96,10 @@ fn preview_transport_wgpu_and_files_preview_fail_closed() {
         ))
         .is_err()
     );
-    assert!(
-        tauri::async_runtime::block_on(files::preview_initial_frame(host.clone(), token.clone()))
-            .is_err()
+    // Probe failure on non-media safely falls back to timestamp 0.
+    assert_eq!(
+        tauri::async_runtime::block_on(files::preview_initial_frame(host.clone(), token.clone())),
+        Ok(0)
     );
     // Lossless fallback path (fast = false) also fails closed on invalid media.
     assert!(
@@ -367,14 +368,18 @@ fn files_history_export_and_resume_helpers_cover_valid_and_tampered_paths() {
     .unwrap();
     assert!(declined.is_none());
 
-    // Resume checkpoint checks.
-    assert!(resume::check_checkpoint(&proj, &dir.path().join("missing.mp4")).is_err());
-    let real_src = dir.path().join("src.bin");
-    std::fs::write(&real_src, b"video-bytes").unwrap();
-    assert!(resume::check_checkpoint(&proj, &real_src).is_err());
-    let mut matching = proj.clone();
-    matching.source_hash = nvsf_app::storage::hash_file(&real_src).unwrap();
-    assert!(resume::check_checkpoint(&matching, &real_src).is_ok());
+    // Resume checkpoint checks: relative, completed, wrong path, and matching absolute path.
+    assert!(resume::check_checkpoint(&proj, &dir.path().join("missing.nvsf.json")).is_err());
+    let mut abs_proj = proj.clone();
+    abs_proj.config.input = dir.path().join("src.mp4").to_string_lossy().into();
+    let abs_out = dir.path().join("out.srt");
+    abs_proj.config.output = abs_out.to_string_lossy().into();
+    let expected_cp = abs_out.with_extension("nvsf.json");
+    assert!(resume::check_checkpoint(&abs_proj, &dir.path().join("other.nvsf.json")).is_err());
+    assert!(resume::check_checkpoint(&abs_proj, &expected_cp).is_ok());
+    let mut done_proj = abs_proj;
+    done_proj.completed = true;
+    assert!(resume::check_checkpoint(&done_proj, &expected_cp).is_err());
 
     let _ = Path::new("ok");
 }
