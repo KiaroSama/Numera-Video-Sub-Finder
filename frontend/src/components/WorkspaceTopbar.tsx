@@ -40,7 +40,7 @@ export function WorkspaceTopbar({ onOpenVideo, onSaveProject }: WorkspaceTopbarP
   return (
     <div
       style={{ background: "var(--chrome)", borderColor: "var(--border)" }}
-      className="topbar flex h-9 shrink-0 items-center justify-between gap-2 border-b px-3"
+      className="topbar flex h-9 w-full min-w-0 max-w-full shrink-0 items-center justify-between gap-2 overflow-hidden border-b px-3"
     >
       <h1 className="m-0 shrink-0 whitespace-nowrap text-xs font-semibold text-[var(--text-bright)]">
         {route}

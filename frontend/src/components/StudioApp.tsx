@@ -509,7 +509,7 @@ export function StudioApp() {
         background: wgpu.active && source && route === "Extract" ? "transparent" : "var(--bg)",
         color: "var(--text)",
       }}
-      className="app-shell flex h-screen w-screen flex-col overflow-hidden"
+      className="app-shell flex h-full w-full max-w-full flex-col overflow-hidden"
     >
       <a
         className="skip-link"
@@ -526,13 +526,15 @@ export function StudioApp() {
         onSuggestRegions={() => void handleSuggestRegions()}
       />
 
-      <div className={`shell flex min-h-0 flex-1 overflow-hidden ${focusMode ? "focus-mode" : ""}`}>
+      <div
+        className={`shell flex min-h-0 w-full min-w-0 max-w-full flex-1 overflow-hidden ${focusMode ? "focus-mode" : ""}`}
+      >
         <SidebarNav />
 
         <main
           id="main-content"
           tabIndex={-1}
-          className={`flex min-w-0 flex-1 flex-col overflow-hidden outline-none ${
+          className={`flex min-w-0 max-w-full flex-1 flex-col overflow-hidden outline-none ${
             wgpu.active && source && route === "Extract" ? "bg-transparent" : ""
           }`}
         >
@@ -558,7 +560,7 @@ export function StudioApp() {
           )}
 
           {route === "Extract" && (
-            <div className="extract-grid flex min-h-0 flex-1 overflow-hidden">
+            <div className="extract-grid flex min-h-0 w-full min-w-0 flex-1 overflow-hidden">
               <ToolDock />
               <div className="source-panel flex min-w-0 flex-1 flex-col overflow-hidden">
                 <VideoStage onOpenVideo={() => void handleOpenVideo()} onSeek={performSeek} />

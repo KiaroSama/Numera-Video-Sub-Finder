@@ -61,7 +61,7 @@ export function E2eFixtureControls({ onAdmitSource }: E2eFixtureControlsProps) {
   };
 
   return (
-    <section className="panel e2e-controls flex-nowrap overflow-hidden py-0.5">
+    <section className="panel e2e-controls min-w-0 max-w-full overflow-hidden py-0.5">
       <h2>CI fixture admission (test artifact only)</h2>
       <button
         id="e2e-load"

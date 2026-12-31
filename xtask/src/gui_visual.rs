@@ -243,7 +243,12 @@ pub fn layout(driver: &Driver, output: &Path) -> Result<()> {
                 "/window/rect",
                 json!({"width":width,"height":height}),
             )?;
-            driver.wait(&format!("return Math.abs(innerWidth-{prior_width})>20 && !!document.querySelector('.app-shell');"), 5)?;
+            driver.wait(
+                &format!(
+                    "const s=document.querySelector('.app-shell');return Math.abs(innerWidth-{prior_width})>20 && !!s && Math.abs(s.getBoundingClientRect().width-innerWidth)<=2;"
+                ),
+                5,
+            )?;
             if width == 1440 {
                 // Use the real separator handler to expose width lost to a wider sidebar.
                 driver.script("const e=document.querySelector('.stage-resizer-left');if(!e)throw new Error('Missing sidebar separator');e.dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true,cancelable:true}));return true;")?;

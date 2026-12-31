@@ -297,7 +297,8 @@ impl FrameHistory {
     fn successor_index(&self, target: u64) -> Option<usize> {
         let idx = self.ring.partition_point(|f| f.at <= target);
         if idx >= self.ring.len() {
-            return None;
+            return (self.eof && self.ring.back().is_some_and(|last| last.at <= target))
+                .then(|| self.ring.len() - 1);
         }
         let prev_at = idx.checked_sub(1).map(|i| self.ring[i].at);
         (prev_at.is_some_and(|p| p <= target) || self.ring[idx].at.saturating_sub(target) <= 250)
@@ -578,6 +579,7 @@ impl Decoder {
         self.clock = PresentationClock::new(self.origin, self.time_base)?;
         self.draining = false;
         self.preview_frames = PreviewFrames::default();
+        self.history.clear();
         self.replay_seek = Some(at);
         self.replay_frames = 0;
         self.replay_last = None;
@@ -755,18 +757,6 @@ impl Decoder {
                 || self.preview_frames.current.is_some()
                 || self.preview_frames.ahead.is_some())
         {
-            // Clear history only on hard jumps outside the cached window.
-            let inside_window = self
-                .history
-                .ring
-                .front()
-                .zip(self.history.ring.back())
-                .is_some_and(|(a, b)| {
-                    target + BACKWARD_PREFILL_MS >= a.at && target <= b.at + BACKWARD_PREFILL_MS
-                });
-            if !inside_window {
-                self.history.clear();
-            }
             self.seek(if step < 0 {
                 target.saturating_sub(BACKWARD_PREFILL_MS)
             } else {

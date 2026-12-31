@@ -96,12 +96,15 @@ export function VideoStage({ onOpenVideo, onSeek }: VideoStageProps) {
       setVpSize({ w: vp.clientWidth, h: vp.clientHeight });
     };
     measure();
+    window.addEventListener("resize", measure);
     if (typeof ResizeObserver === "function") {
       const ro = new ResizeObserver(measure);
       ro.observe(vp);
-      return () => ro.disconnect();
+      return () => {
+        ro.disconnect();
+        window.removeEventListener("resize", measure);
+      };
     }
-    window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
   }, []);
 
@@ -617,6 +620,8 @@ export function VideoStage({ onOpenVideo, onSeek }: VideoStageProps) {
                     "--frame-ratio": String(mediaAspect),
                     width: frameWidthCss,
                     height: frameHeightCss,
+                    maxWidth: previewZoom === "fit" ? "100%" : undefined,
+                    maxHeight: previewZoom === "fit" ? "100%" : undefined,
                     margin: "auto",
                     aspectRatio: String(mediaAspect),
                     transform:

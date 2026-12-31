@@ -219,3 +219,28 @@ fn frame_steps_remain_strictly_adjacent_and_covering_requests_reject_missing_fra
         );
     }
 }
+
+#[test]
+fn backward_step_after_forward_seek_decodes_predecessor_instead_of_stale_history()
+-> crate::Result<()> {
+    let path = std::env::temp_dir().join(format!("nvsf-seek-history-{}.y4m", std::process::id()));
+    let mut bytes = b"YUV4MPEG2 W4 H2 F10:1 Ip A1:1 C444\n".to_vec();
+    for index in 0..12u8 {
+        bytes.extend_from_slice(b"FRAME\n");
+        bytes.extend_from_slice(&[20 + index * 15; 8]);
+        bytes.extend_from_slice(&[128; 16]);
+    }
+    std::fs::write(&path, bytes).map_err(|error| crate::fail(error.to_string()))?;
+    let result = (|| {
+        let mut decoder = Decoder::open(&path)?;
+        assert_eq!(decoder.preview(0, 0, 0)?.time_ms, 0);
+        assert_eq!(decoder.preview(0, 1, 0)?.time_ms, 100);
+        assert_eq!(decoder.preview(100, 1, 0)?.time_ms, 200);
+        assert_eq!(decoder.preview(1000, 0, 0)?.time_ms, 1000);
+        assert_eq!(decoder.preview(1000, -1, 0)?.time_ms, 900);
+        assert_eq!(decoder.preview(900, 1, 0)?.time_ms, 1000);
+        Ok(())
+    })();
+    std::fs::remove_file(path).map_err(|error| crate::fail(error.to_string()))?;
+    result
+}
