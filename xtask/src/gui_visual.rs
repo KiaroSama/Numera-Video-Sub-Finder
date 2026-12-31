@@ -407,6 +407,14 @@ fn luminance(color: &str) -> Result<f64> {
             .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).map(f64::from))
             .into_iter()
             .collect::<std::result::Result<Vec<_>, _>>()?
+    } else if let Some(hex) = color
+        .strip_prefix('#')
+        .filter(|s| s.len() == 3 && s.is_ascii())
+    {
+        [0, 1, 2]
+            .map(|i| u8::from_str_radix(&hex[i..i + 1], 16).map(|n| f64::from(n * 17)))
+            .into_iter()
+            .collect::<std::result::Result<Vec<_>, _>>()?
     } else if let Some(rgb) = color.strip_prefix("rgb(").and_then(|s| s.strip_suffix(')')) {
         rgb.split(',')
             .map(|s| s.trim().parse::<f64>())
@@ -438,6 +446,7 @@ mod tests {
     #[test]
     fn contrast_uses_independent_wcag_black_white_reference() {
         assert!((contrast(&json!("#ffffff"), &json!("rgb(0, 0, 0)")).unwrap() - 21.0).abs() < 1e-9);
+        assert!((contrast(&json!("#fff"), &json!("rgb(0, 0, 0)")).unwrap() - 21.0).abs() < 1e-9);
         assert!(contrast(&json!("transparent"), &json!("#ffffff")).is_err());
         assert!(contrast(&json!("rgb(256, 0, 0)"), &json!("#ffffff")).is_err());
     }

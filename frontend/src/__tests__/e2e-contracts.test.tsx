@@ -4,7 +4,7 @@ import { StudioApp } from "@/components/StudioApp";
 import { useModalsStore } from "@/store/modalsStore";
 import { usePreferencesStore } from "@/store/preferencesStore";
 import { createDefaultConfig, useStudioStore } from "@/store/studioStore";
-import { DEFAULT_PREFERENCES } from "@/lib/constants";
+import { DEFAULT_PREFERENCES, PREVIEW_ZOOM_OPTIONS } from "@/lib/constants";
 
 function makePngPacket(timeMs: number, durationMs = 100): ArrayBuffer {
   const magic = new TextEncoder().encode("NVSFPRV1");
@@ -625,5 +625,58 @@ describe("WebDriver GUI E2E contracts", () => {
       });
       expect(useStudioStore.getState().draftDirty).toBe(true);
     }
+  });
+
+  it("exposes percentage zoom options, syncs focusMode dataset, and toggles visible pan buttons", () => {
+    const values = PREVIEW_ZOOM_OPTIONS.map((opt) => opt.value);
+    expect(values).toContain("fit");
+    expect(values).toContain("100");
+    expect(values).toContain("200");
+    expect(values).toContain("400");
+
+    act(() => {
+      useStudioStore.getState().setFocusMode(true);
+    });
+    expect(document.documentElement.dataset.focusMode).toBe("true");
+    act(() => {
+      useStudioStore.getState().setFocusMode(false);
+    });
+    expect(document.documentElement.dataset.focusMode).toBeUndefined();
+
+    act(() => {
+      useStudioStore.setState({
+        route: "Extract",
+        previewZoom: "fit",
+        source: {
+          token: "src-1",
+          name: "en.mp4",
+          fingerprint: "fp-1",
+          media: {
+            width: 640,
+            height: 360,
+            duration_ms: 6000,
+            fps: 10,
+            codec: "h264",
+            time_base_num: 1,
+            time_base_den: 1000,
+            subtitle_streams: 0,
+            rotation: 0,
+          },
+        },
+      });
+    });
+    render(<StudioApp />);
+    expect(document.querySelector("button[aria-label='Pan preview right']")).toBeNull();
+    expect(document.querySelector("button[aria-label='Pan preview down']")).toBeNull();
+
+    act(() => {
+      useStudioStore.getState().setPreviewZoom(4);
+    });
+    const panRight = document.querySelector("button[aria-label='Pan preview right']");
+    const panDown = document.querySelector("button[aria-label='Pan preview down']");
+    expect(panRight).not.toBeNull();
+    expect(panDown).not.toBeNull();
+    expect(panRight?.className).not.toContain("sr-only");
+    expect(panDown?.className).not.toContain("sr-only");
   });
 });

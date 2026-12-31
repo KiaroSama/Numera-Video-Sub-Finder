@@ -321,7 +321,16 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       config: { ...s.config, rotation_deg: 0 },
     })),
   setTimelineZoom: (timelineZoom) => set({ timelineZoom: Math.min(16, Math.max(1, timelineZoom)) }),
-  setFocusMode: (focusMode) => set({ focusMode }),
+  setFocusMode: (focusMode) => {
+    if (typeof document !== "undefined") {
+      if (focusMode) {
+        document.documentElement.dataset.focusMode = "true";
+      } else {
+        delete document.documentElement.dataset.focusMode;
+      }
+    }
+    set({ focusMode });
+  },
   setMaximized: (isMaximized) => set({ isMaximized }),
   setDirty: (dirty) => set({ dirty }),
   setDraftDirty: (draftDirty) => set({ draftDirty }),

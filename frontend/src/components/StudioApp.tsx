@@ -511,7 +511,11 @@ export function StudioApp() {
       }}
       className="app-shell flex h-screen w-screen flex-col overflow-hidden"
     >
-      <a className="skip-link" href="#main-content">
+      <a
+        className="skip-link"
+        href="#main-content"
+        onClick={() => document.getElementById("main-content")?.focus()}
+      >
         Skip to workspace
       </a>
 

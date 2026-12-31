@@ -147,13 +147,14 @@ export const KEYBOARD_SHORTCUTS: ReadonlyArray<{ keys: string; desc: string }> =
 
 export const PREVIEW_ZOOM_OPTIONS = [
   { value: "fit", label: "Fit" },
-  { value: "0.5", label: "50%" },
-  { value: "0.75", label: "75%" },
-  { value: "1", label: "100%" },
-  { value: "1.5", label: "150%" },
-  { value: "2", label: "200%" },
-  { value: "3", label: "300%" },
-  { value: "4", label: "400%" },
+  { value: "25", label: "25%" },
+  { value: "50", label: "50%" },
+  { value: "75", label: "75%" },
+  { value: "100", label: "100%" },
+  { value: "150", label: "150%" },
+  { value: "200", label: "200%" },
+  { value: "300", label: "300%" },
+  { value: "400", label: "400%" },
 ] as const;
 
 export const TIMELINE_ZOOM_OPTIONS = [

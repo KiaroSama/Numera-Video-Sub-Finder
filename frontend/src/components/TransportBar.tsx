@@ -1,6 +1,8 @@
 "use client";
 
 import {
+  ArrowDown,
+  ArrowRight,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
@@ -195,7 +197,7 @@ export function TransportBar({ onSeek, onTogglePlay, onStop, onManualSeek }: Tra
         )}
       </div>
 
-      <div className="flex h-10 items-center justify-between gap-3 px-3 pb-1">
+      <div className="flex h-10 items-center justify-between gap-1.5 px-2 pb-1">
         {/* Left: Timecode display with clean unslashed tabular lining numerals (#37) */}
         <div className="flex min-w-0 shrink items-center gap-1.5">
           {editingTime ? (
@@ -236,8 +238,8 @@ export function TransportBar({ onSeek, onTogglePlay, onStop, onManualSeek }: Tra
               {formatTimecode(currentTimeMs)}
             </button>
           )}
-          <span className="num-tabular text-[12px] text-[var(--muted)]">/</span>
-          <span className="num-tabular text-[12px] text-[var(--muted)]">
+          <span className="num-tabular hidden text-[12px] text-[var(--muted)] xl:inline">/</span>
+          <span className="num-tabular hidden text-[12px] text-[var(--muted)] xl:inline">
             {formatTimecode(durationMs)}
           </span>
         </div>
@@ -354,34 +356,48 @@ export function TransportBar({ onSeek, onTogglePlay, onStop, onManualSeek }: Tra
 
         {/* Right: Audio, Speed, and Double-click Editable Preview Zoom (#33) */}
         <div className="flex min-w-0 shrink items-center justify-end gap-1.5">
-          <button
-            type="button"
-            aria-label="Pan preview right"
-            onClick={() => {
-              const vp = document.querySelector<HTMLElement>(".preview-viewport");
-              if (vp) {
-                vp.scrollLeft += 60;
-              }
-              setPan(panX - 60, panY);
-            }}
-            className="sr-only"
-          >
-            Pan right
-          </button>
-          <button
-            type="button"
-            aria-label="Pan preview down"
-            onClick={() => {
-              const vp = document.querySelector<HTMLElement>(".preview-viewport");
-              if (vp) {
-                vp.scrollTop += 60;
-              }
-              setPan(panX, panY - 60);
-            }}
-            className="sr-only"
-          >
-            Pan down
-          </button>
+          {previewZoom !== "fit" && (
+            <>
+              <button
+                type="button"
+                aria-label="Pan preview right"
+                onClick={() => {
+                  const vp = document.querySelector<HTMLElement>(".preview-viewport");
+                  if (vp) {
+                    vp.scrollLeft += 60;
+                  }
+                  setPan(panX - 60, panY);
+                }}
+                style={{
+                  background: "var(--surface-2)",
+                  borderColor: "var(--border)",
+                  color: "var(--text)",
+                }}
+                className="flex h-6 w-5 items-center justify-center rounded border hover:border-[var(--strong-border)] hover:text-[var(--text-bright)]"
+              >
+                <ArrowRight className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                aria-label="Pan preview down"
+                onClick={() => {
+                  const vp = document.querySelector<HTMLElement>(".preview-viewport");
+                  if (vp) {
+                    vp.scrollTop += 60;
+                  }
+                  setPan(panX, panY - 60);
+                }}
+                style={{
+                  background: "var(--surface-2)",
+                  borderColor: "var(--border)",
+                  color: "var(--text)",
+                }}
+                className="flex h-6 w-5 items-center justify-center rounded border hover:border-[var(--strong-border)] hover:text-[var(--text-bright)]"
+              >
+                <ArrowDown className="h-3 w-3" />
+              </button>
+            </>
+          )}
 
           <button
             id="preview-audio"
