@@ -45,6 +45,7 @@ export function ReviewView() {
   const source = useStudioStore((s) => s.source);
   const frameUrl = useStudioStore((s) => s.frameUrl);
   const busy = useStudioStore((s) => s.busy);
+  const draftDirty = useStudioStore((s) => s.draftDirty);
   const previewBusy = useStudioStore((s) => s.previewBusy);
   const setBusy = useStudioStore((s) => s.setBusy);
   const setDirty = useStudioStore((s) => s.setDirty);
@@ -85,18 +86,31 @@ export function ReviewView() {
     [filteredCues, selectedCueId],
   );
 
-  const searchRef = useNativeInput<HTMLInputElement>((val) => setSearch(val));
-  const filterRef = useNativeInput<HTMLSelectElement>((val) => {
+  const changeSearch = (val: string, input: HTMLInputElement) => {
+    if (useStudioStore.getState().draftDirty) {
+      input.value = search;
+      return;
+    }
+    setSearch(val);
+  };
+  const changeFilter = (val: string, input: HTMLSelectElement) => {
+    if (useStudioStore.getState().draftDirty) {
+      input.value = statusFilter;
+      return;
+    }
     if (val === "all" || val === "edited" || val === "unreviewed") {
       setStatusFilter(val);
     }
-  });
+  };
+  const searchRef = useNativeInput<HTMLInputElement>(changeSearch);
+  const filterRef = useNativeInput<HTMLSelectElement>(changeFilter);
   const textRef = useNativeInput<HTMLTextAreaElement>((val) => {
     if (useStudioStore.getState().busy) {
       return;
     }
-    setDraft(val);
-    setDraftDirty(activeCue ? val !== activeCue.text : false);
+    const changed = activeCue ? val !== activeCue.text : false;
+    setDraft(changed ? val : null);
+    setDraftDirty(changed);
   });
 
   useEffect(() => {
@@ -134,7 +148,12 @@ export function ReviewView() {
   };
 
   const markReviewed = () => {
-    if (!project || !activeCue || useStudioStore.getState().busy) {
+    if (
+      !project ||
+      !activeCue ||
+      useStudioStore.getState().busy ||
+      useStudioStore.getState().draftDirty
+    ) {
       return;
     }
     const nextCues = project.cues.map((c) =>
@@ -205,7 +224,8 @@ export function ReviewView() {
             ref={searchRef}
             type="search"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            disabled={draftDirty}
+            onChange={(e) => changeSearch(e.target.value, e.currentTarget)}
             placeholder="Filter cues..."
             style={{
               background: "var(--input)",
@@ -218,12 +238,8 @@ export function ReviewView() {
             ref={filterRef}
             aria-label="Filter cues"
             value={statusFilter}
-            onChange={(e) => {
-              const v = e.target.value;
-              if (v === "all" || v === "edited" || v === "unreviewed") {
-                setStatusFilter(v);
-              }
-            }}
+            disabled={draftDirty}
+            onChange={(e) => changeFilter(e.target.value, e.currentTarget)}
             style={{
               background: "var(--input)",
               borderColor: "var(--strong-border)",
@@ -256,7 +272,11 @@ export function ReviewView() {
                     key={cue.id}
                     type="button"
                     aria-pressed={sel}
+                    disabled={draftDirty}
                     onClick={() => {
+                      if (useStudioStore.getState().draftDirty) {
+                        return;
+                      }
                       setSelectedCueId(cue.id);
                       setDraft(null);
                       setDraftDirty(false);
@@ -320,8 +340,9 @@ export function ReviewView() {
             if (useStudioStore.getState().busy) {
               return;
             }
-            setDraft(e.target.value);
-            setDraftDirty(activeCue ? e.target.value !== activeCue.text : false);
+            const changed = activeCue ? e.target.value !== activeCue.text : false;
+            setDraft(changed ? e.target.value : null);
+            setDraftDirty(changed);
           }}
           disabled={!activeCue || busy}
           style={{
@@ -346,7 +367,7 @@ export function ReviewView() {
           <button
             type="button"
             data-testid="cue-mark-reviewed"
-            disabled={!activeCue || busy}
+            disabled={!activeCue || busy || draftDirty}
             onClick={markReviewed}
             style={{ background: "var(--surface-2)", borderColor: "var(--strong-border)" }}
             className="rounded border px-3 py-1.5 text-xs disabled:opacity-40"
@@ -399,6 +420,25 @@ export function ReviewView() {
             Export SRT
           </button>
         </div>
+        {draftDirty && (
+          <div className="flex items-center gap-2 text-xs text-[var(--muted)]">
+            <span>Apply or discard the draft before selecting another cue.</span>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                if (useStudioStore.getState().busy) {
+                  return;
+                }
+                setDraft(null);
+                setDraftDirty(false);
+              }}
+              className="rounded border border-[var(--border)] px-2 py-1"
+            >
+              Discard draft
+            </button>
+          </div>
+        )}
 
         {proposal && activeCue && proposal.cueId === activeCue.id && (
           <div
@@ -414,8 +454,9 @@ export function ReviewView() {
             <button
               type="button"
               data-testid="ocr-proposal-accept"
+              disabled={draftDirty}
               onClick={() => {
-                if (useStudioStore.getState().busy) {
+                if (useStudioStore.getState().busy || useStudioStore.getState().draftDirty) {
                   return;
                 }
                 setDraft(proposal.text);

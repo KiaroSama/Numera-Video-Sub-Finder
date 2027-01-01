@@ -624,6 +624,35 @@ describe("WebDriver GUI E2E contracts", () => {
         ta.dispatchEvent(new Event("input", { bubbles: true }));
       });
       expect(useStudioStore.getState().draftDirty).toBe(true);
+      expect(filter?.disabled).toBe(true);
+      const search = document.querySelector<HTMLInputElement>(".review-toolbar input");
+      expect(search?.disabled).toBe(true);
+      expect(
+        Array.from(document.querySelectorAll<HTMLButtonElement>(".cue-row")).every(
+          (row) => row.disabled,
+        ),
+      ).toBe(true);
+      // Native input events can still arrive from WebDriver/IME even on disabled controls.
+      act(() => {
+        if (filter) {
+          filter.value = "edited";
+          filter.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        if (search) {
+          search.value = "World";
+          search.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+      });
+      expect(filter?.value).toBe("all");
+      expect(search?.value).toBe("");
+      expect(ta.value).toBe("سلام Numera ۱۶");
+      act(() => {
+        document.querySelector<HTMLButtonElement>("#cue-apply")?.click();
+      });
+      expect(useStudioStore.getState().project?.cues[0]?.text).toBe("سلام Numera ۱۶");
+      expect(useStudioStore.getState().project?.cues[1]?.text).toBe("World");
+      expect(useStudioStore.getState().draftDirty).toBe(false);
+      expect(filter?.disabled).toBe(false);
     }
   });
 
