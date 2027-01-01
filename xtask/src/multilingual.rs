@@ -552,6 +552,7 @@ pub fn verify(cli: &Path, ffmpeg: &Path, data_root: &Path, output: &Path) -> Res
             language: "rus".into(),
             exclusions: vec![],
             invert: false,
+            rotation_deg: 0.0,
         },
         &std::sync::atomic::AtomicBool::new(false),
     )?;

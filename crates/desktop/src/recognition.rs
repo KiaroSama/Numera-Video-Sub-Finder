@@ -51,6 +51,7 @@ pub(crate) fn cue_request(
         language,
         exclusions: project.config.exclusions.clone(),
         invert,
+        rotation_deg: project.config.rotation_deg,
     })
 }
 

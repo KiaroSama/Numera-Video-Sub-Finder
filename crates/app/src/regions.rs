@@ -152,7 +152,56 @@ pub fn recognize_cue_with_preprocessing(
     exclusions: &[Rect],
     invert: bool,
 ) -> Result<Recognition> {
+    recognize_cue_with_rotation(
+        paths,
+        input,
+        at_ms,
+        region,
+        language,
+        CuePreprocessing {
+            exclusions,
+            invert,
+            rotation_deg: 0.0,
+        },
+    )
+}
+
+pub(crate) struct CuePreprocessing<'a> {
+    pub exclusions: &'a [Rect],
+    pub invert: bool,
+    pub rotation_deg: f64,
+}
+
+fn recognition_crop(
+    frame: &image::RgbImage,
+    region: Rect,
+    preprocessing: CuePreprocessing<'_>,
+) -> Result<image::RgbImage> {
+    let rotated = (preprocessing.rotation_deg.abs() > 0.05)
+        .then(|| crate::preprocessing::rotate_image(frame, preprocessing.rotation_deg));
+    crate::preprocessing::region_crop(
+        rotated.as_ref().unwrap_or(frame),
+        region,
+        preprocessing.exclusions,
+        preprocessing.invert,
+    )
+}
+
+pub(crate) fn recognize_cue_with_rotation(
+    paths: &Paths,
+    input: &Path,
+    at_ms: u64,
+    region: Rect,
+    language: &str,
+    preprocessing: CuePreprocessing<'_>,
+) -> Result<Recognition> {
+    if !preprocessing.rotation_deg.is_finite()
+        || !(-180.0..=180.0).contains(&preprocessing.rotation_deg)
+    {
+        return Err(fail("Rotation angle must be between -180 and 180 degrees"));
+    }
     region.validate()?;
+    let exclusions = preprocessing.exclusions;
     if exclusions.len() > 32 {
         return Err(fail("Cue recognition allows at most 32 exclusion regions"));
     }
@@ -160,7 +209,7 @@ pub fn recognize_cue_with_preprocessing(
         exclusion.validate()?;
     }
     let frame = media::MediaRuntime::load(paths)?.preview(input, at_ms)?;
-    let crop = crate::preprocessing::region_crop(&frame, region, exclusions, invert)?;
+    let crop = recognition_crop(&frame, region, preprocessing)?;
     let mut ocr = Ocr::new(paths, language, "auto", 2, false)?;
     let boxes = ocr.detect(&crop)?;
     let mut text = Vec::new();
