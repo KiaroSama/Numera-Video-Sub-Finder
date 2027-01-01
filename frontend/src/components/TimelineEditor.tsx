@@ -84,7 +84,7 @@ export function TimelineEditor({ onSeek }: TimelineEditorProps) {
   const dragBackupRef = useRef<Array<TimelineSegment> | null>(null);
   const dragMutatedRef = useRef(false);
 
-  const durationMs = Math.max(1000, source?.media.duration_ms ?? 60_000);
+  const durationMs = Math.max(1, source?.media.duration_ms ?? 60_000);
   const activeZoom = 1 + (zoomSlider / 1000) * 15;
   const trackWidthPct = Math.max(100, activeZoom * 100);
   const lanes = useMemo(() => groupIntoLanes(config.regions), [config.regions]);
@@ -180,24 +180,54 @@ export function TimelineEditor({ onSeek }: TimelineEditorProps) {
     return Math.round(ratio * durationMs);
   };
 
+  const reportRangeError = (message: string) => {
+    setRangeError(message);
+    setError(message);
+  };
+
+  const clearRangeError = () => {
+    setRangeError(null);
+    setError(null);
+  };
+
   const addSegment = () => {
     const st = useStudioStore.getState();
-    const rawStart = st.markInMs ?? st.config.start_ms;
-    const start = Math.max(0, Math.min(durationMs - 100, rawStart));
-    const rawEnd = st.markOutMs ?? st.config.end_ms;
-    const end = rawEnd !== null && rawEnd > start ? Math.min(durationMs, rawEnd) : durationMs;
-    const next: Array<TimelineSegment> = [
-      ...st.config.timeline,
-      { start_ms: start, end_ms: end, enabled: true, invert: false },
-    ];
+    const start = st.markInMs ?? st.config.start_ms;
+    const end = st.markOutMs ?? st.config.end_ms ?? durationMs;
+    const timeline = st.config.timeline;
+    if (start < 0 || start >= end || end > durationMs) {
+      reportRangeError("Choose a nonempty segment within the video.");
+      return;
+    }
+    if (timeline.length >= 256) {
+      reportRangeError("At most 256 timeline segments are allowed.");
+      return;
+    }
+    if (timeline.some((seg) => start < seg.end_ms && end > seg.start_ms)) {
+      reportRangeError("Timeline segment bounds cannot overlap another segment.");
+      return;
+    }
+    const next = [...timeline];
+    const nextIndex = next.findIndex((seg) => seg.start_ms > start);
+    const index = nextIndex === -1 ? next.length : nextIndex;
+    next.splice(index, 0, { start_ms: start, end_ms: end, enabled: true, invert: false });
+    clearRangeError();
     setTimeline(next, true);
-    setSelectedSegment(next.length - 1);
+    setSelectedSegment(index);
     setMarkInMs(null);
     setMarkOutMs(null);
   };
 
   const splitAt = (ms: number) => {
-    const segs = [...config.timeline];
+    const segs = [...useStudioStore.getState().config.timeline];
+    if (ms <= 0 || ms >= durationMs) {
+      reportRangeError("Split must be inside the video, not at an endpoint.");
+      return;
+    }
+    if (segs.length >= 256) {
+      reportRangeError("At most 256 timeline segments are allowed.");
+      return;
+    }
     const idx = segs.findIndex((s) => ms > s.start_ms && ms < s.end_ms);
     if (idx >= 0) {
       const target = segs[idx];
@@ -205,10 +235,12 @@ export function TimelineEditor({ onSeek }: TimelineEditorProps) {
         return;
       }
       segs.splice(idx, 1, { ...target, end_ms: ms }, { ...target, start_ms: ms });
+      clearRangeError();
       setTimeline(segs, true);
       setSelectedSegment(idx + 1);
       pushNotice(`Split OCR segment at ${formatTimecode(ms)}.`, "info");
     } else if (segs.length === 0) {
+      clearRangeError();
       setTimeline(
         [
           { start_ms: 0, end_ms: ms, enabled: true, invert: false },

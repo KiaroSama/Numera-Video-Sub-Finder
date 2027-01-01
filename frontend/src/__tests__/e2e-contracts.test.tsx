@@ -377,6 +377,60 @@ describe("WebDriver GUI E2E contracts", () => {
     }
   });
 
+  it("keeps timeline insertion ordered and rejects overlapping marks and endpoint splits", async () => {
+    render(<StudioApp />);
+    await loadFixture();
+    const add = document.querySelector<HTMLButtonElement>("#timeline-add")!;
+    const split = document.querySelector<HTMLButtonElement>("#timeline-split")!;
+    const st = useStudioStore.getState();
+    const addMarked = (start: number, end: number) => {
+      act(() => {
+        st.setMarkInMs(start);
+        st.setMarkOutMs(end);
+        add.click();
+      });
+    };
+    addMarked(3000, 4000);
+    addMarked(500, 1500);
+    expect(useStudioStore.getState().config.timeline.map((seg) => seg.start_ms)).toEqual([
+      500, 3000,
+    ]);
+    expect(useStudioStore.getState().selectedSegment).toBe(0);
+    expect(document.querySelector<HTMLInputElement>("#timeline-start")?.value).toBe(
+      "00:00:00.500",
+    );
+    const undoCount = useStudioStore.getState().undoStack.length;
+    addMarked(1000, 3500);
+    expect(useStudioStore.getState().config.timeline).toHaveLength(2);
+    expect(useStudioStore.getState().undoStack).toHaveLength(undoCount);
+    expect(useStudioStore.getState().markInMs).toBe(1000);
+    expect(useStudioStore.getState().markOutMs).toBe(3500);
+    expect(document.querySelector("[role=alert]")?.textContent).toContain("overlap");
+
+    act(() => {
+      st.resetTimelineClean();
+      st.setCurrentTimeMs(0);
+    });
+    act(() => {
+      split.click();
+    });
+    expect(useStudioStore.getState().config.timeline).toHaveLength(0);
+    expect(document.querySelector("[role=alert]")?.textContent).toContain("endpoint");
+    act(() => {
+      st.setCurrentTimeMs(2000);
+    });
+    act(() => {
+      split.click();
+    });
+    expect(
+      useStudioStore.getState().config.timeline.map((seg) => [seg.start_ms, seg.end_ms]),
+    ).toEqual([
+      [0, 2000],
+      [2000, 6000],
+    ]);
+    expect(document.querySelector("#ocr-timeline-editor [role=alert]")).toBeNull();
+  });
+
   it("supports synthetic playback-rate 0.1..10x, zoom 1%/10000%, and native ruler guides", async () => {
     render(<StudioApp />);
     await loadFixture();
