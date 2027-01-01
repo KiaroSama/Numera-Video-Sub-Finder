@@ -5,7 +5,7 @@ import { useMemo, useRef, useState } from "react";
 import { useNativeInput } from "@/lib/nativeInput";
 import { formatTick, formatTimecode, parseTimecode } from "@/lib/timecode";
 import type { Rect, TimelineSegment } from "@/lib/types";
-import { usePreferencesStore } from "@/store/preferencesStore";
+import { dragTimelineSegment } from "@/lib/timelineDrag";
 import { useStudioStore } from "@/store/studioStore";
 
 interface SpatialLane {
@@ -74,8 +74,6 @@ export function TimelineEditor({ onSeek }: TimelineEditorProps) {
   const setSelected = useStudioStore((s) => s.setSelected);
   const pushNotice = useStudioStore((s) => s.pushNotice);
   const setError = useStudioStore((s) => s.setError);
-  const prefs = usePreferencesStore((s) => s.saved);
-  const savePrefs = usePreferencesStore((s) => s.save);
 
   const [dragging, setDragging] = useState(false);
   const [snapEnabled, setSnapEnabled] = useState(true);
@@ -253,19 +251,16 @@ export function TimelineEditor({ onSeek }: TimelineEditorProps) {
       }
       const deltaMs = Math.round(((ev.clientX - startX) / trackW) * durationMs);
       const next = [...(dragBackupRef.current ?? config.timeline)];
-      let seg = { ...origSeg };
-      if (mode === "trim-start") {
-        seg.start_ms = Math.max(0, Math.min(origSeg.end_ms - 100, origSeg.start_ms + deltaMs));
-      } else if (mode === "trim-end") {
-        seg.end_ms = Math.max(
-          origSeg.start_ms + 100,
-          Math.min(durationMs, origSeg.end_ms + deltaMs),
-        );
-      } else {
-        const len = origSeg.end_ms - origSeg.start_ms;
-        const shifted = Math.max(0, Math.min(durationMs - len, origSeg.start_ms + deltaMs));
-        seg = { ...origSeg, start_ms: shifted, end_ms: shifted + len };
-      }
+      const seg = dragTimelineSegment(
+        origSeg,
+        next.filter((_, i) => i !== idx),
+        mode,
+        deltaMs,
+        durationMs,
+        trackW,
+        currentTimeMs,
+        snapEnabled,
+      );
       if (seg.start_ms !== origSeg.start_ms || seg.end_ms !== origSeg.end_ms) {
         dragMutatedRef.current = true;
       }
@@ -362,11 +357,8 @@ export function TimelineEditor({ onSeek }: TimelineEditorProps) {
             id="timeline-snap"
             type="button"
             aria-pressed={snapEnabled}
-            onClick={() => {
-              const next = !snapEnabled;
-              setSnapEnabled(next);
-              savePrefs({ ...prefs, snap_to_guides: next }).catch(() => {});
-            }}
+            title="Snap timeline edges to the playhead or adjacent OCR segments"
+            onClick={() => setSnapEnabled((enabled) => !enabled)}
             className="flex items-center gap-1 rounded border border-[var(--border)] px-1.5 py-0.5 text-[10px]"
           >
             <Magnet className="h-3 w-3" />
