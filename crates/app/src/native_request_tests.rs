@@ -100,6 +100,7 @@ fn request_policy_rejects_invalid_time_language_and_region() {
             language: "en".into(),
             exclusions: vec![],
             invert: false,
+            rotation_deg: 0.0,
         }
         .validate()
         .is_err()
@@ -111,6 +112,7 @@ fn request_policy_rejects_invalid_time_language_and_region() {
             language: "fa".into(),
             exclusions: vec![],
             invert: false,
+            rotation_deg: 0.0,
         }
         .validate()
         .is_ok()
@@ -127,6 +129,7 @@ fn recognition_wire_preserves_masks_and_inversion_with_legacy_defaults() {
         language: "en".into(),
         exclusions: vec![exclusion],
         invert: true,
+        rotation_deg: -90.0,
     };
     operation.validate().unwrap();
     let encoded = serde_json::to_vec(&operation).unwrap();
@@ -138,6 +141,7 @@ fn recognition_wire_preserves_masks_and_inversion_with_legacy_defaults() {
         language,
         exclusions,
         invert,
+        rotation_deg,
     } = decoded
     else {
         panic!("recognition request changed operation");
@@ -148,19 +152,25 @@ fn recognition_wire_preserves_masks_and_inversion_with_legacy_defaults() {
     );
     assert_eq!(exclusions, [exclusion]);
     assert!(invert);
+    assert_eq!(rotation_deg, -90.0);
 
     let mut legacy = serde_json::to_value(operation).unwrap();
     let fields = legacy.as_object_mut().unwrap();
     fields.remove("exclusions");
     fields.remove("invert");
+    fields.remove("rotation_deg");
     let decoded: Operation = serde_json::from_value(legacy).unwrap();
     let Operation::Recognize {
-        exclusions, invert, ..
+        exclusions,
+        invert,
+        rotation_deg,
+        ..
     } = decoded
     else {
         panic!("legacy recognition request changed operation");
     };
     assert!(exclusions.is_empty() && !invert);
+    assert_eq!(rotation_deg, 0.0);
 
     for exclusions in [
         vec![Rect::default(); 33],
@@ -176,6 +186,7 @@ fn recognition_wire_preserves_masks_and_inversion_with_legacy_defaults() {
                 language: "en".into(),
                 exclusions,
                 invert: true,
+                rotation_deg: 0.0,
             }
             .validate()
             .is_err()
@@ -226,6 +237,7 @@ fn responses_are_typed_bounded_and_preserve_unreadable_failure() {
         language: "ja".into(),
         exclusions: vec![],
         invert: false,
+        rotation_deg: 0.0,
     };
     for text in [
         Recognition {
@@ -362,4 +374,19 @@ fn private_payload_read_is_bounded_and_schema_rejects_foreign_authority() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn recognition_wire_rejects_invalid_rotation() {
+    for rotation_deg in [f64::NAN, f64::INFINITY, -180.1, 180.1] {
+        let operation = Operation::Recognize {
+            at_ms: 0,
+            region: Rect::default(),
+            language: "en".into(),
+            exclusions: vec![],
+            invert: false,
+            rotation_deg,
+        };
+        assert!(operation.validate().is_err());
+    }
 }

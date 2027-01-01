@@ -165,3 +165,52 @@ fn invalid_recognition_masks_are_rejected_before_loading_native_resources() {
         assert!(error.contains("32 exclusion") || error.contains("region must be finite"));
     }
 }
+
+#[test]
+fn recognition_crops_rotated_canvas_before_mask_and_inversion() {
+    use image::{Rgb, RgbImage};
+
+    let red = Rgb([255, 0, 0]);
+    let blue = Rgb([0, 0, 255]);
+    let mut frame = RgbImage::from_pixel(80, 40, blue);
+    for y in 0..10 {
+        for x in 0..20 {
+            frame.put_pixel(x, y, red);
+        }
+    }
+
+    for (rotation_deg, region) in [
+        (0.0, rect(0.0, 0.0, 0.25, 0.25)),
+        (90.0, rect(0.75, 0.0, 0.25, 0.25)),
+        (-90.0, rect(0.0, 0.75, 0.25, 0.25)),
+    ] {
+        let crop = recognition_crop(
+            &frame,
+            region,
+            CuePreprocessing {
+                exclusions: &[],
+                invert: false,
+                rotation_deg,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            crop.dimensions(),
+            if rotation_deg == 0.0 { (20, 10) } else { (10, 20) }
+        );
+        assert!(crop.pixels().all(|pixel| *pixel == red));
+    }
+
+    let crop = recognition_crop(
+        &frame,
+        rect(0.75, 0.0, 0.25, 0.25),
+        CuePreprocessing {
+            exclusions: &[rect(0.75, 0.0, 0.125, 0.25)],
+            invert: true,
+            rotation_deg: 90.0,
+        },
+    )
+    .unwrap();
+    assert_eq!(crop.get_pixel(0, 0), &Rgb([0, 0, 0]));
+    assert_eq!(crop.get_pixel(9, 0), &Rgb([0, 255, 255]));
+}

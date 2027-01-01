@@ -43,6 +43,8 @@ pub enum Operation {
         exclusions: Vec<Rect>,
         #[serde(default)]
         invert: bool,
+        #[serde(default)]
+        rotation_deg: f64,
     },
 }
 
@@ -118,8 +120,12 @@ impl Operation {
                 region,
                 language,
                 exclusions,
+                rotation_deg,
                 ..
             } => {
+                if !rotation_deg.is_finite() || !(-180.0..=180.0).contains(rotation_deg) {
+                    return Err(fail("Rotation angle must be between -180 and 180 degrees"));
+                }
                 region.validate()?;
                 if exclusions.len() > 32 {
                     return Err(fail("Cue recognition allows at most 32 exclusion regions"));
@@ -471,14 +477,18 @@ fn execute(paths: &Paths, request: &Request, directory: &Path) -> Result<Respons
             language,
             exclusions,
             invert,
-        } => Response::Recognize(crate::regions::recognize_cue_with_preprocessing(
+            rotation_deg,
+        } => Response::Recognize(crate::regions::recognize_cue_with_rotation(
             paths,
             &request.input,
             *at_ms,
             *region,
             language,
-            exclusions,
-            *invert,
+            crate::regions::CuePreprocessing {
+                exclusions,
+                invert: *invert,
+                rotation_deg: *rotation_deg,
+            },
         )?),
     })
 }

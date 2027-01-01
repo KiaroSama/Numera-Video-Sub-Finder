@@ -19,6 +19,7 @@ fn recognition_uses_validated_unsaved_cues_without_mutating_the_open_project() {
     let mut original = project();
     let exclusion = Rect::new(0.0, 0.8, 0.1, 0.1).unwrap();
     original.config.exclusions = vec![exclusion];
+    original.config.rotation_deg = 90.0;
     original.config.timeline = vec![nvsf_core::TimelineSegment {
         start_ms: 0,
         end_ms: 3000,
@@ -42,6 +43,7 @@ fn recognition_uses_validated_unsaved_cues_without_mutating_the_open_project() {
         region,
         exclusions,
         invert,
+        rotation_deg,
         ..
     } = request
     else {
@@ -50,6 +52,7 @@ fn recognition_uses_validated_unsaved_cues_without_mutating_the_open_project() {
     assert_eq!((at_ms, region), (750, Rect::default()));
     assert_eq!(exclusions, [exclusion]);
     assert!(invert);
+    assert_eq!(rotation_deg, 90.0);
 
     let recognize = |cue_id, region, at_ms, project| {
         tauri::async_runtime::block_on(recognition::recognize_cue(

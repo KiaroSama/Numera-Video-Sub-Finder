@@ -174,6 +174,7 @@ pub fn verify(input: &Path, data: &Path, root: &Path) -> Result<()> {
             language: "en".into(),
             exclusions: vec![],
             invert: false,
+            rotation_deg: 0.0,
         },
         &std::sync::atomic::AtomicBool::new(false),
     )

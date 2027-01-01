@@ -302,6 +302,7 @@ fn run_re_ocr(
             language: lang.clone(),
             exclusions: loaded.config.exclusions.clone(),
             invert,
+            rotation_deg: loaded.config.rotation_deg,
         },
         &control.cancel,
     )?;
