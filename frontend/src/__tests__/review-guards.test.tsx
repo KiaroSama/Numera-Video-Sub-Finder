@@ -213,7 +213,7 @@ describe("Review pending-operation guards", () => {
     expect(document.querySelector("h1")?.textContent).toBe("Extract");
   });
 
-  it("disables cue evidence and recognize buttons while previewBusy is true", () => {
+  it("disables cue evidence and recognize buttons while previewBusy is true", async () => {
     const config = createDefaultConfig();
     act(() => {
       useStudioStore.setState({
@@ -289,5 +289,60 @@ describe("Review pending-operation guards", () => {
     });
     expect(evidenceBtn?.disabled).toBe(false);
     expect(recognizeBtn?.disabled).toBe(false);
+
+    // A delayed crop for cue 1 must never populate cue 2's evidence panel.
+    const project = useStudioStore.getState().project;
+    const firstCue = project?.cues[0];
+    if (!project || !firstCue) {
+      throw new Error("missing test project");
+    }
+    act(() => {
+      useStudioStore.getState().setProject({
+        ...project,
+        cues: [
+          firstCue,
+          { ...firstCue, id: 2, start_ms: 2000, end_ms: 3000, text: "World" },
+        ],
+      });
+    });
+    let finishEvidence: (bytes: ArrayBuffer) => void = () => {};
+    const pendingEvidence = new Promise<ArrayBuffer>((resolve) => {
+      finishEvidence = resolve;
+    });
+    (window as unknown as Record<string, unknown>).__TAURI__ = {
+      core: { invoke: vi.fn(async () => pendingEvidence) },
+    };
+    const originalCreate = URL.createObjectURL;
+    const originalRevoke = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => "blob:cue-one");
+    URL.revokeObjectURL = vi.fn();
+    try {
+      act(() => {
+        evidenceBtn?.click();
+      });
+      act(() => {
+        document.querySelectorAll<HTMLButtonElement>(".cue-row")[1]?.click();
+      });
+      await act(async () => {
+        finishEvidence(new ArrayBuffer(16));
+        await pendingEvidence;
+      });
+      expect(document.querySelector(".original-crop")).toBeNull();
+      act(() => {
+        document.querySelectorAll<HTMLButtonElement>(".cue-row")[0]?.click();
+      });
+      expect(document.querySelector(".original-crop")).not.toBeNull();
+      act(() => {
+        const current = useStudioStore.getState().project;
+        if (current) {
+          useStudioStore.getState().setProject({ ...current, source_hash: "a".repeat(64) });
+        }
+      });
+      expect(document.querySelector(".original-crop")).toBeNull();
+    } finally {
+      cleanup();
+      URL.createObjectURL = originalCreate;
+      URL.revokeObjectURL = originalRevoke;
+    }
   });
 });
