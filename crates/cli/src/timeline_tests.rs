@@ -1,4 +1,4 @@
-use crate::{Cli, Commands};
+use crate::{Cli, Commands, config_out_ext};
 use clap::Parser;
 
 #[test]
@@ -64,4 +64,15 @@ fn overlapping_segments_fail_preflight_before_any_media_or_model_access() {
             .to_string()
             .contains("non-overlapping")
     );
+}
+
+#[test]
+fn config_out_ext_recognizes_supported_extensions() {
+    assert_eq!(config_out_ext("out.srt"), Some("srt"));
+    assert_eq!(config_out_ext("out.VTT"), Some("vtt"));
+    assert_eq!(config_out_ext("out.ass"), Some("ass"));
+    assert_eq!(config_out_ext("out.txt"), Some("txt"));
+    assert_eq!(config_out_ext("out.json"), Some("json"));
+    assert_eq!(config_out_ext("out.bin"), None);
+    assert_eq!(config_out_ext("noext"), None);
 }

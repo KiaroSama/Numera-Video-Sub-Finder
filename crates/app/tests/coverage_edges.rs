@@ -307,4 +307,29 @@ fn provider_profiles_and_paths_cover_error_and_cache_branches() {
     let cleared = paths.clear_cache().unwrap();
     assert_eq!(cleared.files, 2);
     assert_eq!(paths.cache_stats().files, 0);
+
+    // extraction::run_resuming / run_profiled and regions::suggest / suggest_detailed fail cleanly on missing media.
+    let mut cfg = nvsf_core::ExtractConfig {
+        input: dir.path().join("absent.mp4").to_string_lossy().into(),
+        output: dir.path().join("absent.srt").to_string_lossy().into(),
+        data_root: Some(dir.path().to_string_lossy().into()),
+        ..Default::default()
+    };
+    let control = nvsf_app::Control::default();
+    assert!(
+        nvsf_app::extraction::run_resuming(
+            cfg.clone(),
+            &control,
+            |_| {},
+            &dir.path().join("absent.nvsf.json"),
+        )
+        .is_err()
+    );
+    assert!(nvsf_app::extraction::run_profiled(cfg.clone(), &control, |_| {}, dir.path()).is_err());
+    cfg.input = String::new();
+    assert!(nvsf_app::extraction::run_resuming(cfg, &control, |_| {}, dir.path()).is_err());
+
+    let missing = dir.path().join("absent.mp4");
+    assert!(nvsf_app::regions::suggest(&paths, &missing, "en").is_err());
+    assert!(nvsf_app::regions::suggest_detailed(&paths, &missing, "en", 0.0).is_err());
 }

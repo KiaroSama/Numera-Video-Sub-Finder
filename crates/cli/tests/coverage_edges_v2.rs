@@ -502,5 +502,27 @@ fn cli_discovery_and_cached_offer_branches() {
             .success()
     );
 
+    // Oversized / unsupported cached offer schema fails cleanly.
+    std::fs::write(cache_dir.join("cli-update-offer.json"), br#"{"schema":2}"#).unwrap();
+    assert!(
+        !run_nvsf(&dir, &["updates", "verify", "--token", "tok-test-123"])
+            .status
+            .success()
+    );
+
+    // Additional CLI error branches in main.rs run().
+    assert!(
+        !run_nvsf(&dir, &["dependencies", "--repair"])
+            .status
+            .success()
+    );
+    assert!(!run_nvsf(&dir, &["models", "verify"]).status.success());
+    assert!(
+        !run_nvsf(&dir, &["languages", "install", "bad/code"])
+            .status
+            .success()
+    );
+    assert!(!run_nvsf(&dir, &["worker"]).status.success());
+
     let _ = std::fs::remove_dir_all(&dir);
 }

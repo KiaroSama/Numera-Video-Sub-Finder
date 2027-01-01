@@ -407,5 +407,34 @@ fn files_history_export_and_resume_helpers_cover_valid_and_tampered_paths() {
     *lock(&host.0.project).unwrap() = Some(existing_abs);
     assert!(tauri::async_runtime::block_on(files::bind_project_source(host.clone())).is_err());
 
+    // jobs::launch refuses concurrent extraction while a live job thread is active.
+    let (tx, rx) = std::sync::mpsc::channel::<()>();
+    let (_dtx, drx) = std::sync::mpsc::channel::<()>();
+    let worker = std::thread::spawn(move || {
+        let _ = rx.recv_timeout(Duration::from_secs(5));
+    });
+    *lock(&host.0.job).unwrap() = Some(crate::state::Job {
+        id: "active-job".into(),
+        control: nvsf_app::Control::default(),
+        status: std::sync::Arc::new(std::sync::Mutex::new(crate::state::JobStatus {
+            id: "active-job".into(),
+            state: "running".into(),
+            ..Default::default()
+        })),
+        done: drx,
+        thread: Some(worker),
+    });
+    let mut cfg = project().config;
+    cfg.input = fake_media.to_string_lossy().into();
+    cfg.output = dir.path().join("job-out.srt").to_string_lossy().into();
+    let err = crate::jobs::launch(&host, cfg, None).unwrap_err();
+    assert!(err.contains("already running"));
+    let _ = tx.send(());
+    if let Some(mut j) = lock(&host.0.job).unwrap().take()
+        && let Some(t) = j.thread.take()
+    {
+        let _ = t.join();
+    }
+
     let _ = Path::new("ok");
 }
