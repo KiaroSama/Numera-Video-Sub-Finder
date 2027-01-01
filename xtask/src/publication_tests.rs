@@ -99,9 +99,7 @@ fn stable_publication_and_qualification_only_require_full_evidence() {
     let evidence = root.path().join("run.json");
     let tag = format!("v{}", env!("CARGO_PKG_VERSION"));
     assert!(verify(root.path(), SOURCE, &evidence, REPO, true, true, &tag).is_ok());
-    if env!("CARGO_PKG_VERSION").starts_with("0.") {
-        assert!(verify(root.path(), SOURCE, &evidence, REPO, true, false, &tag).is_ok());
-    }
+    assert!(verify(root.path(), SOURCE, &evidence, REPO, true, false, &tag).is_ok());
     for (publish, prerelease) in [(false, false), (false, true)] {
         let error = verify(
             root.path(),
