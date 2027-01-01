@@ -158,7 +158,11 @@ impl Driver {
     }
     pub(crate) fn select(&self, selector: &str, value: &str) -> Result<()> {
         // This is an ordinary input event, not a patch to application state or production UI.
-        self.script(&format!("const e=document.querySelector({});e.value={};e.dispatchEvent(new Event('change',{{bubbles:true}}));return e.value;", serde_json::to_string(selector)?, serde_json::to_string(value)?))?;
+        let sel = serde_json::to_string(selector)?;
+        let val = serde_json::to_string(value)?;
+        self.script(&format!(
+            "const e=document.querySelector({sel});const d=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value');if(d&&d.set)d.set.call(e,{val});else e.value={val};e.dispatchEvent(new Event('change',{{bubbles:true}}));return e.value;"
+        ))?;
         Ok(())
     }
 }

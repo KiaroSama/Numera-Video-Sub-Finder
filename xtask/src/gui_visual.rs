@@ -179,11 +179,13 @@ pub fn cue_selection(driver: &Driver, output: &Path) -> Result<()> {
 
 pub fn preview_navigation(driver: &Driver, output: &Path) -> Result<()> {
     driver.wait(
-        "const s=document.querySelector('.preview-shell'),f=document.querySelector('.frame');\
-         if(!s||!f||s.clientWidth<=0||s.clientHeight<=0)return false;\
+        "const s=document.querySelector('.preview-shell'),v=document.querySelector('.preview-viewport'),f=document.querySelector('.frame'),sb=document.querySelector('.sidebar');\
+         if(!s||!v||!f||s.clientWidth<=0||s.clientHeight<=0)return false;\
+         if(sb&&Math.abs(sb.getBoundingClientRect().width-168)>=2)return false;\
          const ratio=parseFloat(f.style.getPropertyValue('--frame-ratio'))||(16/9);\
          const expected=Math.min(s.clientWidth,s.clientHeight*ratio);\
-         return Math.abs(f.getBoundingClientRect().width-expected)<2;",
+         const styledW=parseFloat(f.style.width);\
+         return Math.abs(v.offsetWidth-s.clientWidth)<2&&Math.abs(f.getBoundingClientRect().width-expected)<2&&Number.isFinite(styledW)&&Math.abs(styledW-Math.floor(expected))<=2;",
         5,
     )?;
     let fitted_width = driver
@@ -192,7 +194,17 @@ pub fn preview_navigation(driver: &Driver, output: &Path) -> Result<()> {
         .filter(|width| *width > 0.0)
         .ok_or("Missing fitted frame width")?;
     driver.select("select[aria-label='Preview zoom']", "400")?;
-    driver.wait(&format!("const f=document.querySelector('.frame');return Math.abs(f?.getBoundingClientRect().width/{fitted_width}-4)<0.05;"), 5)?;
+    if let Err(err) = driver.wait(
+        &format!(
+            "const f=document.querySelector('.frame');return parseFloat(f?.style.getPropertyValue('--zoom-width'))===400&&Math.abs(f?.getBoundingClientRect().width/{fitted_width}-4)<0.05;"
+        ),
+        5,
+    ) {
+        let diag = driver
+            .script("const s=document.querySelector('.preview-shell'),v=document.querySelector('.preview-viewport'),f=document.querySelector('.frame'),sb=document.querySelector('.sidebar'),sel=document.querySelector(\"select[aria-label='Preview zoom']\");return {frameW:f?.getBoundingClientRect().width,styleW:f?.style.width,zoomCss:f?.style.getPropertyValue('--zoom-width'),shellW:s?.clientWidth,shellH:s?.clientHeight,vpW:v?.offsetWidth,sbW:sb?.getBoundingClientRect().width,selVal:sel?.value};")
+            .unwrap_or(Value::Null);
+        return Err(format!("{err}; zoomDiag={diag}").into());
+    }
     driver.click("button[aria-label='Pan preview right']")?;
     driver.click("button[aria-label='Pan preview down']")?;
     driver.click("#tool-region")?;
@@ -347,7 +359,7 @@ pub fn layout(driver: &Driver, output: &Path) -> Result<()> {
     sidebar_restored?;
     restored?;
     driver.wait(
-        &format!("return Math.abs(innerWidth-{orig_w})<5 && Math.abs(innerHeight-{orig_h})<5 && document.querySelector('.stage-resizer-left')?.getAttribute('aria-valuenow')==='168';"),
+        &format!("return Math.abs(innerWidth-{orig_w})<5 && Math.abs(innerHeight-{orig_h})<5 && document.querySelector('.stage-resizer-left')?.getAttribute('aria-valuenow')==='168' && Math.abs(document.querySelector('.sidebar').getBoundingClientRect().width-168)<1;"),
         5,
     )?;
     Ok(())
