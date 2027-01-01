@@ -175,7 +175,11 @@ export function ReviewView() {
     ) {
       return;
     }
-    const region = project.config.regions[0] ?? { x: 0.08, y: 0.78, width: 0.84, height: 0.16 };
+    const region = project.config.regions[activeCue.track];
+    if (!region) {
+      pushNotice("Cue track has no configured region.", "error");
+      return;
+    }
     setBusy(true);
     try {
       const rec = await api.recognizeCue(
