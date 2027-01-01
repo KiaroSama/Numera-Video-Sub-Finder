@@ -160,16 +160,31 @@ pub(crate) fn segment_bands(
     for &(_, band, base_rect) in capped_bands {
         let active_count = band.moments.len();
         let all_active = active_count >= n;
-        let only_tiny_edges = active_count * 10 >= n * 9 && !has_silent_run(&band.moments, n, 2);
+        let mostly_active = active_count * 10 >= n * 9 && !has_silent_run(&band.moments, n, 2);
 
-        if all_active || only_tiny_edges {
+        if all_active {
             result.push(base_rect);
             continue;
         }
 
-        let intervals = build_intervals(&band.moments, sample_times_ms, max_t, MERGE_GAP_MS);
+        let mut intervals = build_intervals(&band.moments, sample_times_ms, max_t, MERGE_GAP_MS);
         if intervals.is_empty() {
             continue;
+        }
+        // Near-full sample counts alone cannot distinguish a short dialogue pause
+        // from a missed region at sparse (e.g. minute-long) sample spacing.
+        // Preserve the former near-full coverage at unobserved clip edges only
+        // when the edge sample is active; honor actual elapsed interior gaps
+        // and observed silent edges through the interval checks below.
+        if mostly_active {
+            if band.moments.contains(&0) {
+                intervals[0].0 = 0;
+            }
+            if band.moments.contains(&(n - 1))
+                && let Some(last) = intervals.last_mut()
+            {
+                last.1 = max_t;
+            }
         }
         // If merging yielded a single interval covering almost the full clip, leave untimed.
         if intervals.len() == 1
@@ -345,6 +360,50 @@ mod tests {
         let near_full = segment_bands(&[(1.0, &b_mid, rect)], &times_edge, 10_000, false).unwrap();
         assert_eq!(near_full.len(), 1);
         assert_eq!(near_full[0].start_ms, None);
+
+        // A single missed observation in 48 samples is not necessarily a tiny
+        // pause: the production long-video sampling interval can be 72 seconds.
+        let sparse_times: Vec<u64> = (0..48).map(|i| 108_000 + i * 72_000).collect();
+        let b_sparse = full_band((0..48).filter(|&i| i != 24).collect());
+        let sparse =
+            segment_bands(&[(1.0, &b_sparse, rect)], &sparse_times, 3_600_000, false).unwrap();
+        assert_eq!(sparse.len(), 2);
+        assert_eq!(
+            (sparse[0].start_ms, sparse[0].end_ms),
+            (Some(0), Some(1_800_000))
+        );
+        assert_eq!(
+            (sparse[1].start_ms, sparse[1].end_ms),
+            (Some(1_872_000), Some(3_600_000))
+        );
+
+        let b_sparse_edge = full_band((1..48).collect());
+        let sparse_edge =
+            segment_bands(&[(1.0, &b_sparse_edge, rect)], &sparse_times, 3_600_000, false)
+                .unwrap();
+        assert_eq!(sparse_edge.len(), 1);
+        assert_eq!(
+            (sparse_edge[0].start_ms, sparse_edge[0].end_ms),
+            (Some(144_000), Some(3_600_000))
+        );
+
+        let b_sparse_outro = full_band((0..47).collect());
+        let sparse_outro =
+            segment_bands(&[(1.0, &b_sparse_outro, rect)], &sparse_times, 3_600_000, false)
+                .unwrap();
+        assert_eq!(sparse_outro.len(), 1);
+        assert_eq!(
+            (sparse_outro[0].start_ms, sparse_outro[0].end_ms),
+            (Some(0), Some(3_456_000))
+        );
+
+        // Despite the same missing-sample count, a densely sampled short pause
+        // still merges into an untimed whole-clip region.
+        let dense_times: Vec<u64> = (0..48).map(|i| 500 + i * 500).collect();
+        let dense =
+            segment_bands(&[(1.0, &b_sparse, rect)], &dense_times, 25_000, false).unwrap();
+        assert_eq!(dense.len(), 1);
+        assert_eq!((dense[0].start_ms, dense[0].end_ms), (None, None));
 
         // Two separated active runs yield two timed rects.
         let times_split = [0, 10_000, 20_000, 30_000, 40_000, 50_000, 60_000, 70_000];
