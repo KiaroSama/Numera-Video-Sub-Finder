@@ -135,6 +135,35 @@ fn verify_band_ocr_batch(
     best
 }
 
+// Decode at most one additional precise frame when a keyframe seek lands on a
+// moment already observed. A repeated precise PTS is not another observation.
+fn decode_unique_frame(
+    seen: &mut BTreeSet<u64>,
+    use_keyframe_step: &mut bool,
+    mut decode: impl FnMut(i8) -> Result<media::DecodedFrame>,
+    retry_within_budget: impl FnOnce() -> bool,
+) -> Option<media::DecodedFrame> {
+    let decoded = if *use_keyframe_step {
+        match decode(3) {
+            Ok(frame) if !seen.contains(&frame.time_ms) => frame,
+            Ok(_) => {
+                if !retry_within_budget() {
+                    return None;
+                }
+                decode(0).ok()?
+            }
+            Err(_) => {
+                // Older bundled DLLs only accept steps -1..=2.
+                *use_keyframe_step = false;
+                decode(0).ok()?
+            }
+        }
+    } else {
+        decode(0).ok()?
+    };
+    seen.insert(decoded.time_ms).then_some(decoded)
+}
+
 pub fn suggest_smart(
     paths: &Paths,
     input: &Path,
@@ -165,28 +194,31 @@ pub fn suggest_smart_detailed(
         Vec::with_capacity(targets.len());
     let mut decode_backend = String::from("unknown");
     let mut use_keyframe_step = true;
+    let mut seen_pts = BTreeSet::new();
+    // Preserve the previous budget threshold of six successfully decoded
+    // targets, even when repeated actual moments no longer count for OCR.
+    let mut decoded_targets = 0usize;
 
     for at in targets {
-        if collected.len() >= 6 && started.elapsed() >= DETECT_BUDGET {
+        if decoded_targets >= 6 && started.elapsed() >= DETECT_BUDGET {
             break;
         }
-        let decoded = if use_keyframe_step {
-            match session.frame(at, 3, MAX_DETECT_WIDTH) {
-                Ok(frame) => frame,
-                Err(_) => {
-                    // Older bundled DLLs only accept steps -1..=2; fall back cleanly.
-                    use_keyframe_step = false;
-                    let Ok(frame) = session.frame(at, 0, MAX_DETECT_WIDTH) else {
-                        continue;
-                    };
-                    frame
-                }
-            }
-        } else {
-            let Ok(frame) = session.frame(at, 0, MAX_DETECT_WIDTH) else {
-                continue;
-            };
-            frame
+        let mut decoded_target = false;
+        let decoded = decode_unique_frame(
+            &mut seen_pts,
+            &mut use_keyframe_step,
+            |step| {
+                let result = session.frame(at, step, MAX_DETECT_WIDTH);
+                decoded_target |= result.is_ok();
+                result
+            },
+            || started.elapsed() < DETECT_BUDGET,
+        );
+        if decoded_target {
+            decoded_targets += 1;
+        }
+        let Some(decoded) = decoded else {
+            continue;
         };
         if decode_backend == "unknown"
             && let Ok(Some(status)) = session.decode_status()
@@ -311,4 +343,105 @@ pub fn suggest_smart_detailed(
         sampled_frames: frames.len(),
         elapsed_ms,
     })
+}
+
+#[cfg(test)]
+mod distinct_frame_tests {
+    use super::*;
+
+    fn decoded(time_ms: u64) -> media::DecodedFrame {
+        media::DecodedFrame {
+            image: RgbImage::new(1, 1),
+            time_ms,
+            estimated_duration_ms: 100,
+        }
+    }
+
+    fn sample(
+        seen: &mut BTreeSet<u64>,
+        keyframes: &mut bool,
+        allow_retry: bool,
+        replies: &[(i8, Option<u64>)],
+    ) -> Option<u64> {
+        let mut replies = replies.iter();
+        let result = decode_unique_frame(
+            seen,
+            keyframes,
+            |step| {
+                let &(expected_step, pts) = replies.next().expect("unexpected decode");
+                assert_eq!(step, expected_step);
+                pts.map(decoded)
+                    .ok_or_else(|| fail("synthetic decoder error"))
+            },
+            || allow_retry,
+        );
+        assert!(replies.next().is_none(), "expected decode not attempted");
+        result.map(|frame| frame.time_ms)
+    }
+
+    #[test]
+    fn repeated_keyframes_retry_precisely_but_never_repeat_actual_moments() {
+        let mut seen = BTreeSet::new();
+        let mut keyframes = true;
+        assert_eq!(
+            sample(&mut seen, &mut keyframes, true, &[(3, Some(0))]),
+            Some(0)
+        );
+        assert_eq!(
+            sample(
+                &mut seen,
+                &mut keyframes,
+                true,
+                &[(3, Some(0)), (0, Some(4000))]
+            ),
+            Some(4000)
+        );
+        // A low-frame-rate clip can return the same PTS even on a precise seek.
+        assert_eq!(
+            sample(
+                &mut seen,
+                &mut keyframes,
+                true,
+                &[(3, Some(0)), (0, Some(4000))]
+            ),
+            None
+        );
+        // Retry is bounded by the detection deadline, not unconditionally attempted.
+        assert_eq!(
+            sample(&mut seen, &mut keyframes, false, &[(3, Some(0))]),
+            None
+        );
+        // A precise decode error does not disable supported keyframe mode.
+        assert_eq!(
+            sample(&mut seen, &mut keyframes, true, &[(3, Some(0)), (0, None)]),
+            None
+        );
+        assert!(keyframes);
+        assert_eq!(
+            sample(&mut seen, &mut keyframes, true, &[(3, Some(8000))]),
+            Some(8000)
+        );
+        assert_eq!(seen.into_iter().collect::<Vec<_>>(), [0, 4000, 8000]);
+    }
+
+    #[test]
+    fn unsupported_keyframe_step_preserves_legacy_precise_fallback_and_dedup() {
+        let mut seen = BTreeSet::new();
+        let mut keyframes = true;
+        assert_eq!(
+            sample(&mut seen, &mut keyframes, false, &[(3, None), (0, Some(100))]),
+            Some(100)
+        );
+        assert!(!keyframes);
+        assert_eq!(
+            sample(&mut seen, &mut keyframes, true, &[(0, Some(100))]),
+            None
+        );
+        assert_eq!(sample(&mut seen, &mut keyframes, true, &[(0, None)]), None);
+        assert_eq!(
+            sample(&mut seen, &mut keyframes, true, &[(0, Some(300))]),
+            Some(300)
+        );
+        assert_eq!(seen.into_iter().collect::<Vec<_>>(), [100, 300]);
+    }
 }
