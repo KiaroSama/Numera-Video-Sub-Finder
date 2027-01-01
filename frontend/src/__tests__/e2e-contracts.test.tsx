@@ -5,6 +5,7 @@ import { useModalsStore } from "@/store/modalsStore";
 import { usePreferencesStore } from "@/store/preferencesStore";
 import { createDefaultConfig, useStudioStore } from "@/store/studioStore";
 import { DEFAULT_PREFERENCES, PREVIEW_ZOOM_OPTIONS } from "@/lib/constants";
+import type { Rect } from "@/lib/types";
 
 function makePngPacket(timeMs: number, durationMs = 100): ArrayBuffer {
   const magic = new TextEncoder().encode("NVSFPRV1");
@@ -27,6 +28,10 @@ function installMockTauri(opts: MockTauriOptions = {}) {
   let blobSeq = 1;
   const createdUrls = new Map<string, number>();
   const invoked: Array<{ cmd: string; args?: Record<string, unknown> }> = [];
+  const suggestions: Array<{
+    resolve: (regions: Array<Rect>) => void;
+    reject: (error: Error) => void;
+  }> = [];
   let activePreview = 0;
   let maxActivePreview = 0;
   let releaseHeld: (() => void) | null = null;
@@ -134,6 +139,10 @@ function installMockTauri(opts: MockTauriOptions = {}) {
         activePreview -= 1;
         return pkt;
       }
+      case "suggest_regions":
+        return new Promise<Array<Rect>>((resolve, reject) => {
+          suggestions.push({ resolve, reject });
+        });
       case "start_job":
         return "job-1";
       case "job_status":
@@ -150,6 +159,7 @@ function installMockTauri(opts: MockTauriOptions = {}) {
 
   return {
     invoked,
+    suggestions,
     createdUrls,
     getActive: () => activePreview,
     getMaxActive: () => maxActivePreview,
@@ -220,6 +230,7 @@ beforeEach(() => {
     markInMs: null,
     markOutMs: null,
     admitting: false,
+    suggesting: false,
     busy: false,
     previewBusy: false,
     dirty: false,
@@ -244,8 +255,8 @@ afterEach(() => {
   delete process.env.NEXT_PUBLIC_NVSF_E2E;
 });
 
-async function loadFixture() {
-  const btn = document.querySelector<HTMLButtonElement>("[data-testid=e2e-load-fixture]");
+async function loadFixture(testId = "e2e-load-fixture") {
+  const btn = document.querySelector<HTMLButtonElement>(`[data-testid=${testId}]`);
   expect(btn).not.toBeNull();
   act(() => {
     btn?.click();
@@ -258,6 +269,104 @@ async function loadFixture() {
     expect(document.querySelector(".preview-shell")?.getAttribute("aria-busy")).toBe("false");
   });
 }
+
+async function suggest() {
+  const button = document.querySelector<HTMLButtonElement>("#suggest-regions");
+  expect(button?.disabled).toBe(false);
+  fireEvent.click(button!);
+  await waitFor(() => expect(mock?.suggestions).toHaveLength(1));
+  return mock!.suggestions[0]!;
+}
+
+describe("subtitle region suggestion ownership", () => {
+  const detected = [{ x: 0.1, y: 0.8, width: 0.8, height: 0.1 }];
+
+  const changes = ["source", "regions", "language", "rotation"] as const;
+  it.each(changes.flatMap((change) => [false, true].map((rejected) => ({ change, rejected }))))(
+    "ignores stale response after changing $change (error=$rejected)",
+    async ({ change, rejected }) => {
+      render(<StudioApp />);
+      await loadFixture();
+      const pending = await suggest();
+      if (change === "source") {
+        const token = useStudioStore.getState().source?.token;
+        await loadFixture("e2e-load-contrast");
+        expect(useStudioStore.getState().source?.token).not.toBe(token);
+      } else {
+        act(() => {
+          const st = useStudioStore.getState();
+          if (change === "regions") {
+            st.setRegions([{ x: 0.2, y: 0.2, width: 0.4, height: 0.1 }], true);
+            st.setSelected(null);
+          } else if (change === "language") {
+            st.patchConfig({ language: "fa" });
+          } else {
+            st.patchConfig({ rotation_deg: 90 }, true);
+          }
+        });
+      }
+      const before = useStudioStore.getState();
+      await act(async () => {
+        if (rejected) {
+          pending.reject(new Error("obsolete detector failure"));
+        } else {
+          pending.resolve(detected);
+        }
+      });
+      await waitFor(() => expect(useStudioStore.getState().suggesting).toBe(false));
+      const after = useStudioStore.getState();
+      expect(after.config.regions).toBe(before.config.regions);
+      expect(after.selected).toBe(before.selected);
+      expect(after.undoStack).toBe(before.undoStack);
+      expect(after.redoStack).toBe(before.redoStack);
+      expect(after.dirty).toBe(before.dirty);
+      expect(after.notices).toBe(before.notices);
+      expect(after.activeToast).toBe(before.activeToast);
+      expect(after.error).toBe(before.error);
+    },
+  );
+
+  it("only the current request may publish a result or clear scanning", async () => {
+    render(<StudioApp />);
+    await loadFixture();
+    const first = await suggest();
+    fireEvent.click(document.querySelector<HTMLButtonElement>("#menu-trigger-tools")!);
+    const item = [...document.querySelectorAll<HTMLButtonElement>("[role=menuitem]")].find(
+      (button) => button.textContent?.trim() === "Suggest subtitle regions",
+    );
+    expect(item).toBeDefined();
+    fireEvent.click(item!);
+    await waitFor(() => expect(mock?.suggestions).toHaveLength(2));
+    const second = mock!.suggestions[1]!;
+    const before = useStudioStore.getState();
+    await act(async () => first.resolve(detected));
+    expect(useStudioStore.getState().suggesting).toBe(true);
+    expect(useStudioStore.getState().config.regions).toBe(before.config.regions);
+    expect(useStudioStore.getState().notices).toBe(before.notices);
+    await act(async () => second.resolve(detected));
+    await waitFor(() => expect(useStudioStore.getState().suggesting).toBe(false));
+    expect(useStudioStore.getState().config.regions).toEqual(detected);
+    expect(useStudioStore.getState().selected).toEqual({ kind: "region", index: 0 });
+    expect(useStudioStore.getState().activeToast?.tone).toBe("success");
+  });
+
+  it.each([false, true])("preserves current empty/error notice (error=%s)", async (rejected) => {
+    render(<StudioApp />);
+    await loadFixture();
+    const pending = await suggest();
+    const before = useStudioStore.getState();
+    await act(async () => {
+      if (rejected) {
+        pending.reject(new Error("current detector failure"));
+      } else {
+        pending.resolve([]);
+      }
+    });
+    await waitFor(() => expect(useStudioStore.getState().suggesting).toBe(false));
+    expect(useStudioStore.getState().config.regions).toBe(before.config.regions);
+    expect(useStudioStore.getState().activeToast?.tone).toBe(rejected ? "error" : "warning");
+  });
+});
 
 describe("WebDriver GUI E2E contracts", () => {
   it("admits fixture cleanly, toggles setup dirty flags, and clears timeline cleanly", async () => {
