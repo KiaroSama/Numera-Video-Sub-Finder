@@ -20,7 +20,7 @@ fn format_hms_slug(ms: u64) -> String {
 /// Bounded regions use `<stem>_R{n}_{HH-MM-SS}_{HH-MM-SS}.{ext}` and full-video
 /// regions use `<stem>_R{n}_full.{ext}` (`n` is 1-based).
 pub fn region_export_filename(stem: &str, format: &str, track: u32, project: &Project) -> String {
-    let num = track.saturating_add(1);
+    let num = u64::from(track) + 1;
     let region = project.config.regions.get(track as usize);
     match region {
         Some(r) if r.start_ms.is_some() || r.end_ms.is_some() => {
