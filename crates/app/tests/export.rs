@@ -120,6 +120,36 @@ fn simultaneous_tracks_export_separately_in_every_subtitle_format() {
 }
 
 #[test]
+fn per_region_export_keeps_distinct_names_at_u32_boundary() {
+    let directory = tempfile::tempdir().unwrap();
+    let project = project(vec![
+        cue(1, u32::MAX - 1, 0, 1_000, "Penultimate track"),
+        cue(2, u32::MAX, 0, 1_000, "Last track"),
+    ]);
+    project.validate().unwrap();
+    let target = directory.path().join("boundary.srt");
+    nvsf_app::export::export_project_with_mode(
+        &project,
+        &target,
+        "srt",
+        false,
+        false,
+        false,
+        nvsf_core::ExportMode::Both,
+    )
+    .unwrap();
+
+    let first = std::fs::read_to_string(directory.path().join("boundary_R4294967295_full.srt"))
+        .unwrap();
+    let second = std::fs::read_to_string(directory.path().join("boundary_R4294967296_full.srt"))
+        .unwrap();
+    let combined = std::fs::read_to_string(&target).unwrap();
+    assert!(first.contains("Penultimate track") && !first.contains("Last track"));
+    assert!(second.contains("Last track") && !second.contains("Penultimate track"));
+    assert!(combined.contains("Penultimate track") && combined.contains("Last track"));
+}
+
+#[test]
 fn a_conflicting_track_preserves_the_entire_existing_export_set() {
     let directory = tempfile::tempdir().unwrap();
     let project = project(vec![
