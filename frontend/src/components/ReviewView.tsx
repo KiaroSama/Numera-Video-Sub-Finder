@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, isTauriAvailable } from "@/lib/ipc";
 import { useNativeInput } from "@/lib/nativeInput";
 import { formatTimecode } from "@/lib/timecode";
-import type { ExportMode } from "@/lib/types";
+import type { ExportMode, Project } from "@/lib/types";
 import { useStudioStore } from "@/store/studioStore";
 
 function safeBlobUrl(url: string | undefined): string | undefined {
@@ -58,9 +58,12 @@ export function ReviewView() {
   const [statusFilter, setStatusFilter] = useState<"all" | "edited" | "unreviewed">("all");
   const [exportMode, setExportMode] = useState<ExportMode>("combined");
   const [proposal, setProposal] = useState<{ cueId: number; text: string } | null>(null);
-  const [evidence, setEvidence] = useState<{ originalUrl: string; candidateUrl: string } | null>(
-    null,
-  );
+  const [evidence, setEvidence] = useState<{
+    originalUrl: string;
+    candidateUrl: string;
+    cueId: number;
+    project: Project;
+  } | null>(null);
   const [loadingEvidence, setLoadingEvidence] = useState(false);
 
   const cues = useMemo(() => project?.cues ?? [], [project]);
@@ -148,7 +151,7 @@ export function ReviewView() {
 
   const loadEvidence = async () => {
     const st = useStudioStore.getState();
-    if (!activeCue || !isTauriAvailable() || st.busy || st.previewBusy) {
+    if (!activeCue || !project || !isTauriAvailable() || st.busy || st.previewBusy) {
       return;
     }
     setLoadingEvidence(true);
@@ -156,7 +159,7 @@ export function ReviewView() {
       const buf = await api.cueEvidence(activeCue.id);
       const decoded = decodeEvidenceBytes(buf);
       if (decoded) {
-        setEvidence(decoded);
+        setEvidence({ ...decoded, cueId: activeCue.id, project });
       }
     } catch (error) {
       pushNotice(String(error), "error");
@@ -445,7 +448,7 @@ export function ReviewView() {
             >
               {loadingEvidence ? "Loading..." : "Load evidence crops"}
             </button>
-            {evidence && (
+            {evidence && evidence.project === project && evidence.cueId === activeCue?.id && (
               <div className="grid gap-3 md:grid-cols-2">
                 <div>
                   <div className="mb-1 text-[11px] text-[var(--muted)]">Original crop</div>
