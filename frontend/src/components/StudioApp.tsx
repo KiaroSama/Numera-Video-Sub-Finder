@@ -1,7 +1,7 @@
 "use client";
 
 import { X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, isTauriAvailable, listenEvent } from "@/lib/ipc";
 import { usePreviewController } from "@/lib/usePreviewController";
 import { useModalsStore } from "@/store/modalsStore";
@@ -54,6 +54,7 @@ export function StudioApp() {
   const openModal = useModalsStore((s) => s.openModal);
 
   const [dropReady, setDropReady] = useState(false);
+  const suggestRequest = useRef(0);
 
   const { performSeek, admitSource, togglePlay, stop, manualSeek } = usePreviewController();
 
@@ -129,13 +130,27 @@ export function StudioApp() {
     if (!st.source || !isTauriAvailable()) {
       return;
     }
+    const request = ++suggestRequest.current;
+    const token = st.source.token;
+    const { language, rotation_deg, regions: originalRegions } = st.config;
+    const isCurrent = () => {
+      const current = useStudioStore.getState();
+      return (
+        request === suggestRequest.current &&
+        current.source === st.source &&
+        current.source?.token === token &&
+        current.project === st.project &&
+        current.config.language === language &&
+        current.config.rotation_deg === rotation_deg &&
+        current.config.regions === originalRegions
+      );
+    };
     st.setSuggesting(true);
     try {
-      const regions = await api.suggestRegions(
-        st.source.token,
-        st.config.language,
-        st.config.rotation_deg,
-      );
+      const regions = await api.suggestRegions(token, language, rotation_deg);
+      if (!isCurrent()) {
+        return;
+      }
       if (regions.length > 0) {
         st.setRegions(regions, true);
         st.setSelected({ kind: "region", index: 0 });
@@ -148,9 +163,13 @@ export function StudioApp() {
         st.pushNotice("No subtitle regions detected. Draw a region manually.", "warning");
       }
     } catch (error) {
-      st.pushNotice(String(error), "error");
+      if (isCurrent()) {
+        st.pushNotice(String(error), "error");
+      }
     } finally {
-      st.setSuggesting(false);
+      if (request === suggestRequest.current) {
+        st.setSuggesting(false);
+      }
     }
   }, []);
 
