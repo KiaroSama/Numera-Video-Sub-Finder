@@ -7,8 +7,8 @@
 //! verifies candidates with batched GPU OCR, and segments active subtitle
 //! time intervals so silent stretches receive no region box.
 
-use crate::region_suggest_bands::{Band, DetectionSample, rank_bands, select_final_regions};
-use crate::region_suggest_timeline::{bounds_of_rects, segment_bands};
+use crate::region_suggest_bands::{Band, DetectionSample, rank_bands, select_final_bands};
+use crate::region_suggest_timeline::segment_bands;
 use crate::{Paths, Result, fail, inference::Ocr, media};
 use image::{RgbImage, imageops};
 use nvsf_core::Rect;
@@ -267,31 +267,10 @@ pub fn suggest_smart_detailed(
         ranked.iter().map(|(s, b)| (*s, b)).collect()
     };
 
-    let selected_rects = select_final_regions(chosen.clone(), frames.len(), is_short_witness)?;
-    // Pair each selected spatial box with its matching band so we can emit timed intervals.
-    let mut paired: Vec<(f64, &Band, Rect)> = Vec::new();
-    for rect in selected_rects {
-        let best_band = chosen
-            .iter()
-            .filter_map(|&(score, band)| {
-                let b = bounds_of_rects(&band.rects, band.vertical).unwrap_or(band.bounds);
-                let iou_y = (b.y + b.height).min(rect.y + rect.height) - b.y.max(rect.y);
-                if iou_y > 0.0 {
-                    Some((iou_y, score, band))
-                } else {
-                    None
-                }
-            })
-            .max_by(|a, b| a.0.total_cmp(&b.0));
-        if let Some((_, score, band)) = best_band {
-            paired.push((score, band, rect));
-        }
-    }
-    let regions = if paired.is_empty() {
-        select_final_regions(chosen, frames.len(), is_short_witness)?
-    } else {
-        segment_bands(&paired, &sample_times_ms, duration, is_short_witness)?
-    };
+    // Keep the selected band's identity with its padded box. Spatially separate
+    // bands can share the same Y range but have different active moments.
+    let selected = select_final_bands(chosen, frames.len(), is_short_witness)?;
+    let regions = segment_bands(&selected, &sample_times_ms, duration, is_short_witness)?;
 
     let elapsed_ms = started.elapsed().as_millis() as u64;
     let log = crate::logging::Log::new(paths, "nvsf-suggest");
