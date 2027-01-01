@@ -599,7 +599,7 @@ export function VideoStage({ onOpenVideo, onSeek }: VideoStageProps) {
                   borderColor: "var(--strong-border)",
                   color: "var(--text)",
                 }}
-                className="flex flex-col items-center gap-2 rounded-xl border border-dashed px-10 py-8 text-xs transition-colors hover:border-[var(--studio)]"
+                className="m-auto flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed px-10 py-8 text-xs transition-colors hover:border-[var(--studio)]"
               >
                 <Upload className="h-6 w-6 text-[var(--studio-text)]" />
                 <span className="font-semibold text-[var(--text-bright)]">

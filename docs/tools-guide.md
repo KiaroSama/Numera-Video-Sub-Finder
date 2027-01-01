@@ -8,7 +8,7 @@ Numera Video Sub Finder keeps every canvas tool, timeline action, and preference
 | --- | --- | --- |
 | **Select Tool** | `V` | Click any subtitle region (`R1`, `R2`, …) or exclusion box (`E1`, …) to select it. Drag inside to move it, or drag any of the 8 edge/corner handles to resize. Hold `Shift` to preserve aspect ratio, or `Alt` to resize from the center. |
 | **Region Tool** | `R` | Drag across the video frame to draw a new subtitle OCR region. Press `E` (or check **Exclude region**) to draw an exclusion mask instead so watermarks, logos, and tickers are ignored. |
-| **Hand Tool** | `H` | Drag to pan across a zoomed video frame. You can also pan with the middle mouse button from any tool. |
+| **Hand Tool** | `H` | Drag to pan across a zoomed video frame. Double-click to Fit View. Hold down `300 ms`, right-click, or click the corner triangle to switch to **Rotate View Tool** (`Shift+R`). You can also pan with the middle mouse button from any tool. |
 | **Zoom Tool** | `Z` | Click to zoom in (`+` inside the magnifier cursor), hold `Alt` and click to zoom out (`−` inside the magnifier cursor), or drag horizontally for scrubby zoom. Clicking the empty pasteboard zooms around the frame center. `Ctrl+Wheel` zooms toward the pointer. |
 | **Fit View Tool** | `Ctrl+0` | Resets zoom to 100%, recenters the video frame, and briefly confirms the reset with a HUD readout. |
 

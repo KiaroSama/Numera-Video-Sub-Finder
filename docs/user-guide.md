@@ -40,7 +40,7 @@ Open **Edit → Preferences…** (`Ctrl+,`) to customize:
 - **Palettes:** `Graphite`, `Nord`, `Tokyo Night`, `Catppuccin`, `Dracula`, `Rosé Pine`, `Warm`, `High Contrast`, or **Custom Hex** (the `#RRGGBB` color pickers appear only when **Custom Hex** is selected).
 - **Accents & font size:** 8 WCAG AA accents and scalable UI font size (`12–18 px`) backed by static hinted typography (`Inter`, `JetBrains Mono`, `Vazirmatn`).
 - **Discard changes:** Editing settings shows **Discard changes** beside **Save changes** so you can revert live previews in the current session without touching saved defaults. Closing the dialog or pressing `Esc` with unsaved edits reverts the preview automatically.
-- **GPU preference:** Toggle **Prefer the high-performance discrete GPU (Windows)** under **GPU & Performance** (synced with `nvsf preferences set --prefer-high-performance-gpu true|false`). Note: because the desktop window uses WebView2 (`msedgewebview2.exe`), NVIDIA's automatic game overlay may not pop up even when OCR and video decoding run on the RTX GPU. Check **Help → About** to see the active `Graphics:` renderer.
+- **GPU preference:** Toggle **Prefer the high-performance discrete GPU (Windows)** under **GPU & Performance** (synced with `nvsf preferences set --prefer-high-performance-gpu true|false`). On Windows and Linux, an in-process `wgpu` DX12/Vulkan swapchain presents video frames directly from the main executable so hardware overlays (including the NVIDIA Overlay) recognize the app cleanly. Check **Help → About** to see the active renderer.
 - **Guides:** Toggle magnetic snapping (`Snap to Guides`, on by default) and choose custom guide colors. Guides save directly inside `.nvsf` projects.
 
 ## 5. Opening a video & protecting work
@@ -112,7 +112,7 @@ nvsf export "project.nvsf" "output.srt" --format srt --region-export both
 
 ## What Changed in v1.0.0
 
-- **Next.js + TypeScript + Tauri v2 Desktop Studio:** Replaced the older WASM UI with a fast static-exported Next.js frontend styled with Tailwind CSS v4, self-hosted `Inter` and `Vazirmatn` fonts, unslashed tabular lining numerals for all timecodes and ruler ticks, and zero-overhead pointer dragging and scrubbing.
+- **Next.js + TypeScript + Tauri v2 Desktop Studio:** Uses a fast static-exported Next.js 16 frontend styled with Tailwind CSS v4, self-hosted `Inter` and `Vazirmatn` fonts, unslashed tabular lining numerals for all timecodes and ruler ticks, and zero-overhead pointer dragging and scrubbing.
 - **Native `wgpu` Preview Surface (DX12 / Vulkan):** Decoded video frames render directly on the GPU inside the main executable (`Numera Video Sub Finder.exe`) beneath a transparent stage cutout. This removes PNG encode/decode bottlenecks during arrow-key stepping and enables native hardware overlay detection (including NVIDIA Overlay `Alt+Z`).
 - **Decoded GOP Ring Buffer:** Holding Left or Right arrow keys steps smoothly through a bounded 180-frame / 256 MiB cache without flushing FFmpeg.
 - **GPU Spatiotemporal Multi-Region Suggest:** `Suggest subtitle regions` uses one persistent hardware-accelerated decode session plus GPU ONNX detection and batched OCR verification, emitting timed `start_ms..end_ms` regions only during active subtitle intervals (merging brief pauses under 6 seconds and leaving subtitle-free scenes empty).
