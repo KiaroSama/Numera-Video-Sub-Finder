@@ -14,6 +14,14 @@ fn normalized(text: &str) -> String {
         .to_lowercase()
 }
 
+// Numeric content can distinguish otherwise near-identical subtitles. Compare
+// complete Unicode numeric runs (including Persian and Arabic-Indic digits)
+// before allowing an OCR jitter merge. Ignore punctuation outside those runs.
+fn numeric_runs(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !c.is_numeric())
+        .filter(|run| !run.is_empty())
+}
+
 fn similarity(a: &str, b: &str) -> f32 {
     if a == b {
         return 1.0;
@@ -93,7 +101,10 @@ pub fn stabilize_cues_with_boundaries(
         {
             let gap = cue.start_ms.saturating_sub(prev.end_ms);
             let norm_prev = normalized(&prev.text);
-            if gap <= MERGE_GAP_MS && similarity(&norm_prev, &norm_curr) >= SIMILARITY_THRESHOLD {
+            if gap <= MERGE_GAP_MS
+                && numeric_runs(&norm_prev).eq(numeric_runs(&norm_curr))
+                && similarity(&norm_prev, &norm_curr) >= SIMILARITY_THRESHOLD
+            {
                 prev.end_ms = prev.end_ms.max(cue.end_ms);
                 let prev_conf = prev.confidence.unwrap_or(0.0);
                 let curr_conf = cue.confidence.unwrap_or(0.0);
@@ -167,6 +178,52 @@ mod tests {
         assert_eq!(out[1].text, "Second line");
         assert_eq!(out[0].id, 1);
         assert_eq!(out[1].id, 2);
+    }
+
+    #[test]
+    fn preserves_distinct_numeric_cues_in_balanced_and_fast_modes() {
+        for quality in ["balanced", "fast"] {
+            for (before, after) in [
+                ("قطار از سکوی ۱۵ حرکت می‌کند", "قطار از سکوی ۱۶ حرکت می‌کند"),
+                ("القطار يغادر المحطة ١٥ الآن", "القطار يغادر المحطة ١٦ الآن"),
+                ("Train departs from platform 15", "Train departs from platform 16"),
+                ("Train departs from platform 15", "Train departs from platform 5"),
+                ("Train departs from platform 15", "Train departs from platform 1 5"),
+                ("Flight 15 arrives at gate 16", "Flight 16 arrives at gate 15"),
+            ] {
+                assert!(
+                    similarity(&normalized(before), &normalized(after)) >= SIMILARITY_THRESHOLD
+                );
+                let out = stabilize_cues(
+                    vec![
+                        cue(1, 100, 1200, before, 0.93),
+                        cue(2, 1200, 2300, after, 0.96),
+                    ],
+                    quality,
+                );
+                assert_eq!(out.len(), 2, "{quality}: {before} / {after}");
+                assert_eq!((out[0].start_ms, out[0].end_ms), (100, 1200));
+                assert_eq!((out[1].start_ms, out[1].end_ms), (1200, 2300));
+                assert_eq!(out[0].text, before);
+                assert_eq!(out[1].text, after);
+            }
+        }
+    }
+
+    #[test]
+    fn same_numeric_tokens_still_merge_punctuation_flicker() {
+        for quality in ["balanced", "fast"] {
+            let out = stabilize_cues(
+                vec![
+                    cue(1, 100, 1200, "Train departs from platform 15", 0.90),
+                    cue(2, 1200, 2300, "Train departs from platform 15.", 0.96),
+                ],
+                quality,
+            );
+            assert_eq!(out.len(), 1);
+            assert_eq!((out[0].start_ms, out[0].end_ms), (100, 2300));
+            assert_eq!(out[0].text, "Train departs from platform 15.");
+        }
     }
 
     #[test]
