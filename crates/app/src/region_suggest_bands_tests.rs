@@ -185,3 +185,36 @@ fn coverage_bounds_and_cluster_bands_handle_sparse_and_separated_groups() {
     assert_eq!(merged.len(), 1);
     assert!(merged[0].1.bounds.height <= MAX_BAND_HEIGHT);
 }
+
+#[test]
+fn separate_side_bands_keep_their_own_activity_windows() {
+    let left = Rect::new(0.06, 0.25, 0.06, 0.5).unwrap();
+    let right = Rect::new(0.88, 0.25, 0.06, 0.5).unwrap();
+    let band = |rect: Rect, moments: BTreeSet<usize>| Band {
+        bounds: rect,
+        vertical: true,
+        moments,
+        sigs: Vec::new(),
+        rects: vec![rect],
+        items: Vec::new(),
+        verify_samples: Vec::new(),
+    };
+    let left_band = band(left, [1, 2, 3].into_iter().collect());
+    let right_band = band(right, [7, 8, 9].into_iter().collect());
+    let selected =
+        select_final_bands(vec![(10.0, &left_band), (9.0, &right_band)], 12, false).unwrap();
+    let times: Vec<u64> = (0..12).map(|i| i * 10_000).collect();
+    let regions = crate::region_suggest_timeline::segment_bands(&selected, &times, 120_000, false)
+        .unwrap();
+    assert_eq!(regions.len(), 2);
+    let left_region = regions.iter().find(|r| r.x < 0.5).unwrap();
+    let right_region = regions.iter().find(|r| r.x > 0.5).unwrap();
+    assert_eq!(
+        (left_region.start_ms, left_region.end_ms),
+        (Some(5_000), Some(35_000))
+    );
+    assert_eq!(
+        (right_region.start_ms, right_region.end_ms),
+        (Some(65_000), Some(95_000))
+    );
+}
