@@ -648,7 +648,7 @@ export function VideoStage({ onOpenVideo, onSeek }: VideoStageProps) {
                   drawExclusion={drawExclusion}
                   tool={tool}
                   onSelect={setSelected}
-                  onBeginDrag={(e, mode, index, handle, rect) => {
+                  onBeginDrag={(e, mode, kind, index, handle, rect) => {
                     const st = useStudioStore.getState();
                     dragBeforeRef.current = {
                       regions: st.config.regions.map((item) => ({ ...item })),
@@ -659,7 +659,7 @@ export function VideoStage({ onOpenVideo, onSeek }: VideoStageProps) {
                       mode,
                       index,
                       handle,
-                      isExclusion: false,
+                      isExclusion: kind === "exclusion",
                       startX: e.clientX,
                       startY: e.clientY,
                       origRect: rect,
