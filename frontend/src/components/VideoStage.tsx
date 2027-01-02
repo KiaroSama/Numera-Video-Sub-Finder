@@ -343,12 +343,12 @@ export function VideoStage({ onOpenVideo, onSeek }: VideoStageProps) {
       if (d.mode === "move") {
         r.x = snapValue(
           Math.max(0, Math.min(1 - r.width, orig.x + dx)),
-          vGuides,
+          vGuides.filter((guide) => guide >= 0 && guide <= 1 - r.width),
           prefs.snap_to_guides,
         );
         r.y = snapValue(
           Math.max(0, Math.min(1 - r.height, orig.y + dy)),
-          hGuides,
+          hGuides.filter((guide) => guide >= 0 && guide <= 1 - r.height),
           prefs.snap_to_guides,
         );
       } else {
