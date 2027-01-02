@@ -13,6 +13,7 @@ interface RoiOverlayProps {
   onBeginDrag: (
     e: React.MouseEvent,
     mode: "move" | "resize",
+    kind: "region" | "exclusion",
     index: number,
     handle: string,
     rect: Rect,
@@ -55,7 +56,7 @@ export function RoiOverlay({
               }
               e.stopPropagation();
               onSelect({ kind: "region", index });
-              onBeginDrag(e, "move", index, "", rect);
+              onBeginDrag(e, "move", "region", index, "", rect);
             }}
             style={{
               left: `${rect.x * 100}%`,
@@ -98,7 +99,7 @@ export function RoiOverlay({
                     data-handle={h}
                     onMouseDown={(e) => {
                       e.stopPropagation();
-                      onBeginDrag(e, "resize", index, h, rect);
+                      onBeginDrag(e, "resize", "region", index, h, rect);
                     }}
                     style={{
                       borderColor: "var(--studio)",
@@ -127,7 +128,18 @@ export function RoiOverlay({
         return (
           <div
             key={`ex-${index}`}
+            onMouseDown={(e) => {
+              if (tool !== "select" || e.button !== 0) {
+                return;
+              }
+              e.stopPropagation();
+              onSelect({ kind: "exclusion", index });
+              onBeginDrag(e, "move", "exclusion", index, "", rect);
+            }}
             onClick={(e) => {
+              if (tool !== "select") {
+                return;
+              }
               e.stopPropagation();
               onSelect({ kind: "exclusion", index });
             }}
@@ -140,7 +152,37 @@ export function RoiOverlay({
               background: "rgba(245, 158, 11, 0.16)",
             }}
             className={`roi excluded absolute border-2 border-dashed ${isSel ? "selected" : ""}`}
-          />
+          >
+            {isSel &&
+              tool === "select" &&
+              ["nw", "ne", "sw", "se", "n", "s", "e", "w"].map((h) => (
+                <div
+                  key={h}
+                  data-handle={h}
+                  onMouseDown={(e) => {
+                    if (e.button !== 0) {
+                      return;
+                    }
+                    e.stopPropagation();
+                    onBeginDrag(e, "resize", "exclusion", index, h, rect);
+                  }}
+                  style={{
+                    borderColor: "#f59e0b",
+                    left: h.includes("w")
+                      ? -4
+                      : h.includes("e")
+                        ? "calc(100% - 4px)"
+                        : "calc(50% - 4px)",
+                    top: h.includes("n")
+                      ? -4
+                      : h.includes("s")
+                        ? "calc(100% - 4px)"
+                        : "calc(50% - 4px)",
+                  }}
+                  className="roi-handle absolute h-2 w-2 rounded-sm border bg-white"
+                />
+              ))}
+          </div>
         );
       })}
     </>
