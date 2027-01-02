@@ -540,11 +540,11 @@ pub(crate) fn rank_bands(
     Ok(scored)
 }
 
-pub(crate) fn select_final_regions(
+pub(crate) fn select_final_bands(
     chosen: Vec<(f64, &Band)>,
     num_frames: usize,
     is_short_witness: bool,
-) -> Result<Vec<Rect>> {
+) -> Result<Vec<(f64, &Band, Rect)>> {
     if chosen.is_empty() {
         return Err(fail("No text region suggestions; select regions manually"));
     }
@@ -554,14 +554,14 @@ pub(crate) fn select_final_regions(
     } else {
         MAX_REAL_VIDEO_REGIONS
     };
-    let mut kept: Vec<(Rect, bool)> = Vec::new();
+    let mut kept: Vec<(f64, &Band, Rect)> = Vec::new();
     for (idx, (score, band)) in chosen.into_iter().enumerate() {
         if kept.len() >= max_out {
             break;
         }
         let candidate = pad_band(band.bounds, band.vertical)?;
-        if kept.iter().any(|(existing, vert)| {
-            *vert == band.vertical && overlap_min_area(*existing, candidate) >= 0.35
+        if kept.iter().any(|(_, existing_band, existing)| {
+            existing_band.vertical == band.vertical && overlap_min_area(*existing, candidate) >= 0.35
         }) {
             continue;
         }
@@ -579,9 +579,9 @@ pub(crate) fn select_final_regions(
                 let off_center = !band.vertical && (cx - 0.5).abs() > 0.16;
                 let stacked_lower_band = !band.vertical
                     && cy > 0.62
-                    && kept.iter().any(|(existing, vert)| {
+                    && kept.iter().any(|(_, existing_band, existing)| {
                         let ecy = existing.y + existing.height * 0.5;
-                        !*vert
+                        !existing_band.vertical
                             && ecy > 0.62
                             && horizontal_overlap_ratio(*existing, candidate) >= 0.40
                     });
@@ -597,14 +597,27 @@ pub(crate) fn select_final_regions(
                 continue;
             }
         }
-        kept.push((candidate, band.vertical));
+        kept.push((score, band, candidate));
     }
     if kept.is_empty() {
         return Err(fail("No text region suggestions; select regions manually"));
     }
-    let mut out: Vec<Rect> = kept.into_iter().map(|(r, _)| r).collect();
-    out.sort_by(|a, b| a.y.total_cmp(&b.y).then(a.x.total_cmp(&b.x)));
-    Ok(out)
+    // Carry the original band through spatial selection and sorting so
+    // temporal segmentation cannot accidentally use another band's moments.
+    kept.sort_by(|a, b| a.2.y.total_cmp(&b.2.y).then(a.2.x.total_cmp(&b.2.x)));
+    Ok(kept)
+}
+
+#[cfg(test)]
+fn select_final_regions(
+    chosen: Vec<(f64, &Band)>,
+    num_frames: usize,
+    is_short_witness: bool,
+) -> Result<Vec<Rect>> {
+    Ok(select_final_bands(chosen, num_frames, is_short_witness)?
+        .into_iter()
+        .map(|(_, _, rect)| rect)
+        .collect())
 }
 
 #[cfg(test)]

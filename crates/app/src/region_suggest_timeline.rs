@@ -21,6 +21,7 @@ const MIN_SILENT_SPLIT_MS: u64 = 2_000;
 const BOUNDARY_PAD_MS: u64 = 250;
 
 /// Compute padded normalized bounds for a single subset of rectangles.
+#[cfg(test)]
 pub(crate) fn bounds_of_rects(rects: &[Rect], vertical: bool) -> Option<Rect> {
     if rects.is_empty() {
         return None;

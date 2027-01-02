@@ -185,3 +185,45 @@ fn coverage_bounds_and_cluster_bands_handle_sparse_and_separated_groups() {
     assert_eq!(merged.len(), 1);
     assert!(merged[0].1.bounds.height <= MAX_BAND_HEIGHT);
 }
+
+#[test]
+fn selected_vertical_columns_keep_their_own_timeline() {
+    let make_band = |x, moments: [usize; 3]| {
+        let bounds = Rect::new(x, 0.42, 0.10, 0.36).expect("bounds");
+        Band {
+            bounds,
+            vertical: true,
+            moments: moments.into_iter().collect(),
+            sigs: Vec::new(),
+            rects: vec![bounds],
+            items: Vec::new(),
+            verify_samples: Vec::new(),
+        }
+    };
+    let left = make_band(0.05, [1, 2, 3]);
+    let right = make_band(0.85, [5, 6, 7]);
+    let selected =
+        select_final_bands(vec![(1.0, &left), (0.9, &right)], 8, false).expect("selected");
+    assert_eq!(selected.len(), 2);
+    assert!(std::ptr::eq(selected[0].1, &left));
+    assert!(std::ptr::eq(selected[1].1, &right));
+    assert_eq!(selected[0].2, pad_band(left.bounds, true).unwrap());
+    assert_eq!(selected[1].2, pad_band(right.bounds, true).unwrap());
+
+    let timed = crate::region_suggest_timeline::segment_bands(
+        &selected,
+        &[0, 10000, 20000, 30000, 40000, 50000, 60000, 70000],
+        80000,
+        false,
+    )
+    .expect("timed");
+    assert_eq!(timed.len(), 2);
+    assert_eq!(
+        timed[0],
+        selected[0].2.with_window(Some(5000), Some(35000)).unwrap()
+    );
+    assert_eq!(
+        timed[1],
+        selected[1].2.with_window(Some(45000), Some(70250)).unwrap()
+    );
+}
